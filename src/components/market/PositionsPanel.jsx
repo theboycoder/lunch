@@ -1,0 +1,277 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import { CARD, CARD2, CARD3, BORDER, BSOFT, TEXT, MUTED, DIM, GREEN, GREENL, RED, REDL, SF } from '../../constants/theme';
+import { XLM_LOGO } from '../../constants/config';
+import { fmtUSD, haptic } from '../../utils';
+
+export default function PositionsPanel({positions,yPct,nPct,onClose,onCashOut,mobile}){
+  const [activeIdx,setActiveIdx]=useState(0);
+  const [swipeOffset,setSwipeOffset]=useState(0);
+  const [swipeDir,setSwipeDir]=useState(0);
+  const [exiting,setExiting]=useState(false);
+  const [entering,setEntering]=useState(false);
+  const animRef=useRef(false);
+  const touchStartX=useRef(null);
+  const touchStartY=useRef(null);
+  const isDragHoriz=useRef(false);
+  const dragLocked=useRef(false);
+
+  const COUNT=positions.length;
+  const loopIdx=i=>((i%COUNT)+COUNT)%COUNT;
+  const safeIdx=loopIdx(activeIdx);
+
+  const doGo=useCallback((dir)=>{
+    if(animRef.current||COUNT<2)return;
+    haptic.select();
+    animRef.current=true;
+    setSwipeDir(dir);
+    setExiting(true);
+    setTimeout(()=>{
+      setActiveIdx(i=>loopIdx(i+dir));
+      setExiting(false);
+      setSwipeOffset(0);
+      setEntering(true);
+      setTimeout(()=>{
+        setEntering(false);
+        animRef.current=false;
+      },380);
+    },300);
+  },[COUNT]);
+
+  useEffect(()=>{
+    if(!mobile)return;
+    const kh=e=>{
+      if(e.key==="ArrowLeft")doGo(-1);
+      if(e.key==="ArrowRight")doGo(1);
+    };
+    window.addEventListener("keydown",kh);
+    return()=>window.removeEventListener("keydown",kh);
+  },[doGo,mobile]);
+
+  const onTouchStart=e=>{
+    if(animRef.current)return;
+    touchStartX.current=e.touches[0].clientX;
+    touchStartY.current=e.touches[0].clientY;
+    isDragHoriz.current=false;
+    dragLocked.current=false;
+  };
+  const onTouchMove=e=>{
+    if(animRef.current||touchStartX.current===null)return;
+    const dx=e.touches[0].clientX-touchStartX.current;
+    const dy=e.touches[0].clientY-touchStartY.current;
+    if(!dragLocked.current){
+      if(Math.abs(dx)>6||Math.abs(dy)>6){
+        isDragHoriz.current=Math.abs(dx)>Math.abs(dy);
+        dragLocked.current=true;
+      }
+      return;
+    }
+    if(!isDragHoriz.current)return;
+    e.stopPropagation();
+    e.preventDefault();
+    setSwipeOffset(dx);
+  };
+  const onTouchEnd=e=>{
+    if(!isDragHoriz.current||touchStartX.current===null){
+      touchStartX.current=null;touchStartY.current=null;
+      isDragHoriz.current=false;dragLocked.current=false;
+      return;
+    }
+    e.stopPropagation();
+    const dx=swipeOffset;
+    if(Math.abs(dx)>52)doGo(dx<0?1:-1);
+    else setSwipeOffset(0);
+    touchStartX.current=null;touchStartY.current=null;
+    isDragHoriz.current=false;dragLocked.current=false;
+  };
+
+  if(!COUNT)return null;
+
+  /* ── Desktop: table layout ── */
+  if(!mobile){
+    const TN={fontVariantNumeric:"tabular-nums"};
+    return(
+      <div style={{marginTop:16}}>
+        <div style={{fontSize:11,fontWeight:700,color:MUTED,textTransform:"uppercase",letterSpacing:"0.08em",marginBottom:10}}>Your Positions</div>
+        <div style={{background:CARD,border:"1px solid "+BORDER,borderRadius:14,overflow:"hidden",fontFamily:SF}}>
+          {positions.map((pos,i)=>{
+            const isUp=pos.side==="up";
+            const curPct=isUp?yPct:nPct;
+            const shares=pos.amt/pos.entryPct;
+            const curVal=shares*curPct;
+            const pnl=curVal-pos.amt;
+            const profit=pnl>=0;
+            return(
+              <div key={pos.id} className="arow" style={{display:"flex",alignItems:"center",padding:"10px 14px",borderBottom:i<COUNT-1?"1px solid "+BSOFT:"none",gap:10}}>
+                {/* Side badge */}
+                <span style={{width:62,textAlign:"center",padding:"4px 0",borderRadius:999,fontSize:11,fontWeight:800,background:isUp?GREENL:REDL,color:isUp?GREEN:RED,whiteSpace:"nowrap",flexShrink:0}}>
+                  {isUp?"\u2191 Up":"\u2193 Down"}
+                </span>
+                {/* Market + entry info */}
+                <div style={{flex:"1 1 0",minWidth:0,display:"flex",alignItems:"center",gap:6}}>
+                  <img src={XLM_LOGO} style={{width:16,height:16,borderRadius:"50%",flexShrink:0}} alt="XLM"/>
+                  <span style={{fontSize:13,fontWeight:700,color:TEXT,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>XLM</span>
+                  <span style={{fontSize:11,color:MUTED,fontWeight:500,whiteSpace:"nowrap"}}>{pos.entryPct}{"\u00A2"} {"\u2192"} {curPct}{"\u00A2"}</span>
+                </div>
+                {/* Value + PnL */}
+                <div style={{flexShrink:0,textAlign:"right"}}>
+                  <div style={{fontSize:13,fontWeight:800,color:TEXT,...TN}}>{fmtUSD(curVal)}</div>
+                  <div style={{fontSize:11,fontWeight:700,color:profit?GREEN:RED,...TN}}>
+                    {profit?"+":""}{fmtUSD(pnl)} ({profit?"+":""}{((pnl/pos.amt)*100).toFixed(1)}%)
+                  </div>
+                </div>
+                {/* Cash Out */}
+                <button onClick={()=>onCashOut&&onCashOut({pos})} style={{
+                  padding:"8px 14px",borderRadius:10,fontFamily:SF,fontSize:12,fontWeight:700,
+                  cursor:"pointer",border:"none",background:TEXT,color:"#fff",letterSpacing:"-0.01em",
+                  whiteSpace:"nowrap",flexShrink:0,
+                }}>Cash Out</button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  /* ── Mobile: swipeable card deck ── */
+  const pos=positions[safeIdx];
+  const nextPos=COUNT>1?positions[loopIdx(safeIdx+(swipeOffset<0||swipeDir>0?1:-1))]:null;
+  const isUp=pos.side==="up";
+  const curPct=isUp?yPct:nPct;
+  const shares=pos.amt/pos.entryPct;
+  const curVal=shares*curPct;
+  const pnl=curVal-pos.amt;
+  const profit=pnl>=0;
+
+  const isDragging=touchStartX.current!==null&&isDragHoriz.current;
+  const tiltDeg=isDragging?(swipeOffset/320)*5:0;
+  let cardTransform;
+  if(exiting){
+    cardTransform=`translateX(${swipeDir*110}%) rotate(${swipeDir*6}deg)`;
+  } else if(entering){
+    cardTransform=`translateX(0) rotate(0deg)`;
+  } else {
+    cardTransform=`translateX(${swipeOffset*0.9}px) rotate(${tiltDeg}deg)`;
+  }
+
+  const renderCard=(p,extraStyle={})=>{
+    const isCardUp=p.side==="up";
+    const cardPct=isCardUp?yPct:nPct;
+    const cardShares=p.amt/p.entryPct;
+    const cardVal=cardShares*cardPct;
+    const cardPnl=cardVal-p.amt;
+    const cardProfit=cardPnl>=0;
+    return(
+      <div style={{
+        background:CARD,border:"1px solid "+BORDER,borderRadius:14,
+        padding:"14px 14px 12px",boxShadow:"0 2px 12px rgba(0,0,0,0.08)",
+        ...extraStyle,
+      }}>
+        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}>
+          <span style={{padding:"3px 10px",borderRadius:999,fontSize:12,fontWeight:800,
+            background:isCardUp?GREENL:REDL,color:isCardUp?GREEN:RED,flexShrink:0}}>
+            {isCardUp?"\u2191 Up":"\u2193 Down"}
+          </span>
+          <span style={{fontSize:12,color:MUTED,flex:1}}>{p.entryPct}{"\u00A2"} Entry{p.avgCount>1?` \u00B7 Avg \u00D7${p.avgCount}`:""}</span>
+          <span style={{
+            fontSize:12,fontWeight:700,color:cardProfit?GREEN:RED,
+            padding:"4px 9px",borderRadius:6,background:cardProfit?GREENL:REDL,
+            display:"flex",alignItems:"center",gap:5,
+          }}>
+            <span>{cardProfit?"+":"-"}{fmtUSD(Math.abs(cardPnl))}</span>
+            <span style={{opacity:0.75,fontSize:10,fontWeight:600}}>{cardProfit?"+":""}{((cardPnl/p.amt)*100).toFixed(1)}%</span>
+          </span>
+        </div>
+        <div style={{height:4,borderRadius:99,background:CARD2,marginBottom:12,overflow:"hidden"}}>
+          <div style={{height:"100%",borderRadius:99,width:cardPct+"%",
+            background:isCardUp?GREEN:RED,
+            transition:"width 0.6s ease"}}/>
+        </div>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+          <div>
+            <div style={{fontSize:9,color:MUTED,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.07em",marginBottom:2}}>Trade</div>
+            <div style={{fontSize:13,fontWeight:700,color:TEXT,letterSpacing:"-0.01em"}}>{fmtUSD(p.amt)}</div>
+          </div>
+          <div style={{textAlign:"center"}}>
+            <div style={{fontSize:9,color:MUTED,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.07em",marginBottom:2}}>Odds</div>
+            <div style={{fontSize:13,fontWeight:700,color:TEXT}}>{cardPct}{"\u00A2"}</div>
+          </div>
+          <div style={{textAlign:"right"}}>
+            <div style={{fontSize:9,color:MUTED,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.07em",marginBottom:2}}>Value</div>
+            <div style={{fontSize:13,fontWeight:700,color:cardProfit?GREEN:RED,letterSpacing:"-0.01em"}}>{fmtUSD(cardVal)}</div>
+          </div>
+        </div>
+        <button onClick={()=>onCashOut&&onCashOut({pos:p})} style={{
+          width:"100%",padding:"10px",borderRadius:10,fontFamily:SF,fontSize:13,fontWeight:700,
+          cursor:"pointer",border:"none",background:TEXT,color:"#fff",letterSpacing:"-0.01em",
+        }}>Cash Out {fmtUSD(cardVal)}</button>
+      </div>
+    );
+  };
+
+  return(
+    <div style={{marginTop:16,userSelect:"none"}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
+        <div style={{fontSize:11,fontWeight:700,color:MUTED,textTransform:"uppercase",letterSpacing:"0.08em"}}>Your Positions</div>
+        {COUNT>1&&<span style={{fontSize:11,color:MUTED,fontWeight:600}}>{safeIdx+1} / {COUNT}</span>}
+      </div>
+
+      <div
+        onTouchStart={COUNT>1?onTouchStart:undefined}
+        onTouchMove={COUNT>1?onTouchMove:undefined}
+        onTouchEnd={COUNT>1?onTouchEnd:undefined}
+        style={{
+          position:"relative",
+          touchAction:"pan-y",
+        }}
+      >
+        {nextPos&&COUNT>1&&(
+          <div style={{
+            position:"absolute",top:0,left:0,right:0,zIndex:1,
+            transform:exiting?"translateY(0) scale(1)":"translateY(8px) scale(0.96)",
+            opacity:exiting?1:0.45,
+            transition:exiting?"transform 0.32s ease-out,opacity 0.28s ease-out":"none",
+            pointerEvents:"none",
+          }}>
+            {renderCard(nextPos)}
+          </div>
+        )}
+
+        <div style={{
+          position:"relative",zIndex:2,
+          transform:cardTransform,
+          opacity:exiting?0:1,
+          transition:isDragging?"none":
+            exiting?"transform 0.30s cubic-bezier(0.4,0,0.8,0.6),opacity 0.22s ease-in":
+            entering?"transform 0.38s cubic-bezier(0.22,1,0.36,1)":
+            "transform 0.30s cubic-bezier(0.22,1,0.36,1)",
+          willChange:"transform",
+        }}>
+          {renderCard(pos)}
+        </div>
+      </div>
+
+      {COUNT>1&&(
+        <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,marginTop:14}}>
+          <button onClick={()=>doGo(-1)} style={{
+            width:28,height:28,borderRadius:"50%",border:"1px solid "+BORDER,
+            background:CARD2,color:DIM,cursor:"pointer",fontSize:14,padding:0,
+            display:"flex",alignItems:"center",justifyContent:"center",
+          }}>{"\u2039"}</button>
+          {positions.map((_,i)=>(
+            <button key={i} onClick={()=>{haptic.select();setActiveIdx(i);}} style={{
+              width:i===safeIdx?18:7,height:7,borderRadius:999,border:"none",
+              background:i===safeIdx?TEXT:CARD3,cursor:"pointer",padding:0,
+              transition:"width 0.2s ease,background 0.2s",
+            }}/>
+          ))}
+          <button onClick={()=>doGo(1)} style={{
+            width:28,height:28,borderRadius:"50%",border:"1px solid "+BORDER,
+            background:CARD2,color:DIM,cursor:"pointer",fontSize:14,padding:0,
+            display:"flex",alignItems:"center",justifyContent:"center",
+          }}>{"\u203A"}</button>
+        </div>
+      )}
+    </div>
+  );
+}

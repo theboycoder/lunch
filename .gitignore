@@ -1,4 +1,22 @@
+# Dependencies
 node_modules
+
+# Build
 dist
+
+# Environment & secrets
+.env
+.env.*
+
+# OS
 .DS_Store
+Thumbs.db
+
+# IDE / editor
 *.local
+.vscode
+.idea
+
+# Claude Code local config
+.claude/
+.mcp.json
