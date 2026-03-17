@@ -487,38 +487,6 @@ export default function MarketsView({ wStart, wEnd, yPct, nPct, vol, closedPosit
             </FadeIn>
           )}
 
-          {/* ── COMING SOON ── */}
-          {filter === "all" && (
-            <FadeIn delay={0.3}>
-              <div style={{ marginBottom: 28 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: MUTED, textTransform: "uppercase", letterSpacing: "0.07em", fontFamily: SF, marginBottom: 10 }}>Coming Soon</div>
-                <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "1fr 1fr", gap: 10 }}>
-                  {[
-                    { logo: BTC_LOGO, name: "BTC Up or Down", pair: "BTC/USD", desc: "Bitcoin 15-min windows" },
-                    { logo: "https://cryptologos.cc/logos/ethereum-eth-logo.svg", name: "ETH Up or Down", pair: "ETH/USD", desc: "Ethereum 15-min windows" },
-                  ].map(c => (
-                    <div key={c.pair} style={{
-                      background: CARD, border: "1px solid " + BSOFT, borderRadius: 14, padding: "16px 18px",
-                      opacity: 0.55, position: "relative", overflow: "hidden",
-                    }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-                        <img src={c.logo} style={{ width: 28, height: 28, borderRadius: "50%", objectFit: "contain" }} alt={c.pair} />
-                        <div>
-                          <div style={{ fontSize: 14, fontWeight: 700, color: TEXT, fontFamily: SF }}>{c.name}</div>
-                          <div style={{ fontSize: 11, color: MUTED, fontFamily: SF }}>{c.desc}</div>
-                        </div>
-                      </div>
-                      <div style={{
-                        display: "inline-block", padding: "3px 10px", borderRadius: 6,
-                        background: CARD2, border: "1px solid " + BSOFT,
-                        fontSize: 11, fontWeight: 700, color: MUTED, fontFamily: SF,
-                      }}>Coming Soon</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </FadeIn>
-          )}
         </>
       </div>
     </div>
