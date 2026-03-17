@@ -227,10 +227,10 @@ export default function ShareCardModal({pos,onClose}){
         }}>
           {/* Receipt Header */}
           <div style={{textAlign:"center",marginBottom:2}}>
-            <div style={{fontSize:18,fontWeight:800,color:TEXT,letterSpacing:"-0.03em",fontFamily:SF}}>
+            <div style={{fontSize:28,fontWeight:900,color:TEXT,letterSpacing:"-0.04em",fontFamily:"'SF Pro Rounded',SF Pro Display,-apple-system,system-ui,sans-serif",lineHeight:1}}>
               Stellar.Fun
             </div>
-            <div style={{fontSize:10,fontWeight:700,color:MUTED,textTransform:"uppercase",letterSpacing:"0.12em",marginTop:5,fontFamily:SF}}>
+            <div style={{fontSize:9,fontWeight:700,color:MUTED,textTransform:"uppercase",letterSpacing:"0.18em",marginTop:8,fontFamily:SF}}>
               Trade Receipt
             </div>
           </div>

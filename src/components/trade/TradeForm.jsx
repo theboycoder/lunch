@@ -45,19 +45,14 @@ export default function TradeForm({side,setSide,orderType,setOrderType,tradeMode
 
   // ── Resolved past market — show outcome instead of trade controls ──
   if(resolved){
-    const isUp=resolved==="up";
     return(
-      <div style={{fontFamily:SF,width:"100%",padding:"40px 0",textAlign:"center"}}>
-        <div style={{fontSize:11,fontWeight:700,color:MUTED,textTransform:"uppercase",letterSpacing:"0.07em",marginBottom:16}}>Market Resolved</div>
-        <div style={{
-          display:"inline-flex",alignItems:"center",gap:8,
-          padding:"12px 28px",borderRadius:999,fontSize:18,fontWeight:900,
-          background:isUp?GREEN:RED,color:"#fff",
-          letterSpacing:"-0.01em",
-        }}>
-          {isUp?"\u2191 Up":"\u2193 Down"}
-        </div>
-        <p style={{fontSize:12,color:MUTED,marginTop:16,lineHeight:1.5,maxWidth:240,marginLeft:"auto",marginRight:"auto"}}>
+      <div style={{fontFamily:SF,width:"100%",padding:"40px 0",textAlign:"center",display:"flex",flexDirection:"column",alignItems:"center",gap:16}}>
+        <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+          <circle cx="24" cy="24" r="24" fill={GREEN}/>
+          <path d="M15 25L21 31L33 19" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"/>
+        </svg>
+        <div style={{fontSize:16,fontWeight:800,color:TEXT,letterSpacing:"-0.02em"}}>Market Resolved</div>
+        <p style={{fontSize:12,color:MUTED,lineHeight:1.5,maxWidth:240,margin:0}}>
           This market window has ended. Browse live or upcoming windows to trade.
         </p>
       </div>

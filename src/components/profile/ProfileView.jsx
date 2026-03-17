@@ -210,39 +210,32 @@ export default function ProfileView({wallet,positions,closedPositions,yPct,nPct,
 
         {tab==="closed"&&(
           closedPositions.length===0?noPosMsg("No closed positions yet"):
-          <div style={{overflowX:"auto",WebkitOverflowScrolling:"touch"}}>
-            <div style={{display:"grid",gridTemplateColumns:"1fr 42px auto auto 36px",gap:0,fontFamily:SF,minWidth:520}}>
-            {/* Header */}
-            <span style={{padding:"7px 0 7px 16px",fontSize:10,color:MUTED,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.06em",borderBottom:"1px solid "+BSOFT,background:"rgba(0,0,0,0.015)"}}>Market</span>
-            <span style={{padding:"7px 10px",fontSize:10,color:MUTED,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.06em",borderBottom:"1px solid "+BSOFT,background:"rgba(0,0,0,0.015)",textAlign:"center"}}>Entry</span>
-            <span style={{padding:"7px 10px",fontSize:10,color:MUTED,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.06em",borderBottom:"1px solid "+BSOFT,background:"rgba(0,0,0,0.015)",textAlign:"right"}}>Collected</span>
-            <span style={{padding:"7px 10px",fontSize:10,color:MUTED,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.06em",borderBottom:"1px solid "+BSOFT,background:"rgba(0,0,0,0.015)",textAlign:"right"}}>P&L</span>
-            <span style={{padding:"7px 16px 7px 0",borderBottom:"1px solid "+BSOFT,background:"rgba(0,0,0,0.015)"}}/>
+          <div style={{fontFamily:SF}}>
             {/* Rows */}
             {closedPositions.map((pos,i)=>{
               const isUp=pos.side==="up";
               const profit=pos.pnl>=0;
-              const cellBorder={borderBottom:"1px solid "+BSOFT};
               return(
-                <div key={pos.id+"_"+i} className="arow" style={{display:"contents"}}>
-                  <div style={{...cellBorder,padding:"10px 0 10px 16px",display:"flex",flexDirection:"column",justifyContent:"center"}}>
-                    <div style={{display:"flex",alignItems:"center",gap:5,marginBottom:2}}>
-                      <img src={XLM_LOGO} style={{width:14,height:14,borderRadius:"50%"}} alt="XLM"/>
-                      <span style={{fontSize:12,fontWeight:700,color:TEXT,fontFamily:SF}}>XLM Up or Down</span>
-                      <span style={{fontSize:10,color:MUTED,fontFamily:SF,fontWeight:500}}>{"\u00B7"} 15 Min</span>
+                <div key={pos.id+"_"+i} className="arow" style={{display:"flex",alignItems:"center",gap:12,padding:"12px 16px",borderBottom:"1px solid "+BSOFT}}>
+                  {/* Left: icon + name + side tag inline */}
+                  <img src={XLM_LOGO} style={{width:28,height:28,borderRadius:"50%",flexShrink:0}} alt="XLM"/>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                      <span style={{fontSize:13,fontWeight:700,color:TEXT}}>XLM Up or Down</span>
+                      <span style={{fontSize:10,color:MUTED,fontWeight:500}}>{"\u00B7"} 15 Min</span>
+                      <span style={{padding:"2px 7px",borderRadius:999,fontSize:10,fontWeight:800,background:isUp?GREENL:REDL,color:isUp?GREEN:RED}}>{isUp?"\u2191 Up":"\u2193 Down"}</span>
                     </div>
-                    <div style={{display:"flex",alignItems:"center",gap:5}}>
-                      <span style={{padding:"2px 7px",borderRadius:999,fontSize:10,fontWeight:800,background:isUp?GREENL:REDL,color:isUp?GREEN:RED,fontFamily:SF}}>{isUp?"\u2191 Up":"\u2193 Down"}</span>
-                      {pos.settled&&<span style={{fontSize:10,color:MUTED,fontFamily:SF}}>Settled</span>}
+                    <div style={{fontSize:11,color:MUTED,marginTop:2}}>
+                      {pos.entryPct}{"\u00A2"} entry{pos.settled?" \u00B7 Settled":""}
                     </div>
                   </div>
-                  <div style={{...cellBorder,padding:"10px",textAlign:"center",fontSize:12,fontWeight:600,color:MUTED,fontFamily:SF,display:"flex",alignItems:"center",justifyContent:"center"}}>{pos.entryPct}{"\u00A2"}</div>
-                  <div style={{...cellBorder,padding:"10px",textAlign:"right",fontSize:13,fontWeight:800,color:TEXT,fontFamily:SF,whiteSpace:"nowrap",display:"flex",alignItems:"center",justifyContent:"flex-end"}}>{fmtUSD(pos.collectedVal)}</div>
-                  <div style={{...cellBorder,padding:"10px",textAlign:"right",display:"flex",flexDirection:"column",justifyContent:"center",alignItems:"flex-end"}}>
-                    <div style={{fontSize:12,fontWeight:800,color:profit?GREEN:RED,fontFamily:SF,whiteSpace:"nowrap"}}>{profit?"+":"-"}{fmtUSD(Math.abs(pos.pnl))}</div>
-                    <div style={{fontSize:10,color:profit?GREEN:RED,fontWeight:600,fontFamily:SF,opacity:0.8,whiteSpace:"nowrap"}}>{profit?"+":""}{((pos.pnl/pos.amt)*100).toFixed(1)}%</div>
+                  {/* Right: P&L + collected */}
+                  <div style={{textAlign:"right",flexShrink:0}}>
+                    <div style={{fontSize:13,fontWeight:800,color:profit?GREEN:RED,whiteSpace:"nowrap"}}>{profit?"+":"-"}{fmtUSD(Math.abs(pos.pnl))}</div>
+                    <div style={{fontSize:10,color:profit?GREEN:RED,fontWeight:600,opacity:0.8,whiteSpace:"nowrap"}}>{profit?"+":""}{((pos.pnl/pos.amt)*100).toFixed(1)}%</div>
                   </div>
-                  <div style={{...cellBorder,padding:"10px 16px 10px 0",display:"flex",alignItems:"center",justifyContent:"flex-end"}}>
+                  {/* Share button */}
+                  <div style={{flexShrink:0}}>
                     <button onClick={()=>{haptic.select();onShare?.(pos);}} style={{
                       width:28,height:28,borderRadius:8,border:"1px solid "+BSOFT,background:CARD2,
                       display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",padding:0,
@@ -253,7 +246,6 @@ export default function ProfileView({wallet,positions,closedPositions,yPct,nPct,
                 </div>
               );
             })}
-          </div>
           </div>
         )}
       </div>
