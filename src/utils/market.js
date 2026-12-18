@@ -4,18 +4,30 @@ export { WALLETS };
 let _aid = 0;
 
 const MIN_PRICE = 0.0001;
-const PRICE_STEP = 0.000082;
 const DRIFT_BIAS = 0.499;
 
 export const calcYes = p => Math.min(96, Math.max(4, Math.round(50 + 50 * Math.tanh(p * 5))));
 
-export function seedHistory(base, n = 300) {
+// Price at time t: the last point at or before t (the first point if t is older than the history).
+export function priceAt(data, t) {
+  let lo = 0, hi = data.length - 1;
+  if (!data.length) return null;
+  if (t < data[0].t) return data[0].v;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (data[m].t <= t) lo = m; else hi = m - 1; }
+  return data[lo].v;
+}
+
+// Two hours of history, so the hour round has a past round to show.
+export function seedHistory(base, n = 7500) {
   let p = base, t = Date.now() - n * 1000;
-  return Array.from({ length: n }, () => {
-    p = Math.max(MIN_PRICE, p + (Math.random() - DRIFT_BIAS) * PRICE_STEP);
+  const pts = Array.from({ length: n }, () => {
+    p = Math.max(MIN_PRICE, p + (Math.random() - DRIFT_BIAS) * base * 0.00022);
     t += 1000;
-    return { t, v: +p.toFixed(7) };
+    return { t, v: p };
   });
+  // Shift the walk so it ends at the current price: no jump where live ticks begin.
+  const shift = base - pts[pts.length - 1].v;
+  return pts.map(x => ({ t: x.t, v: +(x.v + shift).toFixed(7) }));
 }
 
 // TODO: Replace mkAct with real trade events from Stellar Horizon API or Soroban contract events.

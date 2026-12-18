@@ -3,6 +3,11 @@ import { fmtUSD, haptic } from '../utils';
 import { sfxTrade, sfxWin, sfxLoss } from '../utils/sfx';
 import { openPosition, closePosition as contractClose } from '../contracts/market';
 import { toast } from 'sonner';
+import { quote, oddsOf, chanceOf } from './useLive';
+import { money } from '../components/social/CallRow';
+
+// How far the odds may move against you between confirm and fill: 5 points, in bps. Past that your USDC comes straight back.
+export const SLIP = 500;
 
 /**
  * Manages trading state and actions:
@@ -14,8 +19,9 @@ import { toast } from 'sonner';
  * @param {Object}   walletState  - From useWallet (wallet, usdcBalance, setUsdcBalance)
  * @param {boolean}  settling     - From useMarketTimer
  */
-export default function useTrading(priceStream, walletState, settling) {
-  const { priceR, yPct, nPct } = priceStream;
+export default function useTrading(priceStream, walletState, settling, roundLabel, live, roundKey) {
+  const { priceR } = priceStream;
+  const [yPct, nPct] = oddsOf(live.rounds[roundKey], priceStream.price);
   const { wallet, usdcBalance, setUsdcBalance } = walletState;
 
   const [side,       setSide]       = useState("up");
@@ -31,18 +37,66 @@ export default function useTrading(priceStream, walletState, settling) {
 
   const hasTraded = useRef(false);
 
-  function doTrade() {
-    if (settling) { toast.error("Market is settling — awaiting next block"); return; }
+  function doTrade(limitPx) {
+    if (settling) { toast.error("This round is settling. The next one opens in a moment."); return; }
     if (!wallet)  { toast.error("Connect your wallet first"); return; }
-    if (!amt || amt <= 0) { toast.error("Enter an amount"); return; }
+    if (!live.on) { toast.error(walletState.signingIn ? "Finishing sign-in, one moment." : "Sign in on Profile to play."); return; }
+    const amount = Math.floor(amt);
+    if (amount < 1) { toast.error("Pick at least $1"); return; }
+    const r = live.rounds[roundKey];
+    const ms = (r ? r.close - r.open : 120) * 1000;
+    if (!r?.question || r.open * 1000 !== Math.floor(Date.now() / ms) * ms) {
+      const next = new Date((Math.floor(Date.now() / ms) + 1) * ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      toast.error("This round opened before the server was ready. The next one starts at " + next + ".");
+      return;
+    }
+    if (orderType === "limit" && typeof limitPx === "number") {
+      if (amount > (walletState.me?.balance ?? 0)) { haptic.error(); toast.error("Not enough lunch money. Set it in your wallet menu"); return; }
+      const placed = live.order(roundKey, side, amount, limitPx * 100);
+      setAmt(0);
+      toast.promise(placed, {
+        loading: "Placing your limit order",
+        success: () => (side === "up" ? "Up" : "Down") + " at " + limitPx + "% or less, " + money(amount) + ". It waits for that price.",
+        error: e => e.message,
+      });
+      placed.then(() => haptic.success(), () => haptic.error());
+      return;
+    }
     const actPct = side === "up" ? yPct : nPct;
-    const toWin = actPct > 0 ? amt / (actPct / 100) : 0;
-    setConfirmOrder({ side, amt, actPct, toWin, entryPrice: priceR.current, tradeMode });
+    const chance = chanceOf(r, priceR.current)?.[side === "up" ? 0 : 1] ?? actPct * 100;
+    const maxChance = Math.min(9499, Math.round(chance) + SLIP);
+    const toWin = quote(r, side, amount, chanceOf(r, priceR.current)) ?? (actPct > 0 ? amount / (actPct / 100) : 0);
+    // The least it can pay: the same call filled at the cap.
+    const atLeast = amount * 0.98 / (maxChance / 10000);
+    setConfirmOrder({ side, amt: amount, actPct, toWin, atLeast, maxChance, entryPrice: priceR.current, tradeMode, live: true });
   }
 
   async function confirmTrade() {
     const o = confirmOrder;
     if (!o) return;
+    if (o.live) {
+      setConfirmOrder(null);
+      if (o.amt > (walletState.me?.balance ?? 0)) { haptic.error(); toast.error("Not enough lunch money. Set it in your wallet menu"); return; }
+      const call = live.place(roundKey, o.side, o.amt, o.maxChance);
+      setAmt(0);
+      toast.promise(call, {
+        loading: "Placing your call",
+        // A receipt: the odds it really filled at and what it pays, and what you saw if that moved.
+        success: r => {
+          const pays = money(r.shares);
+          const moved = Math.abs(r.shares - o.toWin) / o.toWin > 0.05 ? " (you saw " + money(o.toWin) + ")" : "";
+          return r.side + " filled at " + Math.round(r.chance / 100) + "%. Pays " + pays + moved + ".";
+        },
+        error: e => e.message,
+      });
+      try {
+        await call;
+        haptic.success();
+        sfxTrade();
+        if (!hasTraded.current) { hasTraded.current = true; setShowConfetti(true); }
+      } catch { haptic.error(); }
+      return;
+    }
     if (o.amt > usdcBalance) {
       haptic.error();
       toast.error("Insufficient USDC balance");
@@ -64,7 +118,7 @@ export default function useTrading(priceStream, walletState, settling) {
           : p
         );
       }
-      return [...prev, newPos];
+      return [...prev, { ...newPos, round: roundLabel }];
     });
     haptic.success();
     sfxTrade();
@@ -102,8 +156,8 @@ export default function useTrading(priceStream, walletState, settling) {
     side, setSide, tradeMode, setTradeMode,
     orderType, setOrderType, amt, setAmt,
     // Positions
-    positions, setPositions,
-    closedPositions, setClosedPositions,
+    positions: live.on ? live.positions : positions, setPositions,
+    closedPositions: live.on ? live.closed : closedPositions, setClosedPositions,
     // Actions
     doTrade, confirmTrade, closePosition, handleCashOut,
     // Modal state

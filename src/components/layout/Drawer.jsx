@@ -1,9 +1,15 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { CARD, CARD3, BORDER, SF } from '../../constants/theme';
 import TradeForm from '../trade/TradeForm';
 import PositionsPanel from '../market/PositionsPanel';
 
-export default function Drawer({open,onClose,...rest}){
+export default function Drawer({open,onDismiss:onClose,...rest}){
+  useEffect(()=>{
+    if(!open)return;
+    const k=e=>{if(e.key==="Escape")onClose();};
+    window.addEventListener("keydown",k);
+    return()=>window.removeEventListener("keydown",k);
+  },[open,onClose]);
   const [drag,setDrag]=useState(0);
   const [dragging,setDragging]=useState(false);
   const startY=useRef(null);
@@ -46,16 +52,18 @@ export default function Drawer({open,onClose,...rest}){
     handleEnd();
   };
 
-  const translateY=open?drag:9999;
+  // Closed sits just below the screen (not 9999px away, which made the close jump instead of glide).
+  const translate=open?`${drag}px`:"calc(100% + 48px)";
+  const ease=open?"transform 0.38s cubic-bezier(0.32,0.72,0,1)":"transform 0.34s cubic-bezier(0.65,0,0.35,1)";
   return(
     <>
-      <div onClick={onClose} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.3)",zIndex:300,opacity:open&&drag<60?1-drag/180:0,pointerEvents:open?"auto":"none",transition:dragging?"none":"opacity 0.22s"}}/>
+      <div onClick={onClose} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.3)",zIndex:300,opacity:open&&drag<60?1-drag/180:0,pointerEvents:open?"auto":"none",transition:dragging?"none":"opacity 0.3s cubic-bezier(0.65,0,0.35,1)"}}/>
       <div
         style={{
           position:"fixed",bottom:0,left:0,right:0,zIndex:301,
           background:CARD,borderTop:"1px solid "+BORDER,borderRadius:"22px 22px 0 0",
-          transform:`translateY(${translateY}px)`,
-          transition:dragging?"none":"transform 0.32s cubic-bezier(0.32,0.72,0,1)",
+          transform:`translateY(${translate})`,
+          transition:dragging?"none":ease,
           padding:"0 20px",paddingBottom:"calc(env(safe-area-inset-bottom, 0px) + 20px)",maxHeight:"92vh",overflowY:"auto",fontFamily:SF,
           boxShadow:"0 -4px 40px rgba(0,0,0,0.09)",
         }}>

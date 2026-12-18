@@ -6,7 +6,7 @@ import { Grid } from './grid';
 import { useChart } from './chart-context';
 
 /* Lightweight tooltip – reads from chart context, renders inside SVG */
-function PnlTooltip() {
+function PnlTooltip({ fmt = fmtUSD }) {
   const { tooltipData, innerWidth, innerHeight, lines } = useChart();
   if (!tooltipData) return null;
 
@@ -48,7 +48,7 @@ function PnlTooltip() {
             fontSize: 11, fontWeight: 700, fontFamily: SF,
             whiteSpace: "nowrap",
           }}>
-            {pnl >= 0 ? "+" : ""}{fmtUSD(pnl)}
+            {pnl >= 0 && fmt === fmtUSD ? "+" : ""}{fmt(pnl)}
           </div>
         </div>
       </foreignObject>
@@ -57,7 +57,7 @@ function PnlTooltip() {
 }
 PnlTooltip.displayName = "PnlTooltip";
 
-export default function PnlLineChart({ closedPositions, period }) {
+export default function PnlLineChart({ closedPositions, period, fmt }) {
   const [dims, setDims] = useState({ width: 0, height: 0 });
 
   const measureRef = useCallback(node => {
@@ -116,7 +116,7 @@ export default function PnlLineChart({ closedPositions, period }) {
         >
           <Grid horizontal stroke={BSOFT} strokeDasharray="3,3" numTicksRows={3} fadeHorizontal={false} />
           <Line dataKey="pnl" stroke={color} strokeWidth={2} fadeEdges={false} showHighlight={false} />
-          <PnlTooltip />
+          <PnlTooltip fmt={fmt} />
         </LineChart>
       )}
     </div>

@@ -1,5 +1,6 @@
 import { useRef, useEffect } from "react";
 import { TEXT, MUTED, LINE_C, SF } from '../../constants/theme';
+import { fmtUSD } from '../../utils';
 
 export default function LiveChart({data,openPrice,logoB64,onTargetDir}){
   const cvs=useRef(null);
@@ -37,15 +38,16 @@ export default function LiveChart({data,openPrice,logoB64,onTargetDir}){
 
       if(!pts||pts.length<2){
         const tt=Date.now()/700;
-        ctx.strokeStyle="rgba(245,158,11,0.25)";ctx.lineWidth=1.5;
+        ctx.strokeStyle="rgba(36,92,60,0.25)";ctx.lineWidth=1.5;
         ctx.beginPath();
         for(let x=0;x<=cW;x+=2){const y=PAD.t+cH/2+Math.sin(x*0.04+tt)*7*Math.sin(tt*0.3);x===0?ctx.moveTo(PAD.l+x,y):ctx.lineTo(PAD.l+x,y);}
         ctx.stroke();return;
       }
 
       const viewPts=pts.length>300?pts.slice(-300):pts;
-      /* scale to live price data ONLY — target can legitimately go off-screen */
+      /* the range always includes the price to beat, so its dashed line is always on the chart */
       const vals=viewPts.map(d=>d.v);
+      if(oRef.current!=null)vals.push(oRef.current);
       const mn=Math.min(...vals),mx=Math.max(...vals);
       const sp=mx-mn||mn*0.0003;
       const tMin=mn-sp*0.28,tMax=mx+sp*0.28;
@@ -66,7 +68,7 @@ export default function LiveChart({data,openPrice,logoB64,onTargetDir}){
       ctx.font="10px "+SF;ctx.textAlign="left";
       for(let i=0;i<=4;i++){
         const v=s.yMin+((s.yMax-s.yMin)*i/4),y=toY(v);
-        if(y>PAD.t+4&&y<H-PAD.b-2){ctx.fillStyle="rgba(0,0,0,0.28)";ctx.fillText("$"+v.toFixed(5),PAD.l+cW+5,y+3.5);}
+        if(y>PAD.t+4&&y<H-PAD.b-2){ctx.fillStyle="rgba(0,0,0,0.28)";ctx.fillText(fmtUSD(v),PAD.l+cW+5,y+3.5);}
       }
 
       ctx.textAlign="center";ctx.fillStyle="rgba(0,0,0,0.26)";ctx.font="10px "+SF;
@@ -113,9 +115,9 @@ export default function LiveChart({data,openPrice,logoB64,onTargetDir}){
             ctx.moveTo(arrowX,arrowY-3.5);ctx.lineTo(arrowX+4,arrowY+2);ctx.lineTo(arrowX+8,arrowY-3.5);
           }
           ctx.strokeStyle="#fff";ctx.lineWidth=1.8;ctx.lineCap="round";ctx.lineJoin="round";ctx.stroke();
-          ctx.fillText("Target",pillCx+6,pillCy+3.5);
+          ctx.fillText(fmtUSD(op),pillCx+6,pillCy+3.5);
         }else{
-          ctx.fillText("Target",pillCx,pillCy+3.5);
+          ctx.fillText(fmtUSD(op),pillCx,pillCy+3.5);
         }
         ctx.restore();
       }
@@ -158,7 +160,7 @@ export default function LiveChart({data,openPrice,logoB64,onTargetDir}){
         ctx.beginPath();ctx.moveTo(px,PAD.t);ctx.lineTo(px,PAD.t+cH);ctx.stroke();
         ctx.beginPath();ctx.moveTo(PAD.l,py);ctx.lineTo(PAD.l+cW,py);ctx.stroke();
         ctx.setLineDash([]);
-        const pStr="$"+pt.v.toFixed(4);
+        const pStr=fmtUSD(pt.v);
         const tStr=new Date(pt.t).toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
         ctx.font="600 12px "+SF;
         const textW=Math.max(ctx.measureText(pStr).width,ctx.measureText(tStr).width);

@@ -1,16 +1,18 @@
 import { useState, useEffect } from "react";
-import { CARD, CARD2, BORDER, BSOFT, TEXT, MUTED, GREEN, GREENL, RED, REDL, BLUE, SF } from '../../constants/theme';
-import { XLM_LOGO, USDC_LOGO } from '../../constants/config';
+import { CARD, CARD2, BORDER, BSOFT, TEXT, MUTED, DIM, GREEN, RED, SF } from '../../constants/theme';
+import { ASSET_LOGO } from '../../constants/config';
 import PnlLineChart from '../charts/PnlLineChart';
 import Skeleton from '../common/Skeleton';
-import { fmtUSD, haptic } from '../../utils';
+import { haptic } from '../../utils';
+import { money } from '../social/CallRow';
 import FadeIn from '../common/FadeIn';
 
-export default function ProfileView({wallet,positions,closedPositions,yPct,nPct,usdcBalance,onCashOut,onClose,mobile,onShare}){
+export default function ProfileView({wallet,walletInfo,positions,closedPositions,yPct,nPct,usdcBalance,onCashOut,onClose,mobile,onShare,agents,onSettings}){
   const [loading,setLoading]=useState(false);
   const [tab,setTab]=useState("active");
   const [pnlPeriod,setPnlPeriod]=useState("all");
   const [balHover,setBalHover]=useState(false);
+  const [copied,setCopied]=useState(false);
 
   const totalPnl=closedPositions.reduce((a,p)=>a+p.pnl,0);
   const biggestWin=closedPositions.filter(p=>p.won).reduce((a,p)=>Math.max(a,p.pnl),0);
@@ -58,197 +60,130 @@ export default function ProfileView({wallet,positions,closedPositions,yPct,nPct,
     </div>
   );
 
+  const entries=closedPositions.map(p=>p.entryPct).sort((x,y)=>x-y);
+  const median=entries.length?(entries.length%2?entries[(entries.length-1)/2]:(entries[entries.length/2-1]+entries[entries.length/2])/2):null;
+  const volume=closedPositions.reduce((a,p)=>a+p.amt,0)+positions.reduce((a,p)=>a+p.amt,0);
+  const ago=t=>{if(!t)return"";const s=Math.max(1,Math.round((Date.now()-t)/1000));return s<60?s+"s ago":s<3600?Math.round(s/60)+"m ago":s<86400?Math.round(s/3600)+"h ago":Math.round(s/86400)+"d ago";};
+  const card={background:CARD,border:"1px solid "+BORDER,borderRadius:24,boxShadow:"0 1px 4px rgba(0,0,0,0.05)",marginBottom:16};
+  const statLabel={fontSize:14,fontWeight:500,color:MUTED,marginBottom:6};
+  const statValue={fontSize:mobile?22:26,fontWeight:700,color:TEXT,letterSpacing:"-0.03em",fontVariantNumeric:"tabular-nums"};
+  const pnlTone=closedPositions.length===0||totalPnl===0?TEXT:totalPnl>0?GREEN:RED;
+  const copy=async()=>{try{await navigator.clipboard.writeText(walletInfo?.address||"");setCopied(true);setTimeout(()=>setCopied(false),1400);}catch{}};
+
   return(
-    <div style={{fontFamily:SF,minHeight:"60vh"}}>
-      {/* ── Header card ── */}
+    <div style={{fontFamily:SF,minHeight:"60vh",maxWidth:880,margin:"0 auto"}}>
+      {/* Heading */}
       <FadeIn>
-      <div style={{background:CARD,border:"1px solid "+BORDER,borderRadius:16,padding:"20px",marginBottom:12,boxShadow:"0 1px 4px rgba(0,0,0,0.05)"}}>
-        <div style={{display:"flex",alignItems:"center",gap:14,marginBottom:18}}>
-          {/* Avatar — plain initials */}
-          <div style={{width:52,height:52,borderRadius:"50%",background:CARD2,border:"1px solid "+BORDER,flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center"}}>
-            <span style={{fontSize:18,fontWeight:800,color:TEXT,fontFamily:SF}}>{wallet?wallet.slice(0,2):"?"}</span>
+        <div style={{padding:mobile?"6px 2px 18px":"10px 4px 26px"}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
+            <h1 style={{fontSize:mobile?28:38,fontWeight:800,color:TEXT,letterSpacing:"-0.04em",lineHeight:1.1}}>Your wallet</h1>
+            {onSettings&&<button className="nav-item" onClick={onSettings} aria-label="Settings" title="Settings" style={{display:"grid",placeItems:"center",width:40,height:40,borderRadius:12,border:"none",background:CARD2,color:TEXT,cursor:"pointer",flexShrink:0}}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>}
           </div>
-          <div style={{minWidth:0}}>
-            <div style={{fontSize:15,fontWeight:800,color:TEXT,letterSpacing:"-0.02em",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontFamily:SF}}>{wallet||"Not connected"}</div>
-            <div style={{fontSize:12,color:MUTED,marginTop:2,fontFamily:SF}}>{closedPositions.length} trades {"\u00B7"} {positions.length} open</div>
-          </div>
-        </div>
-        {mobile?(
-          /* Mobile: Balance full-width top, then Biggest Win + Win Rate side-by-side below */
-          <div style={{borderTop:"1px solid "+BSOFT,paddingTop:14,display:"flex",flexDirection:"column",gap:12}}>
-            <div style={{position:"relative"}} onMouseEnter={()=>setBalHover(true)} onMouseLeave={()=>setBalHover(false)}>
-              <div style={{fontSize:10,fontWeight:700,color:MUTED,textTransform:"uppercase",letterSpacing:"0.07em",marginBottom:3,fontFamily:SF}}>Balance</div>
-              <div style={{fontSize:14,fontWeight:800,color:TEXT,letterSpacing:"-0.02em",fontFamily:SF,cursor:"default"}}>{fmtUSD(usdcBalance)}</div>
-              {balHover&&<div style={{position:"absolute",top:"100%",left:0,marginTop:6,background:CARD,border:"1px solid "+BORDER,borderRadius:10,padding:"8px 12px",boxShadow:"0 8px 24px rgba(0,0,0,0.10)",zIndex:10,whiteSpace:"nowrap"}}>
-                <div style={{display:"flex",alignItems:"center",gap:6,fontSize:13,fontWeight:700,color:TEXT,fontFamily:SF}}><img src={USDC_LOGO} style={{width:16,height:16,borderRadius:"50%"}} alt="USDC"/>USDC <span style={{marginLeft:"auto",fontVariantNumeric:"tabular-nums"}}>{fmtUSD(usdcBalance)}</span></div>
-              </div>}
+          {walletInfo?(
+            <div style={{display:"flex",alignItems:"center",gap:8,marginTop:8,fontSize:mobile?14:16,color:MUTED,fontWeight:500}}>
+              {walletInfo.icon&&<img src={walletInfo.icon} alt="" style={{width:18,height:18,borderRadius:5}}/>}
+              <span>{walletInfo.name}</span>
+              <span style={{fontVariantNumeric:"tabular-nums",color:DIM}}>{wallet}</span>
+              <button className="nav-item" onClick={copy} aria-label="Copy address" style={{border:"none",background:"transparent",padding:2,color:copied?GREEN:MUTED,display:"flex"}}>
+                {copied
+                  ?<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                  :<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>}
+              </button>
             </div>
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:0,borderTop:"1px solid "+BSOFT,paddingTop:12}}>
-              {[
-                {l:"Biggest Win",v:biggestWin>0?fmtUSD(biggestWin):"\u2014"},
-                {l:"Win Rate",v:closedPositions.length?winRate+"%":"\u2014"},
-              ].map((s,i)=>(
-                <div key={s.l} style={{paddingLeft:i>0?12:0,borderLeft:i>0?"1px solid "+BSOFT:"none"}}>
-                  <div style={{fontSize:10,fontWeight:700,color:MUTED,textTransform:"uppercase",letterSpacing:"0.07em",marginBottom:3,fontFamily:SF}}>{s.l}</div>
-                  <div style={{fontSize:14,fontWeight:800,color:TEXT,letterSpacing:"-0.02em",fontFamily:SF}}>{s.v}</div>
-                </div>
+          ):(
+            <div style={{marginTop:8,fontSize:16,color:MUTED}}>Log in to keep track of your rounds.</div>
+          )}
+        </div>
+      </FadeIn>
+
+      {/* Profit */}
+      <FadeIn delay={0.06}>
+        <div style={{...card,padding:mobile?"20px 18px":"28px 32px"}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
+            <span style={{fontSize:16,fontWeight:700,color:TEXT}}>Profit</span>
+            <div style={{display:"flex",gap:2,padding:4,borderRadius:999,background:CARD2}}>
+              {[["1d","1D"],["1w","1W"],["1m","1M"],["all","All"]].map(([v,l])=>(
+                <button key={v} className="nav-item" onClick={()=>{haptic.select();setPnlPeriod(v);}} style={{
+                  padding:mobile?"6px 12px":"7px 16px",borderRadius:999,border:"none",fontSize:13,fontWeight:700,
+                  background:pnlPeriod===v?CARD:"transparent",color:pnlPeriod===v?TEXT:MUTED,
+                  boxShadow:pnlPeriod===v?"0 1px 3px rgba(0,0,0,0.10)":"none",transition:"all 0.15s",
+                }}>{l}</button>
               ))}
             </div>
           </div>
-        ):(
-          /* Desktop: all 3 in one row */
-          <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:0,borderTop:"1px solid "+BSOFT,paddingTop:14}}>
-            {[
-              {l:"Balance",v:fmtUSD(usdcBalance),hover:true},
-              {l:"Biggest Win",v:biggestWin>0?fmtUSD(biggestWin):"\u2014"},
-              {l:"Win Rate",v:closedPositions.length?winRate+"%":"\u2014"},
-            ].map((s,i)=>(
-              <div key={s.l} style={{paddingLeft:i>0?12:0,borderLeft:i>0?"1px solid "+BSOFT:"none",position:"relative"}}
-                {...(s.hover?{onMouseEnter:()=>setBalHover(true),onMouseLeave:()=>setBalHover(false)}:{})}>
-                <div style={{fontSize:10,fontWeight:700,color:MUTED,textTransform:"uppercase",letterSpacing:"0.07em",marginBottom:3,fontFamily:SF}}>{s.l}</div>
-                <div style={{fontSize:14,fontWeight:800,color:TEXT,letterSpacing:"-0.02em",fontFamily:SF,cursor:s.hover?"default":undefined}}>{s.v}</div>
-                {s.hover&&balHover&&<div style={{position:"absolute",top:"100%",left:0,marginTop:6,background:CARD,border:"1px solid "+BORDER,borderRadius:10,padding:"8px 12px",boxShadow:"0 8px 24px rgba(0,0,0,0.10)",zIndex:10,whiteSpace:"nowrap"}}>
-                  <div style={{display:"flex",alignItems:"center",gap:6,fontSize:13,fontWeight:700,color:TEXT,fontFamily:SF}}><img src={USDC_LOGO} style={{width:16,height:16,borderRadius:"50%"}} alt="USDC"/>USDC <span style={{marginLeft:"auto",fontVariantNumeric:"tabular-nums"}}>{fmtUSD(usdcBalance)}</span></div>
-                </div>}
-              </div>
-            ))}
+          <div style={{fontSize:mobile?36:48,fontWeight:800,color:pnlTone,letterSpacing:"-0.045em",fontVariantNumeric:"tabular-nums",margin:"18px 0 10px"}}>
+            {totalPnl>0?"+":totalPnl<0?"\u2212":""}{money(Math.abs(totalPnl))}
           </div>
-        )}
-      </div>
-      </FadeIn>
-
-      {/* ── P&L card with bklit-style line chart ── */}
-      <FadeIn delay={0.1}>
-      <div style={{background:CARD,border:"1px solid "+BORDER,borderRadius:16,padding:"18px 20px",marginBottom:12,boxShadow:"0 1px 4px rgba(0,0,0,0.05)"}}>
-        <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:14}}>
-          <div>
-            <div style={{fontSize:10,fontWeight:700,color:closedPositions.length===0?MUTED:totalPnl>0?GREEN:totalPnl<0?RED:MUTED,textTransform:"uppercase",letterSpacing:"0.07em",marginBottom:4,fontFamily:SF,display:"flex",alignItems:"center",gap:4}}>
-              {closedPositions.length===0
-                ? <span style={{display:"inline-block",width:10,height:2,background:MUTED,borderRadius:1,verticalAlign:"middle"}}/>
-                : totalPnl>0
-                  ? <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M5 3L8.2 7.8H1.8L5 3Z" fill={GREEN} stroke={GREEN} strokeWidth="1" strokeLinejoin="round"/></svg>
-                  : totalPnl<0
-                    ? <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M5 7L8.2 2.2H1.8L5 7Z" fill={RED} stroke={RED} strokeWidth="1" strokeLinejoin="round"/></svg>
-                    : <span style={{display:"inline-block",width:10,height:2,background:MUTED,borderRadius:1,verticalAlign:"middle"}}/>
-              }
-              Profit / Loss
-            </div>
-            <div style={{fontSize:30,fontWeight:800,color:TEXT,letterSpacing:"-0.04em",fontFamily:SF}}>
-              {totalPnl>=0?"+":""}{fmtUSD(totalPnl)}
-            </div>
-            <div style={{fontSize:12,color:MUTED,marginTop:2,fontFamily:SF}}>All-Time {"\u00B7"} {closedPositions.length} closed trades</div>
-          </div>
-          {/* Period tabs */}
-          <div style={{display:"flex",gap:4,marginTop:4}}>
-            {[["1d","1D"],["1w","1W"],["1m","1M"],["all","All"]].map(([v,l])=>(
-              <button key={v} onClick={()=>setPnlPeriod(v)} style={{
-                padding:"3px 10px",borderRadius:6,border:"none",fontFamily:SF,
-                fontSize:11,fontWeight:pnlPeriod===v?700:500,cursor:"pointer",
-                background:pnlPeriod===v?TEXT:"transparent",color:pnlPeriod===v?"#fff":MUTED,
-                transition:"all 0.12s",
-              }}>{l}</button>
-            ))}
-          </div>
+          <PnlLineChart closedPositions={closedPositions} period={pnlPeriod} fmt={money}/>
         </div>
-        <PnlLineChart closedPositions={closedPositions} period={pnlPeriod}/>
-      </div>
       </FadeIn>
 
-      {/* ── Positions tabs ── */}
-      <FadeIn delay={0.2}>
-      <div style={{background:CARD,border:"1px solid "+BORDER,borderRadius:16,overflow:"hidden",boxShadow:"0 1px 4px rgba(0,0,0,0.05)"}}>
-        <div style={{display:"flex",borderBottom:"1px solid "+BORDER,padding:"0 16px",gap:16}}>
-          {[["active","Active"],["closed","Closed"]].map(([k,l])=>(
-            <button key={k} className={"tab"+(tab===k?" on":"")} onClick={()=>{haptic.select();setTab(k);}}>
-              {l}
-              {k==="active"&&positions.length>0&&(
-                <span style={{marginLeft:5,padding:"1px 6px",borderRadius:999,background:BLUE,color:"#fff",fontSize:10,fontWeight:800,verticalAlign:"middle"}}>{positions.length}</span>
-              )}
-            </button>
+      {/* Stats */}
+      <FadeIn delay={0.12}>
+        <div style={{...card,padding:mobile?"18px":"24px 32px",display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12}}>
+          {[
+            {l:"Win rate",v:closedPositions.length?winRate+"%":"\u2014"},
+            {l:"Median odds",v:median!=null?Math.round(median)+"%":"\u2014"},
+            {l:"Volume",v:money(volume)},
+          ].map(x=>(
+            <div key={x.l}><div style={statLabel}>{x.l}</div><div style={statValue}>{x.v}</div></div>
           ))}
         </div>
+      </FadeIn>
 
-        {tab==="active"&&(
-          positions.length===0?noPosMsg("No active positions"):
-          <div>
-            <div style={{display:"grid",gridTemplateColumns:"1fr 60px 60px 100px",padding:"7px 16px",fontSize:10,color:MUTED,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.06em",borderBottom:"1px solid "+BSOFT,background:"rgba(0,0,0,0.015)",fontFamily:SF}}>
-              <span>Market</span><span style={{textAlign:"center"}}>Avg</span><span style={{textAlign:"center"}}>Now</span><span style={{textAlign:"right"}}>Value</span>
-            </div>
+      {/* Open positions */}
+      {positions.length>0&&(
+        <FadeIn delay={0.16}>
+          <div style={{...card,overflow:"hidden"}}>
+            <div style={{padding:mobile?"18px 18px 12px":"24px 32px 14px",fontSize:20,fontWeight:800,color:TEXT,letterSpacing:"-0.02em"}}>Open</div>
             {positions.map(pos=>{
               const isUp=pos.side==="up";
-              const curPct=isUp?yPct:nPct;
-              const shares=pos.amt/pos.entryPct;
-              const curVal=shares*curPct;
-              const pnl=curVal-pos.amt;
-              const profit=pnl>=0;
-              return(
-                <div key={pos.id} className="arow" style={{display:"grid",gridTemplateColumns:"1fr 60px 60px 100px",padding:"10px 16px",borderBottom:"1px solid "+BSOFT,alignItems:"center",fontFamily:SF}}>
-                  <div>
-                    <div style={{display:"flex",alignItems:"center",gap:5,marginBottom:2}}>
-                      <img src={XLM_LOGO} style={{width:14,height:14,borderRadius:"50%"}} alt="XLM"/>
-                      <span style={{fontSize:12,fontWeight:700,color:TEXT,fontFamily:SF}}>XLM Up or Down</span>
-                      <span style={{fontSize:10,color:MUTED,fontFamily:SF,fontWeight:500}}>{"\u00B7"} 15 Min</span>
-                    </div>
-                    <span style={{padding:"2px 7px",borderRadius:999,fontSize:10,fontWeight:800,background:isUp?GREENL:REDL,color:isUp?GREEN:RED,fontFamily:SF}}>
-                      {isUp?"\u2191 Up":"\u2193 Down"} {pos.entryPct}{"\u00A2"}{pos.avgCount>1?" \u00B7 Avg":""}
-                    </span>
-                  </div>
-                  <div style={{textAlign:"center",fontSize:12,fontWeight:600,color:MUTED,fontFamily:SF}}>{pos.entryPct}{"\u00A2"}</div>
-                  <div style={{textAlign:"center",fontSize:12,fontWeight:600,color:TEXT,fontFamily:SF}}>{curPct}{"\u00A2"}</div>
-                  <div style={{textAlign:"right"}}>
-                    <div style={{fontSize:12,fontWeight:800,color:TEXT,fontFamily:SF,whiteSpace:"nowrap"}}>{fmtUSD(curVal)}</div>
-                    <div style={{display:"flex",alignItems:"center",justifyContent:"flex-end",gap:4,whiteSpace:"nowrap"}}>
-                      <span style={{fontSize:10,fontWeight:700,color:profit?GREEN:RED,fontFamily:SF}}>{profit?"+":""}{fmtUSD(pnl)}</span>
-                      <span style={{fontSize:10,fontWeight:600,color:profit?GREEN:RED,fontFamily:SF,opacity:0.8}}>({profit?"+":""}{((pnl/pos.amt)*100).toFixed(1)}%)</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
 
-        {tab==="closed"&&(
-          closedPositions.length===0?noPosMsg("No closed positions yet"):
-          <div style={{fontFamily:SF}}>
-            {/* Rows */}
-            {closedPositions.map((pos,i)=>{
-              const isUp=pos.side==="up";
-              const profit=pos.pnl>=0;
               return(
-                <div key={pos.id+"_"+i} className="arow" style={{display:"flex",alignItems:"center",gap:12,padding:"12px 16px",borderBottom:"1px solid "+BSOFT}}>
-                  {/* Left: icon + name + side tag inline */}
-                  <img src={XLM_LOGO} style={{width:28,height:28,borderRadius:"50%",flexShrink:0}} alt="XLM"/>
+                <div key={pos.id} className="arow" style={{display:"flex",alignItems:"center",gap:12,padding:mobile?"14px 18px":"16px 32px",borderTop:"1px solid "+BSOFT}}>
+                  <img src={ASSET_LOGO} alt="" style={{width:32,height:32,borderRadius:"50%",flexShrink:0}}/>
                   <div style={{flex:1,minWidth:0}}>
-                    <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
-                      <span style={{fontSize:13,fontWeight:700,color:TEXT}}>XLM Up or Down</span>
-                      <span style={{fontSize:10,color:MUTED,fontWeight:500}}>{"\u00B7"} 15 Min</span>
-                      <span style={{padding:"2px 7px",borderRadius:999,fontSize:10,fontWeight:800,background:isUp?GREENL:REDL,color:isUp?GREEN:RED}}>{isUp?"\u2191 Up":"\u2193 Down"}</span>
-                    </div>
-                    <div style={{fontSize:11,color:MUTED,marginTop:2}}>
-                      {pos.entryPct}{"\u00A2"} entry{pos.settled?" \u00B7 Settled":""}
-                    </div>
+                    <div style={{fontSize:16,fontWeight:700,color:TEXT}}>BTC, {pos.round || "2 min"}</div>
+                    <div style={{fontSize:14,color:MUTED,marginTop:2}}>{isUp?"Up":"Down"}, staked {money(pos.amt)}</div>
                   </div>
-                  {/* Right: P&L + collected */}
-                  <div style={{textAlign:"right",flexShrink:0}}>
-                    <div style={{fontSize:13,fontWeight:800,color:profit?GREEN:RED,whiteSpace:"nowrap"}}>{profit?"+":"-"}{fmtUSD(Math.abs(pos.pnl))}</div>
-                    <div style={{fontSize:10,color:profit?GREEN:RED,fontWeight:600,opacity:0.8,whiteSpace:"nowrap"}}>{profit?"+":""}{((pos.pnl/pos.amt)*100).toFixed(1)}%</div>
-                  </div>
-                  {/* Share button */}
-                  <div style={{flexShrink:0}}>
-                    <button onClick={()=>{haptic.select();onShare?.(pos);}} style={{
-                      width:28,height:28,borderRadius:8,border:"1px solid "+BSOFT,background:CARD2,
-                      display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",padding:0,
-                    }}>
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={MUTED} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-                    </button>
+                  <div style={{textAlign:"right"}}>
+                    <div style={{fontSize:16,fontWeight:700,color:TEXT,fontVariantNumeric:"tabular-nums"}}>Pays {money(pos.toWin)}</div>
+                    <div style={{fontSize:13,color:MUTED,marginTop:2}}>if it wins</div>
                   </div>
                 </div>
               );
             })}
           </div>
-        )}
-      </div>
+        </FadeIn>
+      )}
+
+      {agents}
+
+      {/* Activity */}
+      <FadeIn delay={0.2}>
+        <div style={{...card,overflow:"hidden"}}>
+          <div style={{padding:mobile?"18px 18px 12px":"24px 32px 14px",fontSize:20,fontWeight:800,color:TEXT,letterSpacing:"-0.02em"}}>Activity</div>
+          {closedPositions.length===0?(
+            <div style={{padding:mobile?"16px 18px 26px":"18px 32px 30px",borderTop:"1px solid "+BSOFT,fontSize:14,color:MUTED}}>No rounds yet. Your settled rounds show up here.</div>
+          ):closedPositions.map((pos,i)=>{
+            const profit=pos.pnl>=0;
+            return(
+              <div key={pos.id+"_"+i} className="arow" style={{display:"flex",alignItems:"center",gap:12,padding:mobile?"14px 18px":"16px 32px",borderTop:"1px solid "+BSOFT}}>
+                <img src={ASSET_LOGO} alt="" style={{width:32,height:32,borderRadius:"50%",flexShrink:0}}/>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:16,fontWeight:700,color:TEXT}}>BTC, {pos.round || "2 min"}</div>
+                  <div style={{fontSize:14,color:MUTED,marginTop:2}}>{pos.side==="up"?"Up":"Down"} {pos.void?"void, refunded":pos.won?"won":"lost"}</div>
+                </div>
+                <div style={{textAlign:"right"}}>
+                  <div style={{fontSize:16,fontWeight:700,color:profit?GREEN:RED,fontVariantNumeric:"tabular-nums"}}>{profit?"+":"\u2212"}{money(Math.abs(pos.pnl))}</div>
+                  <div style={{fontSize:13,color:MUTED,marginTop:2}}>{ago(pos.closedAt)}</div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </FadeIn>
     </div>
   );

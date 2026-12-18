@@ -11,7 +11,9 @@ export const GREEN  = "#16a34a";
 export const GREENL = "#dcfce7";
 export const RED    = "#dc2626";
 export const REDL   = "#fee2e2";
-export const BLUE   = "#2563eb";
-export const LINE_C = "#f59e0b";
+export const BRAND  = "#245c3c";
+export const BLUE   = TEXT; // old name for the primary button color: black, so it never looks like the green Up button
+export const LINE_C = "#245c3c"; // brand green
+export const BRAND_TINT = "#e5efe8"; // brand green, washed: Log in sits here so it echoes the logo, never the bright Up green
 
 export const SF = "'SF Pro Rounded',-apple-system,BlinkMacSystemFont,system-ui,sans-serif";

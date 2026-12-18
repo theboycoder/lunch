@@ -1,6 +1,7 @@
 import { BG, GREEN, RED, SF } from '../../constants/theme';
 import { fmtUSD, haptic } from '../../utils';
 import { calcTotalPnl } from '../../utils/position';
+import { money } from '../social/CallRow';
 
 /**
  * Mobile fixed bottom bar with Up/Down buttons and optional position summary.
@@ -25,9 +26,13 @@ export default function MobileTradeBar({ positions, yPct, nPct, setSide, setTrad
             flexShrink: 0, padding: "0 4px",
           }}>{positions.length}</span>
           <span style={{ flex: 1, textAlign: "left" }}>
-            {positions.length === 1 ? "1 open position" : positions.length + " open positions"}
+            {positions.length === 1 ? "1 open call" : positions.length + " open calls"}
           </span>
-          {(() => {
+          {positions[0].question != null ? (
+            positions.some(p => p.ended)
+              ? <span style={{ color: "#fff", fontWeight: 800 }}>Round over</span>
+              : <span style={{ color: GREEN, fontWeight: 800 }}>Pays {money(positions.reduce((sum, p) => sum + p.toWin, 0))}</span>
+          ) : (() => {
             const totalPnl = calcTotalPnl(positions, yPct, nPct);
             return (
               <span style={{ color: totalPnl >= 0 ? GREEN : "#ff6b6b", fontWeight: 800 }}>
@@ -40,10 +45,10 @@ export default function MobileTradeBar({ positions, yPct, nPct, setSide, setTrad
       )}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <button onClick={() => { haptic.light(); setSide("up"); setTradeMode("buy"); setDrawer(true); }} style={{ padding: "14px 8px", borderRadius: 12, fontFamily: SF, fontSize: 15, fontWeight: 700, cursor: "pointer", border: "none", background: GREEN, color: "#fff", letterSpacing: "-0.01em" }}>
-          Up {yPct}¢
+          Up {yPct}%
         </button>
         <button onClick={() => { haptic.light(); setSide("down"); setTradeMode("buy"); setDrawer(true); }} style={{ padding: "14px 8px", borderRadius: 12, fontFamily: SF, fontSize: 15, fontWeight: 700, cursor: "pointer", border: "none", background: RED, color: "#fff", letterSpacing: "-0.01em" }}>
-          Down {nPct}¢
+          Down {nPct}%
         </button>
       </div>
     </div>

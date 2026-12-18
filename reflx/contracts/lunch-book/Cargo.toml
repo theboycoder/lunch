@@ -1,0 +1,22 @@
+[package]
+name = "lunch-book"
+version = "0.1.0"
+edition = "2021"
+description = "Up-or-down bets in any Stellar token, straight from the trader's wallet, on Reflx rounds"
+publish = false
+autotests = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[[test]]
+name = "test"
+path = "tests/test.rs"
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+host = { path = "../host" }

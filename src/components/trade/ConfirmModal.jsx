@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
 import { CARD, CARD2, BORDER, BSOFT, TEXT, MUTED, DIM, GREEN, GREENL, RED, REDL, SF } from '../../constants/theme';
-import { XLM_LOGO } from '../../constants/config';
+import { ASSET_LOGO } from '../../constants/config';
+import { money } from '../social/CallRow';
 import { fmtUSD } from '../../utils';
 
-export default function ConfirmModal({order,onConfirm,onCancel,tradeMode}){
-  const {side,amt,actPct,toWin,entryPrice}=order;
+export default function ConfirmModal({order,onConfirm,onCancel,tradeMode,roundLabel}){
+  const {side,amt,actPct,toWin,atLeast,maxChance,entryPrice}=order;
   const isUp=side==="up";
   const [pressed,setPressed]=useState(false);
 
@@ -45,9 +46,9 @@ export default function ConfirmModal({order,onConfirm,onCancel,tradeMode}){
 
         {/* Market row */}
         <div style={{padding:"14px 20px 0",display:"flex",alignItems:"center",gap:10}}>
-          <img src={XLM_LOGO} style={{width:34,height:34,borderRadius:"50%",objectFit:"contain",background:"#fff",border:"1px solid "+BSOFT}} alt="XLM"/>
+          <img src={ASSET_LOGO} style={{width:34,height:34,borderRadius:"50%",objectFit:"contain",background:"#fff",border:"1px solid "+BSOFT}} alt="XLM"/>
           <div>
-            <div style={{fontSize:13,fontWeight:700,color:TEXT,letterSpacing:"-0.01em",fontFamily:SF}}>XLM Up or Down {"\u2013"} 15 Min</div>
+            <div style={{fontSize:13,fontWeight:700,color:TEXT,letterSpacing:"-0.01em",fontFamily:SF}}>BTC Up or Down, {roundLabel}</div>
             <div style={{fontSize:11,color:MUTED,marginTop:1}}>Market order</div>
           </div>
           <div style={{marginLeft:"auto"}}>
@@ -65,10 +66,11 @@ export default function ConfirmModal({order,onConfirm,onCancel,tradeMode}){
         {/* Details grid */}
         <div style={{padding:"0 20px",display:"flex",flexDirection:"column",gap:10}}>
           {[
-            ["Avg. Price",    actPct+"\u00A2"],
-            ["Amount",        fmtUSD(amt)],
-            ["Est. winnings", fmtUSD(toWin)],
-            ["Entry Price",   "$"+entryPrice.toFixed(5)],
+            ["Odds",          actPct+"%"],
+            ["You call with", money(amt)],
+            ["Pays if right", money(toWin)],
+            ...(atLeast ? [["At least", money(atLeast)]] : []),
+            ["BTC now",       fmtUSD(entryPrice)],
           ].map(([l,v])=>(
             <div key={l} style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
               <span style={{fontSize:13,color:MUTED,fontWeight:500}}>{l}</span>
@@ -83,7 +85,9 @@ export default function ConfirmModal({order,onConfirm,onCancel,tradeMode}){
           background:CARD2,borderRadius:10,
           fontSize:11,color:MUTED,lineHeight:1.5,
         }}>
-          By confirming you agree that final payout may differ based on odds at settlement. Each winning share redeems for $1.00 USDC.
+          {maxChance
+            ? "Odds lock a few seconds after you confirm. If " + (isUp ? "Up" : "Down") + " gets dearer than " + Math.round(maxChance / 100) + "% first, your USDC comes straight back."
+            : "Odds lock a few seconds after you confirm."} Testnet USDC.
         </div>
 
         {/* Buttons */}

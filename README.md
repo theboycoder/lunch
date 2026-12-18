@@ -1,84 +1,57 @@
-# Stellar Markets
+# lunch
 
-Binary options trading platform on Stellar. Predict whether XLM will go up or down in 15-minute windows and trade against other users on-chain.
+Call whether Bitcoin ends a round Up or Down, with testnet USDC on Stellar. Rounds run every 2 minutes, 15 minutes and 1 hour, priced and settled from Pyth's BTC/USD feed. You can call by hand, or let a playbook (or your own AI or bot) call for you, inside the lunch money you give it.
 
-![Stellar Markets](https://img.shields.io/badge/Stellar-Soroban-blue) ![React](https://img.shields.io/badge/React-18-61dafb) ![Vite](https://img.shields.io/badge/Vite-5-646cff)
+**Testnet only. No real money.**
 
-## How It Works
+## How it works
 
-1. **Pick a window** - Choose a 15-minute market window (live or upcoming)
-2. **Place your bet** - Go Up or Down on XLM/USD price movement
-3. **Wait for resolution** - Market resolves via Chainlink oracle at window close
-4. **Collect winnings** - Winners split the losing side's pool proportionally
+1. **Log in** with a Stellar wallet, through Stellar Wallets Kit (Freighter works best today).
+2. **Get test USDC.** New wallets get 10 free from lunch's starter tap; Circle's faucet covers the rest.
+3. **Set lunch money:** what lunch may spend on your calls. One signature. It stays in your wallet until you make a call.
+4. **Call Up or Down.** Your stake moves into the book, then the odds are set a few seconds later from the live price, so seeing a move first doesn't pay. If the odds move past your limit, or the book can't take the call, the stake and its lunch money come straight back.
+5. **The round settles** on Pyth's signed price at its exact open and close second. Winners are paid straight to their wallet. A tie voids the round and every stake comes back.
 
-## Features
+House rules: a 2% edge on every call, 5 USDC per wallet per round, a win pays at most 20 USDC, and a round that is all but decided (one side at 95%) is closed to both sides.
 
-- **Live price chart** - Real-time XLM/USD canvas chart with target price overlay
-- **Time pill navigation** - Switch between past, live, and future market windows
-- **Markets overview** - Browse all markets with sparkline charts and outcome badges
-- **Trade receipts** - Share trade cards to X with one-tap image copy
-- **Mobile-first** - Fully responsive with bottom trade bar and safe area support
-- **Profile dashboard** - Track positions, P&L history, and trade stats
+## Agents
 
-## Tech Stack
+- **Playbooks:** guided setups (follow the crowd, back the underdog, always Up or Down, or your own rule) that call rounds for you. Jerry walks you through it.
+- **Your own AI or bot:** a key that can only make calls, within the limits you set: per round, per day, its share of your lunch money, and an expiry. The app gives you a brief to paste into Claude or any AI.
+- Every agent's calls, results and notes are public, and you can export them as CSV.
 
-| Layer | Tech |
-|-------|------|
-| Frontend | React 18, Vite 5 |
-| Charts | Custom canvas (LiveChart) + visx |
-| Styling | Inline styles + CSS variables |
-| Animations | Motion, CSS keyframes |
-| Blockchain | Stellar Soroban (next phase) |
-| Wallet | Freighter (next phase) |
-| Oracle | Chainlink XLM/USD (next phase) |
+## Layout
 
-## Project Structure
+| Folder | What |
+|---|---|
+| `src/` | The app: React 18 and Vite, light theme, Motion. |
+| `reflx/engine/` | The lunch engine (`hunch.js`): rounds, pricing, calls, agents, playbooks, payouts, the starter tap. Node, no framework. |
+| `reflx/contracts/lunch-book/` | The book contract (Soroban): lunch money, two-step stake then price, round caps, payouts. |
+| `reflx/contracts/pyth-resolver/` | Settles each round on chain from Pyth's signed prices. |
+| `reflx/contracts/host`, `resolver`, `reflx/circuits/` | Reflx: the on-chain prediction host and its zero-knowledge ranking. |
 
-```
-src/
-  components/
-    charts/       # LiveChart, PnlLineChart, AnimatedHistChart, tooltips
-    common/       # Confetti, Toast
-    layout/       # Header, MobileTradeBar, Sidebar
-    market/       # TimePills, PriceStats, TradeForm, OrderBook
-    markets/      # MarketsView (browse all markets)
-    profile/      # ProfileView, stats, positions
-    trade/        # ShareCardModal, trade receipts
-    wallet/       # WalletButton
-  contracts/      # Soroban integration layer (wallet, market, oracle, events)
-  constants/      # Theme colors, design tokens
-  hooks/          # usePriceStream, useWindowSize
-  styles/         # Global CSS, animations
-  utils/          # Formatting helpers
-```
-
-## Getting Started
+## Run it locally
 
 ```bash
-npm install
-npm run dev
+npm install && npm run dev
 ```
 
-Opens at `http://localhost:5173`
+The app talks to the engine on `127.0.0.1:3020` (see `vite.config.js`). The engine needs a Pyth Pro key, a house account and the book contract id, all kept outside this repo:
 
-## Scripts
+```bash
+cd reflx/engine && npm install && node hunch-start.js
+```
 
-| Command | Description |
-|---------|-------------|
-| `npm run dev` | Start dev server with HMR |
-| `npm run build` | Production build to dist/ |
-| `npm run preview` | Preview production build |
+Tests:
 
-## Roadmap
+```bash
+cd reflx/engine && node tests/hunch.js && node tests/book.js
+```
 
-- [x] Frontend - Component architecture, charts, responsive UI
-- [x] Markets page - Browse, sparklines, resolved states
-- [x] Contract integration layer - Wallet, market, oracle stubs
-- [ ] **Soroban smart contracts** - On-chain market creation, betting, resolution
-- [ ] **Freighter wallet** - Connect, sign, submit transactions
-- [ ] **Chainlink oracle** - Live XLM/USD price feed for resolution
-- [ ] **Testnet deployment** - End-to-end on Stellar testnet
+```bash
+cd reflx && stellar contract build --package host && cargo test -p lunch-book
+```
 
-## License
+## Credits
 
-MIT
+Built on [Reflx](https://github.com/litemint/reflx) by Litemint (MIT, see `reflx/LICENSE`). Prices from [Pyth](https://pyth.network). Testnet USDC from Circle.

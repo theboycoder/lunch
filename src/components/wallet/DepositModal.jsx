@@ -62,7 +62,7 @@ export default function DepositModal({wallet,onDeposit,onClose}){
             <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}>
               <img src={AQUA_LOGO} style={{width:26,height:26,flexShrink:0}} alt="Aquarius"/>
               <div>
-                <div style={{fontSize:13,fontWeight:700,color:TEXT,letterSpacing:"-0.01em"}}>Swap XLM {"\u2192"} USDC</div>
+                <div style={{fontSize:13,fontWeight:700,color:TEXT,letterSpacing:"-0.01em"}}>Swap XLM for USDC</div>
                 <div style={{fontSize:10,color:MUTED,marginTop:1}}>via Aquarius DEX on Stellar</div>
               </div>
             </div>

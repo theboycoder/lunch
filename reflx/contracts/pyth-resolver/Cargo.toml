@@ -1,0 +1,22 @@
+[package]
+name = "pyth-resolver"
+version = "0.1.0"
+edition = "2021"
+description = "Settles a higher-or-lower question from two Pyth Pro prices pinned to exact seconds"
+publish = false
+autotests = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[[test]]
+name = "test"
+path = "tests/test.rs"
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+host = { path = "../host" }

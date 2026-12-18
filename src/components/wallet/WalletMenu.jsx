@@ -1,8 +1,8 @@
 import { useRef, useEffect } from "react";
 import { CARD, CARD2, BORDER, BSOFT, TEXT, MUTED, RED, REDL, SF } from '../../constants/theme';
-import { USDC_LOGO } from '../../constants/config';
+import UsdcPanel from './UsdcPanel';
 
-export default function WalletMenu({wallet,onDisconnect,onDeposit,onClose}){
+export default function WalletMenu({wallet,me,onMe,onDisconnect,onClose}){
   const ref=useRef(null);
   useEffect(()=>{
     const h=e=>{if(ref.current&&!ref.current.contains(e.target))onClose();};
@@ -15,7 +15,7 @@ export default function WalletMenu({wallet,onDisconnect,onDeposit,onClose}){
       position:"absolute",top:"calc(100% + 8px)",right:0,
       background:CARD,border:"1px solid "+BORDER,borderRadius:14,
       boxShadow:"0 8px 32px rgba(0,0,0,0.12)",zIndex:400,
-      minWidth:220,overflow:"hidden",
+      minWidth:260,overflow:"hidden",
       animation:"modalIn 0.16s cubic-bezier(0.34,1.4,0.64,1)",
       fontFamily:SF,
     }}>
@@ -24,17 +24,9 @@ export default function WalletMenu({wallet,onDisconnect,onDeposit,onClose}){
         <div style={{fontSize:12,fontWeight:600,color:TEXT,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{wallet}</div>
       </div>
       <div style={{height:1,background:BSOFT}}/>
-      <button className="nav-item" onClick={onDeposit} style={{
-        width:"100%",padding:"12px 14px",border:"none",background:"transparent",
-        display:"flex",alignItems:"center",gap:10,cursor:"pointer",
-        fontSize:13,fontWeight:600,color:TEXT,textAlign:"left",fontFamily:SF,
-        transition:"background 0.1s",
-      }}
-      onMouseEnter={e=>e.currentTarget.style.background=CARD2}
-      onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
-        <img src={USDC_LOGO} style={{width:20,height:20,flexShrink:0}} alt="USDC"/>
-        Deposit USDC
-      </button>
+      <div style={{padding:"12px 14px"}}>
+        <UsdcPanel me={me} onMe={onMe} />
+      </div>
       <div style={{height:1,background:BSOFT}}/>
       <button className="nav-item" onClick={onDisconnect} style={{
         width:"100%",padding:"12px 14px",border:"none",background:"transparent",

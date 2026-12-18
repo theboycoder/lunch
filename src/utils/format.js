@@ -1,4 +1,4 @@
-const WIN_MS = 15 * 60 * 1000;
+import { WIN_MS } from '../constants/config';
 
 export const pad    = n => String(n).padStart(2, "0");
 export const snap15 = (d = new Date()) => new Date(Math.floor(d.getTime() / WIN_MS) * WIN_MS);

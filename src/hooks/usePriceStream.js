@@ -1,15 +1,15 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { calcYes, seedHistory } from '../utils';
-import { subscribeToPriceFeed } from '../contracts/oracle';
+import { calcYes, priceAt } from '../utils';
+import { subscribeToPriceFeed, fetchHistory } from '../contracts/oracle';
 
-const INIT = 0.3812;
+import { ASSET_INIT as INIT } from '../constants/config';
 
 /**
  * Manages the live price feed.
  * Delegates to contracts/oracle.js — swap that file for real price feeds.
  */
 export default function usePriceStream() {
-  const [chartData, setChartData] = useState(() => seedHistory(INIT));
+  const [chartData, setChartData] = useState([]);
   const [price,     setPrice]     = useState(INIT);
   const [open,      setOpen]      = useState(INIT);
   const [dispP,     setDispP]     = useState(INIT);
@@ -27,13 +27,14 @@ export default function usePriceStream() {
   const delta = open && price ? ((price - open) / open) * 100 : 0;
 
   // Push a new price point into the chart
-  const push = useCallback(p => {
+  const push = useCallback((p, t = Date.now()) => {
     if (!p || isNaN(p)) return;
     priceR.current = p;
     setPrice(p);
     setChartData(prev => {
-      const n = [...prev, { t: Date.now(), v: +p.toFixed(7) }];
-      return n.length > 3600 ? n.slice(-3600) : n;
+      if (prev.length && prev[prev.length - 1].t >= t) return prev;
+      const n = [...prev, { t, v: +p.toFixed(7) }];
+      return n.length > 15000 ? n.slice(-15000) : n;
     });
     if (openR.current) setYPct(calcYes(((p - openR.current) / openR.current) * 100));
     setVol(v => v + (Math.random() < 0.12 ? ~~(Math.random() * 15 + 1) : 0));
@@ -54,32 +55,44 @@ export default function usePriceStream() {
     return () => cancelAnimationFrame(id);
   }, []);
 
-  // Subscribe to price feed via contract layer
+  // Load the engine's last two hours, then follow the live feed.
   useEffect(() => {
-    let seeded = false;
-
-    const sub = subscribeToPriceFeed((p) => {
-      if (!seeded && sub.isSeeded()) {
-        // First real price — seed the chart
-        seeded = true;
-        openR.current = p;
-        dispR.current = p;
-        setOpen(p);
-        setPrice(p);
-        setDispP(p);
-        setChartData(seedHistory(p));
+    let live = true;
+    let sub = null;
+    fetchHistory(Date.now() - 2 * 3600 * 1000).then(points => {
+      if (!live) return;
+      if (points.length) {
+        const last = points[points.length - 1].v;
+        priceR.current = last; dispR.current = last; openR.current = points[0].v;
+        setPrice(last); setDispP(last); setOpen(points[0].v);
+        setChartData(points);
       }
-      push(p);
+      sub = subscribeToPriceFeed((p, t) => {
+        if (!dispR.current) { dispR.current = p; setDispP(p); }
+        if (!openR.current) { openR.current = p; setOpen(p); }
+        push(p, t);
+      });
     });
-
-    return () => sub.unsubscribe();
+    return () => { live = false; sub?.unsubscribe(); };
   }, [push]);
 
-  // Roll to next window
-  const rollWindow = useCallback(() => {
-    openR.current = priceR.current;
-    setOpen(priceR.current);
-    setYPct(50);
+  // Set the price to beat, e.g. when switching to a round that opened earlier.
+  const setOpenPrice = useCallback(p => {
+    if (!p) return;
+    openR.current = p;
+    setOpen(p);
+    setYPct(calcYes(((priceR.current - p) / p) * 100));
+  }, []);
+
+  // Roll to the next window. Its price to beat is the price when it opened, not when the roll runs
+  // (the roll waits for the last round to settle, by then the new one is seconds old).
+  const dataR = useRef(chartData);
+  dataR.current = chartData;
+  const rollWindow = useCallback(startMs => {
+    const p = startMs ? priceAt(dataR.current, startMs) : priceR.current;
+    openR.current = p;
+    setOpen(p);
+    setYPct(calcYes(((priceR.current - p) / p) * 100));
     setVol(~~(Math.random() * 500 + 200));
   }, []);
 
@@ -88,6 +101,6 @@ export default function usePriceStream() {
     yPct, setYPct, yPctR,
     nPct, delta, vol, setVol,
     priceR, openR,
-    push, rollWindow,
+    push, rollWindow, setOpenPrice,
   };
 }

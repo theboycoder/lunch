@@ -1,7 +1,51 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { CARD, CARD2, CARD3, BORDER, BSOFT, TEXT, MUTED, DIM, GREEN, GREENL, RED, REDL, SF } from '../../constants/theme';
-import { XLM_LOGO } from '../../constants/config';
+import { ASSET_LOGO } from '../../constants/config';
 import { fmtUSD, haptic } from '../../utils';
+import { money } from '../social/CallRow';
+
+// What a call says right now: what it pays while its round runs, then who won the moment it closes.
+function status(p, time) {
+  if (p.pricing) return { main: "Setting the odds", sub: "Staked " + money(p.amt), color: TEXT };
+  if (!p.ended) return { main: "Pays " + money(p.toWin), sub: "Staked " + money(p.amt), color: TEXT, when: "Settles at " + time(p.settlesAt) };
+  if (!p.lean) return { main: "Settling", sub: "Reading the close price", color: MUTED, when: "Round over" };
+  if (p.lean === "tie") return { main: "Tie", sub: money(p.amt) + " comes back", color: MUTED, when: "Round over" };
+  const winner = p.lean === "up" ? "Up won" : "Down won";
+  return p.lean === p.side
+    ? { main: "Won " + money(p.toWin), sub: "Paying now", color: GREEN, when: winner }
+    : { main: "Lost " + money(p.amt), sub: "Better luck next round", color: RED, when: winner };
+}
+
+// Calls held by the engine: no cashing out (selling isn't open), so each row says what it stakes, what it pays and when it settles.
+function LiveCalls({ positions }) {
+  const time = ms => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return (
+    <div style={{ marginTop: 16, fontFamily: SF }}>
+      <div style={{ fontSize: 11, fontWeight: 700, color: MUTED, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>Your calls</div>
+      <div style={{ background: CARD, border: "1px solid " + BORDER, borderRadius: 14, overflow: "hidden" }}>
+        {positions.map((p, i) => {
+          const up = p.side === "up";
+          const s = status(p, time);
+          return (
+            <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderTop: i ? "1px solid " + BSOFT : "none" }}>
+              <span style={{ width: 62, textAlign: "center", padding: "4px 0", borderRadius: 999, fontSize: 11, fontWeight: 800, background: up ? GREENL : REDL, color: up ? GREEN : RED, flexShrink: 0 }}>{up ? "\u2191 Up" : "\u2193 Down"}</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: TEXT }}>BTC, {p.round}</div>
+                <div style={{ fontSize: 11, color: MUTED, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {p.agentName ? "Called by " + p.agentName : s.when ?? "Settles at " + time(p.settlesAt)}
+                </div>
+              </div>
+              <div style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: s.color }}>{s.main}</div>
+                <div style={{ fontSize: 11, color: MUTED }}>{s.sub}</div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export default function PositionsPanel({positions,yPct,nPct,onClose,onCashOut,mobile}){
   const [activeIdx,setActiveIdx]=useState(0);
@@ -85,6 +129,7 @@ export default function PositionsPanel({positions,yPct,nPct,onClose,onCashOut,mo
   };
 
   if(!COUNT)return null;
+  if(positions[0].question!=null)return <LiveCalls positions={positions}/>;
 
   /* ── Desktop: table layout ── */
   if(!mobile){
@@ -108,8 +153,8 @@ export default function PositionsPanel({positions,yPct,nPct,onClose,onCashOut,mo
                 </span>
                 {/* Market + entry info */}
                 <div style={{flex:"1 1 0",minWidth:0,display:"flex",alignItems:"center",gap:6}}>
-                  <img src={XLM_LOGO} style={{width:16,height:16,borderRadius:"50%",flexShrink:0}} alt="XLM"/>
-                  <span style={{fontSize:13,fontWeight:700,color:TEXT,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>XLM</span>
+                  <img src={ASSET_LOGO} style={{width:16,height:16,borderRadius:"50%",flexShrink:0}} alt="Bitcoin"/>
+                  <span style={{fontSize:13,fontWeight:700,color:TEXT,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>BTC</span>
                   <span style={{fontSize:11,color:MUTED,fontWeight:500,whiteSpace:"nowrap"}}>{pos.entryPct}{"\u00A2"} {"\u2192"} {curPct}{"\u00A2"}</span>
                 </div>
                 {/* Value + PnL */}
