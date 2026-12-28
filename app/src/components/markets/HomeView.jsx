@@ -214,6 +214,31 @@ export default function HomeView({
     ); // just the market: your bets are on the round's own page
 
   const side = { display: "flex", flexDirection: "column", minWidth: 0 }; // two cards beside each other end at the same height
+  const title = (name, all) => (
+    <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", margin: "34px 2px 12px" }}>
+      <h2 style={{ fontSize: 20, fontWeight: 650, color: TEXT, letterSpacing: "-0.02em" }}>{name}</h2>
+      {all && (
+        <button
+          className="nav-item"
+          onClick={onMarkets}
+          style={{
+            border: "none",
+            background: "none",
+            padding: "13px 8px",
+            margin: "-13px -8px",
+            fontFamily: SF,
+            fontSize: 14,
+            fontWeight: 600,
+            color: MUTED,
+            cursor: "pointer",
+          }}
+        >
+          All markets →
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div
       style={{
@@ -548,33 +573,7 @@ export default function HomeView({
 
       <div style={two ? { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 20 } : undefined}>
         <div style={side}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "baseline",
-              justifyContent: "space-between",
-              margin: "34px 2px 12px",
-            }}
-          >
-            <h2 style={{ fontSize: 20, fontWeight: 650, color: TEXT, letterSpacing: "-0.02em" }}>Bitcoin rounds</h2>
-            <button
-              className="nav-item"
-              onClick={onMarkets}
-              style={{
-                border: "none",
-                background: "none",
-                padding: "13px 8px",
-                margin: "-13px -8px",
-                fontFamily: SF,
-                fontSize: 14,
-                fontWeight: 600,
-                color: MUTED,
-                cursor: "pointer",
-              }}
-            >
-              All markets →
-            </button>
-          </div>
+          {title("Bitcoin rounds", !two)}
 
           <div
             style={{
@@ -592,9 +591,7 @@ export default function HomeView({
           </div>
         </div>
         <div style={side}>
-          <h2 style={{ fontSize: 20, fontWeight: 650, color: TEXT, letterSpacing: "-0.02em", margin: "34px 2px 12px" }}>
-            Perps
-          </h2>
+          {title("Perps", two)}
           <XlmCard
             mobile={mobile || two}
             onOpen={onXlm}

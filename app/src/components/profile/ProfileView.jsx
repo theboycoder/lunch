@@ -1,3 +1,4 @@
+import { AnimatePresence } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import Face from "../common/Face";
 import Status, { Worn } from "../common/Status";
@@ -6,13 +7,15 @@ import Thing from "../looks/Thing";
 import { thing } from "../../../../engine/looks.js";
 import { useMine } from "../../hooks/useLooks";
 import { PackRow } from "../looks/Pack";
+import ShareMe from "../looks/ShareMe";
+import { StreakRow } from "../looks/Streak";
 import { BSOFT, CARD2, DIM, MUTED, SF, TEXT } from "../../constants/theme";
 import { cache, getAgents } from "../../contracts/api";
 import { Finished, InPlay, OpenList, useFinished, useWorth } from "../open/Open";
 import { Past } from "../perps/Past";
 import { Live } from "../perps/live";
 import { signed, tone } from "../agents/AgentCard";
-import { ALL as EARN, collected, One, Shelf, useEarned } from "../agents/Stickers";
+import { ALL as EARN, collected, near, One, Task, togo, useEarned } from "../agents/Stickers";
 import { haptic } from "../../utils";
 import { money } from "../social/CallRow";
 import FadeIn from "../common/FadeIn";
@@ -167,7 +170,7 @@ const Place = ({ name, value }) => (
 );
 
 const WIDE = { pic: 68, hat: 84, shades: 90, mouth: 60, hand: 66, line: 104, sticker: 100 }; // how wide each kind is on its tile
-/** All you've collected in one place: the stickers your agents earned, then what your packs gave you, the newest first. Tapping one opens it. Nothing yet, and it's what your agents can go for. */
+/** All you've collected in one place: the stickers your agents earned, then what your packs gave you, the newest first. Tapping one opens it. */
 function Collection({ me, got, big, mobile, onOpen, onBook }) {
   const [its] = useMine(me?.address),
     won = EARN.filter(s => got[s.k]),
@@ -195,25 +198,23 @@ function Collection({ me, got, big, mobile, onOpen, onBook }) {
       cursor: "pointer",
     };
   return (
-    <>
-      <Head
-        right={
-          <button
-            style={quiet}
-            onClick={() => {
-              haptic.light();
-              onOpen();
-            }}
-          >
-            See all
-          </button>
-        }
-      >
-        Collection
-      </Head>
-      {!won.length && !list.length ? (
-        <Shelf got={got} most={big ? 6 : mobile ? 2 : 3} onOpen={onBook} />
-      ) : (
+    (won.length > 0 || list.length > 0) && (
+      <>
+        <Head
+          right={
+            <button
+              style={quiet}
+              onClick={() => {
+                haptic.light();
+                onOpen();
+              }}
+            >
+              See all
+            </button>
+          }
+        >
+          Collection
+        </Head>
         <div
           style={{
             display: "grid",
@@ -272,8 +273,8 @@ function Collection({ me, got, big, mobile, onOpen, onBook }) {
             </button>
           ))}
         </div>
-      )}
-    </>
+      </>
+    )
   );
 }
 
@@ -291,6 +292,7 @@ export default function ProfileView({
   play,
   onMove,
   onPack,
+  onStreak,
   onLook,
   onBook,
   onSettings,
@@ -316,10 +318,14 @@ export default function ProfileView({
     };
   }, [me?.address]);
   useEarned(mine);
+  const [its] = useMine(me?.address),
+    [sending, setSending] = useState(false);
   const done = useFinished(calls, wallet, open.perps.length),
     won = done.filter(p => p.pnl > 0).length,
     lost = done.filter(p => p.pnl < 0).length,
-    got = collected(mine);
+    got = collected(mine),
+    far = near(mine),
+    goals = mine ? togo(got, far) : [];
   const theirs = done.some(p => p.agent),
     listed = who === "all" || !theirs ? done : done.filter(p => !!p.agent === (who === "agents")),
     big = useWide(1000),
@@ -444,7 +450,7 @@ export default function ProfileView({
             style={{
               display: "flex",
               alignItems: "center",
-              gap: big ? 20 : 16,
+              gap: big ? 20 : 12,
               padding: big ? "6px 0 24px" : "10px 0 20px",
             }}
           >
@@ -474,7 +480,7 @@ export default function ProfileView({
                   display: "flex",
                   alignItems: "center",
                   minHeight: 30,
-                  fontSize: big ? 26 : 22,
+                  fontSize: big ? 26 : "clamp(17px, 4.9vw, 21px)",
                   fontWeight: 780,
                   letterSpacing: "-0.035em",
                   lineHeight: 1.1,
@@ -496,6 +502,50 @@ export default function ProfileView({
                 </div>
               )}
             </div>
+            {me && (
+              <button
+                className="soft"
+                aria-label="Share your profile"
+                onClick={() => {
+                  haptic.light();
+                  setSending(true);
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 7,
+                  minWidth: 40,
+                  minHeight: 40,
+                  padding: mobile ? 0 : "0 17px",
+                  marginRight: mobile ? -6 : 0,
+                  border: "none",
+                  borderRadius: 999,
+                  background: CARD2,
+                  fontFamily: SF,
+                  fontSize: 15,
+                  fontWeight: 650,
+                  color: TEXT,
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 15V3.5M7.5 8L12 3.5 16.5 8M5 13v5.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V13" />
+                </svg>
+                {!mobile && "Share"}
+              </button>
+            )}
             {onSettings && (
               <button
                 className="nav-item"
@@ -538,12 +588,65 @@ export default function ProfileView({
         <Cast mobile={mobile} big={big} onLogin={onLogin} />
       )}
 
+      <AnimatePresence>
+        {sending && me && (
+          <ShareMe
+            key="me"
+            who={me.address}
+            name={me.name ? "@" + me.name : wallet}
+            phone={mobile && window.matchMedia("(pointer: coarse)").matches}
+            facts={[
+              ...(done.length
+                ? [
+                    [won, "Won"],
+                    [lost, "Lost"],
+                  ]
+                : [[its?.own.length ?? 0, "Collected"]]),
+              [its?.streak.n ?? 1, "Day streak"],
+            ]}
+            onClose={() => setSending(false)}
+          />
+        )}
+      </AnimatePresence>
       {me && <Money {...{ me, open, calls, done, mobile, big, pad }} feed={openGo.feed} />}
       {walletInfo && !me && signIn}
       {places}
       {walletInfo && (
         <>
-          <PackRow me={me} onOpen={onPack} style={{ marginTop: 18 }} />
+          <div style={{ display: "flex", flexDirection: big ? "row" : "column", gap: 12, marginTop: 18 }}>
+            {its && (
+              <StreakRow
+                streak={its.streak}
+                onOpen={onStreak}
+                style={big ? { width: 360, flexShrink: 0 } : undefined}
+              />
+            )}
+            <PackRow me={me} onOpen={onPack} style={big ? { flex: 1, minWidth: 0 } : undefined} />
+          </div>
+          {goals.length > 0 && (
+            <>
+              <Head
+                right={
+                  <button
+                    style={quiet}
+                    onClick={() => {
+                      haptic.light();
+                      onBook();
+                    }}
+                  >
+                    See all
+                  </button>
+                }
+              >
+                Agent challenges
+              </Head>
+              <div style={{ display: "grid", gridTemplateColumns: `repeat(${big ? 3 : 1}, minmax(0,1fr))`, gap: 10 }}>
+                {goals.slice(0, 3).map(s => (
+                  <Task key={s.k} s={s} far={far[s.k]} onOpen={onBook} />
+                ))}
+              </div>
+            </>
+          )}
           <Collection me={me} got={got} big={big} mobile={mobile} onOpen={onLook} onBook={onBook} />
         </>
       )}

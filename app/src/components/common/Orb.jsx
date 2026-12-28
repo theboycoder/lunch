@@ -8,6 +8,10 @@ const hash = text => {
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   return (h ^ (h >>> 15)) >>> 0;
 };
+// One watcher for all of them: an orb nobody can see stands still.
+const seen = new IntersectionObserver(l => l.forEach(e => e.target.toggleAttribute("data-asleep", !e.isIntersecting)), {
+  rootMargin: "60px",
+});
 const RATE = { off: 0, on: 1, busy: 1.6 };
 
 /** Its colour, for the room it is in. */
@@ -20,6 +24,11 @@ export default function Orb({ seed, hue, size = 34, pace = "on" }) {
   useEffect(() => {
     for (const a of ref.current.getAnimations?.({ subtree: true }) ?? []) a.updatePlaybackRate(RATE[pace]);
   }, [pace]);
+  useEffect(() => {
+    const el = ref.current;
+    seen.observe(el);
+    return () => seen.unobserve(el);
+  }, []);
   return (
     <span
       ref={ref}

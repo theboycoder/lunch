@@ -5,6 +5,7 @@ import { CARD, CARD3, BORDER, SF } from "../../constants/theme";
 import { toast, useDock } from "../common/Toast";
 import CloseBtn from "./CloseBtn";
 import Pop from "./Pop";
+import { useBack } from "../../utils/route";
 
 // A pop-up in the middle of the screen, or on a phone a drawer from the bottom. Its own width check, not `mobile`: that's true up
 // to 768 px, for page layout, and a drawer looks wrong in a small desktop window. Mount it inside AnimatePresence so it can glide out.
@@ -71,7 +72,9 @@ export default function Sheet({ children, footer, ...rest }) {
 function Drawer({ onClose, label, children, flush }) {
   const still = useReducedMotion();
   const drag = useDragControls(),
-    dock = useDock(useIsPresent(), true);
+    here = useIsPresent(),
+    dock = useDock(here, true);
+  useBack(here, onClose);
   useEffect(() => {
     toast.clear();
   }, []); // nothing old over its button

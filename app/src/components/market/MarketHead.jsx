@@ -3,6 +3,7 @@ import { TEXT, MUTED, GREEN, GREENL, RED, REDL, SF } from "../../constants/theme
 import { fmtT, fmtUSD } from "../../utils";
 import { Dial, times } from "../markets/RoundCard";
 import InfoTip from "../common/InfoTip";
+import { Live } from "../perps/live";
 
 /** How far above or below the price to beat, as a small green or red pill. */
 export function Gap({ diff }) {
@@ -30,7 +31,9 @@ export function Gap({ diff }) {
 const Figure = ({ name, value, mobile, children }) => (
   <span style={{ display: "inline-flex", alignItems: "baseline", gap: 8, whiteSpace: "nowrap" }}>
     <span style={{ fontSize: 14, color: MUTED }}>{name}</span>
-    <span style={{ fontSize: mobile ? 17 : 19, fontWeight: 700, color: TEXT }}>{value ? fmtUSD(value) : "\u2014"}</span>
+    <span style={{ fontSize: mobile ? 17 : 19, fontWeight: 700, color: TEXT }}>
+      {value ? <Live value={value} format={fmtUSD} /> : "\u2014"}
+    </span>
     {children}
   </span>
 );

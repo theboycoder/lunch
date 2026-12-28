@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { CARD, CARD3, BORDER, SF } from "../../constants/theme";
 import TradeForm from "../trade/TradeForm";
 import { toast, useDock } from "../common/Toast";
+import { useBack } from "../../utils/route";
 
 /** The ticket's drawer on a phone. children: another ticket to show in it. */
 export default function Drawer({ open, onDismiss: onClose, clear, children, ...now }) {
@@ -11,6 +12,7 @@ export default function Drawer({ open, onDismiss: onClose, clear, children, ...n
   if (open) kept.current = now;
   const rest = open ? now : kept.current; // it keeps what it said while it slides away
   const dock = useDock(open, true);
+  useBack(open, onClose);
   useEffect(() => {
     if (!open) return;
     toast.clear(); // nothing old over the button

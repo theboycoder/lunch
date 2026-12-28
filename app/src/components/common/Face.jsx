@@ -31,10 +31,11 @@ const together = el =>
     a.startTime = 0;
   }); // every loop runs on one clock, so what a smiley wears turns with it whenever it was put on
 /** A strip of frames as a loop, or held on one of them (a single picture has only the one). It fills whatever it's in. */
-export function Reel({ src, frames = 1, secs = 1, at = 0, moves }) {
+export function Reel({ src, frames = 1, secs = 1, at = 0, moves, crisp }) {
   return (
     <img
-      ref={moves ? together : undefined}
+      loading="lazy"
+      /* before src, or it's fetched anyway */ ref={moves ? together : undefined}
       className={moves && frames > 1 ? "reel" : undefined}
       src={src}
       alt=""
@@ -48,6 +49,7 @@ export function Reel({ src, frames = 1, secs = 1, at = 0, moves }) {
         maxWidth: "none",
         transform: `translateX(${(-100 * (at % frames)) / frames}%)`,
         "--last": `${-100 * (1 - 1 / frames)}%`,
+        imageRendering: crisp ? "pixelated" : undefined,
         animationDuration: secs + "s",
         animationTimingFunction: `steps(${frames}, jump-none)`,
       }}
@@ -60,51 +62,45 @@ export const onOf = wear =>
     .filter(kind => wear?.[kind])
     .map(kind => ({ kind, id: wear[kind] }));
 const hatOn = (id, on) => BALD.includes(id) && on.some(x => x.kind === "hat");
-/** One of those, drawn to sit right on this picture. */
-export function On({ x, pic, moves }) {
+/** The strips that make up one of those on this picture. A cigarette is one that smokes, with its brand's paper over it. */
+export function partsOf(x, pic) {
   const p = thing("pic", pic),
     shape = shapeOf(pic),
     rides = x.kind !== "hand" && RIDES[shape],
     cig = x.id.startsWith("cig-"),
     it = thing(x.kind, x.id);
-  if (cig && pic === "smoke") return null; // he has one
-  const strip = (name, frames, secs) => (
-    <Reel
-      key={name + shape}
-      src={`/looks/on-${name}-${shape}.webp`}
-      frames={rides || frames}
-      secs={rides ? p.secs : secs}
-      at={looking(pic)}
-      moves={moves && !(rides && p.frames === 1)}
-    />
-  );
-  return (
-    <>
-      {cig && strip("cig", 16, 3.2)}
-      {strip(x.id, it.frames ?? 1, it.secs)}
-    </>
-  ); // a cigarette is one that smokes, with its brand's paper over it
+  if (cig && pic === "smoke") return []; // he has one
+  const strip = (name, frames, secs) => ({
+    src: `/looks/on-${name}-${shape}.webp`,
+    frames: rides || frames,
+    secs: rides ? p.secs : secs,
+    at: looking(pic) ?? 0,
+    still: !!rides && p.frames === 1,
+  });
+  return [...(cig ? [strip("cig", 16, 3.2)] : []), strip(x.id, it.frames ?? 1, it.secs)];
 }
-/** The figure without its place, standing free. Fills whatever it's in. on: from onOf. */
-export function Cut({ id, on = [], moves }) {
+/** The strip that is the figure without its place. */
+export const cutOf = (id, on = []) => {
   const p = thing("pic", id),
-    bald = hatOn(id, on),
-    name = bald ? id + "-bald" : id;
-  return (
-    <Reel
-      key={name}
-      src={`/looks/${name}-cut.webp`}
-      frames={
-        bald && !["aqua", "fisher", "stroopy", "fall", "wizard", "blendy-ice", "blendy-lava", "usa"].includes(id)
-          ? 1
-          : p?.frames
-      }
-      secs={p?.secs}
-      at={looking(id)}
-      moves={moves}
-    />
-  );
-}
+    bald = hatOn(id, on);
+  return {
+    src: `/looks/${bald ? id + "-bald" : id}-cut.webp`,
+    frames:
+      (bald && !["aqua", "fisher", "stroopy", "fall", "wizard", "blendy-ice", "blendy-lava", "usa"].includes(id)
+        ? 1
+        : p?.frames) ?? 1,
+    secs: p?.secs,
+    at: looking(id) ?? 0,
+  };
+};
+/** One of those, drawn to sit right on this picture. */
+export const On = ({ x, pic, moves }) =>
+  partsOf(x, pic).map(({ still, ...s }) => <Reel key={s.src} {...s} moves={moves && !still} />);
+/** The figure without its place, standing free. Fills whatever it's in. on: from onOf. */
+export const Cut = ({ id, on, moves }) => {
+  const s = cutOf(id, on);
+  return <Reel key={s.src} {...s} moves={moves} />;
+};
 
 /** One picture. id: one of PICS, or p0 to p11, the plain figures. on: from onOf. At a size you'd look at, it moves. */
 export function Pic({ id, on = [], size = 40, still }) {

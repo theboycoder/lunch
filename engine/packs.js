@@ -1,7 +1,8 @@
-// Lunch packs: a small one on lunch every day, and a big one for COST points. Points come from using lunch, a few a day, from trading days in a row, from putting money in, or for USDC.
+// Lunch packs: a small one on lunch every day, and a big one for COST points. Points come from using lunch, a few a day, from a streak of days, from putting money in, or for USDC.
 // Points only open packs: they can't be sent, sold or turned back into money. Buying them is one USDC payment their own wallet signs, counted once, whatever goes wrong in between.
 import { randomInt } from 'node:crypto';
 import { BUNDLES, COST, draw, EARN, EARNS, GIFT_DAYS, KINDS, leftOf, rung, STREAK, thing } from './looks.js';
+import { GIVES } from './stickers.js';
 import { fail } from './writer.js';
 
 /** Packs opened before 12-27 held "symbols". Each now sits in a mouth or a hand. Anything we've since taken out (the gold chain, a Blendy) is gone from what they have and wear. */
@@ -66,12 +67,12 @@ export class Packs {
         await this.#store.set('looks', address, kept);
         return false;
     }
-    /** What they did today that hasn't been counted yet, and the days in a row they traded themselves. Yesterday is looked at too, for a trade that went in as they left. */
+    /** What they did today that hasn't been counted yet, and their streak: being here counts the day, and a trade of their own doubles what a step gives, once. Yesterday is looked at too, for a trade that went in as they left. */
     async #earn(address, kept, now) {
         const day = dayOf(now),
             had = kept.today?.day === day ? kept.today.n : {},
             run = kept.streak ?? { day: null, n: 0 };
-        if (EARNS.every(([id, , most]) => had[id] === most) && run.day === day) return;
+        if (EARNS.every(([id, , most]) => had[id] === most) && run.day === day && run.traded) return;
         const did = await this.#did(address, (day - 1) * DAY).catch(() => NOTHING),
             today = t => dayOf(t) === day,
             n = Object.fromEntries(
@@ -89,12 +90,18 @@ export class Packs {
         let more = EARNS.reduce((s, [id]) => s + (n[id] - (had[id] ?? 0)) * EARN, 0),
             at = run;
         const won = [];
-        for (const d of [day - 1, day])
-            if ((at.day === null || at.day < d) && did.mine.some(t => dayOf(t) === d)) {
-                at = { day: d, n: at.day === d - 1 ? at.n + 1 : 1 };
-                const step = STREAK.find(s => s.days === rung(at.n));
-                if (step) won.push(step);
+        for (const d of [day - 1, day]) {
+            const traded = did.mine.some(t => dayOf(t) === d),
+                step = () => STREAK.find(s => s.days === rung(at.n));
+            if ((at.day === null || at.day < d) && (d === day || traded)) {
+                at = { day: d, n: at.day === d - 1 ? at.n + 1 : 1, traded: false };
+                if (step()) won.push(step());
             }
+            if (at.day === d && traded && !at.traded) {
+                at = { ...at, traded: true };
+                if (step()) won.push(step());
+            }
+        }
         if (!more && at === run && kept.today?.day === day) return;
         for (const s of won) {
             more += s.points;
@@ -104,17 +111,18 @@ export class Packs {
         kept.today = { day, n };
         kept.streak = at;
         await this.#store.set('looks', address, kept);
+        return at.n !== run.n;
     }
     async #shown(address, kept, now) {
         const day = dayOf(now),
             shut = await this.#shut(address, kept);
-        await this.#earn(address, kept, now);
-        const { day: last = null, n = 0 } = kept.streak ?? {},
+        const fresh = !!(await this.#earn(address, kept, now)),
+            { n = 1, traded = false } = kept.streak ?? {},
             gift = (kept.gift ?? -Infinity) + GIFT_DAYS;
         return {
             points: kept.points,
             today: kept.today.n,
-            streak: { n: last !== null && last >= day - 1 ? n : 0, today: last === day },
+            streak: { n, traded, fresh } /* fresh: this is the visit that added today */,
             gift: gift <= day ? 0 : gift - day,
             own: kept.own,
             wear: kept.wear,
@@ -170,6 +178,19 @@ export class Packs {
         kept.own = [...kept.own, ...got.map(g => `${g.kind}:${g.id}`)];
         await this.#store.set('looks', address, kept);
         return { got, ...(await this.#shown(address, kept, now)) };
+    }
+    /** Their agents have earned these stickers. Each gives points once. */
+    won(address, keys) {
+        return this.#alone(address, async () => {
+            const kept = await this.#of(address),
+                fresh = keys.filter(k => GIVES[k] && !kept.won?.includes(k));
+            if (!fresh.length) return;
+            await this.#store.set('looks', address, {
+                ...kept,
+                won: [...(kept.won ?? []), ...fresh],
+                points: (kept.points ?? 0) + fresh.reduce((s, k) => s + GIVES[k], 0)
+            });
+        });
     }
     /** They put money in: the daily ones are open from now on, and there's a pack in it, once in GIFT_DAYS. */
     unlock(address, now = Date.now()) {

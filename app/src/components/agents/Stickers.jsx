@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
+import { GIVES } from "../../../../engine/stickers.js";
 import { BRAND, CARD2, DIM, SF, TEXT } from "../../constants/theme";
 import { haptic } from "../../utils";
 import { stamp } from "../common/Stamp";
 import Sticker from "../common/Sticker";
 import Sheet from "../layout/Sheet";
+import { Coin, coins, Fill } from "../looks/Streak";
 import { Face } from "./AgentCard";
 import { PAPER } from "./Art";
 import { titleFor } from "./plays";
@@ -61,46 +63,128 @@ export const collected = agents =>
     }),
   );
 
-/** The collection as a strip: what's earned first, then what to go for. Tap it for all of them. */
-export function Shelf({ got, most = 3, onOpen }) {
-  const list = ALL.toSorted((a, b) => !!got[b.k] - !!got[a.k]).slice(0, most);
+/** How far your agents are with the ones that take a while: each one's best, as [so far, of]. Practice doesn't count. */
+export const near = agents =>
+  Object.fromEntries(
+    ["hot", "plate", "week"].map(k => [
+      k,
+      (agents ?? [])
+        .filter(a => a.toward && !a.revoked)
+        .map(a => a.toward[k])
+        .sort((a, b) => b[0] - a[0])[0],
+    ]),
+  );
+/** What's still to win, the closest first. */
+export const togo = (got, far) =>
+  ALL.filter(s => !got[s.k]).sort(
+    (a, b) => (far[b.k]?.[0] ?? 0) / (far[b.k]?.[1] ?? 1) - (far[a.k]?.[0] ?? 0) / (far[a.k]?.[1] ?? 1),
+  );
+const Gives = ({ k, size = 22 }) => (
+  <span style={{ ...coins, fontSize: size - 6, fontWeight: 700, color: TEXT }}>
+    <Coin size={size} />+{GIVES[k]}
+  </span>
+);
+const Far = ({ at: [n, of], h = 10 }) => (
+  <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+    <Fill part={n / of} h={h} style={{ flex: 1 }} />
+    <span
+      style={{ fontSize: 14, fontWeight: 600, color: DIM, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
+    >
+      {n} of {of}
+    </span>
+  </span>
+);
+
+/** One to go for: the sticker it unlocks, what to do, how far your agents are and the points in it. */
+export function Task({ s, far, onOpen }) {
   return (
     <button
+      className="soft"
       onClick={() => {
         haptic.light();
-        onOpen();
+        onOpen(s.k);
       }}
-      aria-label={`Stickers, ${Object.keys(got).length} of ${ALL.length}. See all`}
       style={{
-        ...PAPER,
-        display: "grid",
-        gridTemplateColumns: `repeat(${most}, 1fr)`,
+        display: "flex",
         alignItems: "center",
-        justifyItems: "center",
+        gap: 14,
         width: "100%",
-        minHeight: 148,
-        padding: "14px 10px",
+        minWidth: 0,
+        padding: "10px 16px 10px 10px",
         border: "none",
-        borderRadius: 26,
-        overflow: "hidden",
+        borderRadius: 24,
+        background: CARD2,
+        fontFamily: SF,
+        textAlign: "left",
+        color: TEXT,
         cursor: "pointer",
       }}
     >
-      {list.map(s => (
-        <One key={s.k} s={s} got={got[s.k]} width={most > 2 ? 116 : 146} />
-      ))}
+      <span
+        style={{
+          ...PAPER,
+          display: "grid",
+          placeItems: "center",
+          width: 96,
+          height: 76,
+          borderRadius: 16,
+          overflow: "hidden",
+          flexShrink: 0,
+        }}
+      >
+        <One s={s} width={80} />
+      </span>
+      <span style={{ flex: 1, minWidth: 0, display: "grid", gap: 8 }}>
+        <span
+          style={{ fontSize: 16, fontWeight: 650, letterSpacing: "-0.02em", lineHeight: 1.25, textWrap: "balance" }}
+        >
+          {s.short ?? s.how}
+        </span>
+        {far && <Far at={far} />}
+      </span>
+      <Gives k={s.k} />
     </button>
   );
 }
 
-/** All six. The one you tap is up top at full size, with who earned it or what it takes. first: the one to open on. onAgent(id): opens the agent that earned it. */
-export function Book({ got, first, onAgent, onClose }) {
-  const [k, setK] = useState(() => first || (ALL.find(s => got[s.k]) ?? ALL[0]).k),
+/** All six. The one you tap is up top at full size, with who earned it or what it takes. first: the one to open on. onAgent(id): opens the agent that earned it. onDo(k): takes you to where it's done. */
+export function Book({ agents, first, onAgent, onDo, onClose }) {
+  const got = collected(agents),
+    far = near(agents),
+    [k, setK] = useState(() => first || (ALL.find(s => got[s.k]) ?? ALL[0]).k),
     s = ALL.find(x => x.k === k),
     g = got[k],
     still = useReducedMotion();
   return (
-    <Sheet label="Agent stickers" onClose={onClose}>
+    <Sheet
+      label="Agent challenges"
+      onClose={onClose}
+      footer={
+        onDo && !g ? (
+          <button
+            onClick={() => {
+              haptic.light();
+              onDo(k);
+            }}
+            style={{
+              width: "100%",
+              minHeight: 56,
+              border: "none",
+              borderRadius: 999,
+              background: BRAND,
+              color: "#fff",
+              fontFamily: SF,
+              fontSize: 17,
+              fontWeight: 700,
+              letterSpacing: "-0.015em",
+              cursor: "pointer",
+            }}
+          >
+            {k === "run" ? "Enter the Lunch run" : agents?.length ? "Go to your agents" : "Make an agent"}
+          </button>
+        ) : undefined
+      }
+    >
       <h2
         style={{
           minHeight: 44,
@@ -114,7 +198,7 @@ export function Book({ got, first, onAgent, onClose }) {
           color: TEXT,
         }}
       >
-        Agent stickers
+        Agent challenges
       </h2>
       <div
         style={{ ...PAPER, display: "grid", placeItems: "center", height: 208, borderRadius: 26, overflow: "hidden" }}
@@ -133,7 +217,7 @@ export function Book({ got, first, onAgent, onClose }) {
           display: "flex",
           alignItems: "center",
           gap: 12,
-          minHeight: 72,
+          minHeight: 92,
           padding: "0 4px",
           fontFamily: SF,
           color: TEXT,
@@ -180,17 +264,27 @@ export function Book({ got, first, onAgent, onClose }) {
             )}
           </>
         ) : (
-          <span
-            style={{
-              width: "100%",
-              textAlign: "center",
-              fontSize: 17,
-              fontWeight: 650,
-              letterSpacing: "-0.015em",
-              textWrap: "balance",
-            }}
-          >
-            {s.how}
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 14,
+                fontSize: 17,
+                fontWeight: 650,
+                letterSpacing: "-0.015em",
+                lineHeight: 1.25,
+              }}
+            >
+              <span style={{ textWrap: "balance" }}>{s.how}</span>
+              <Gives k={k} size={24} />
+            </span>
+            {far[k] && (
+              <span style={{ display: "block", marginTop: 10 }}>
+                <Far at={far[k]} h={12} />
+              </span>
+            )}
           </span>
         )}
       </div>

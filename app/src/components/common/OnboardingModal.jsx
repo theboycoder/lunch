@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
+import { animate, motion, useIsPresent, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { RISE } from "../layout/Pop";
 import CloseBtn from "../layout/CloseBtn";
 import { BRAND, CARD, CARD3, MUTED, SF, TEXT } from "../../constants/theme";
 import { SOON } from "../../constants/config";
 import { haptic } from "../../utils";
+import { useBack } from "../../utils/route";
 import { Climb, Day, Hills } from "../onboarding/Scene";
 
 const PAGES = [
@@ -42,6 +43,7 @@ const STAGE = "clamp(248px, 44dvh, 350px)",
 /** How it works: a page for each thing lunch does, a small picture that plays and a line or two under it. Drag it, or use the button, the dots or
  *  the arrow keys. onPlay: starts someone off who isn't logged in yet. Without it the last button only closes. */
 export default function OnboardingModal({ onClose, onPlay }) {
+  useBack(useIsPresent(), onClose);
   const [step, setStep] = useState(0),
     [reach, setReach] = useState(0),
     [phone] = useState(() => window.innerWidth < 600),

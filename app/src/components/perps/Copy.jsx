@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import Face from "../common/Face";
 import { toast } from "../common/Toast";
-import { BRAND, BSOFT, CARD2, DIM, SF, TEXT } from "../../constants/theme";
+import { BRAND, BRAND_TINT, BSOFT, CARD2, DIM, SF, TEXT } from "../../constants/theme";
 import { ago, forTrades, short, signing, startCopy, stopCopy } from "../../contracts/api";
 import Busy from "../common/Busy";
 import { haptic } from "../../utils";
@@ -10,7 +10,7 @@ import Amount from "../common/Amount";
 import Sheet from "../layout/Sheet";
 import { money } from "../social/CallRow";
 import { h3, lasts, spanOf } from "../social/Who";
-import { at, sideOf, usd, Versus } from "./Ticket";
+import { at, sideOf, usd } from "./Ticket";
 import { BET_LEAST, PURSE_LEAST } from "../../../../engine/playbook.js";
 
 /** Their leverage, kept to what fills for us, as a share of theirs. And what copying their week with this much would have made. */
@@ -18,6 +18,55 @@ const cut = b => Math.min(19, 1 / (1 / b + 0.01)) / b;
 export const weekFor = (r, give) =>
   r?.most > 0 ? Math.round(((r.net * give) / r.most) * (r.style ? cut(r.style.boost) : 1) * 100) / 100 : null;
 export const fast = r => r?.closed > 0 && r.hold < 300;
+
+/** One trade, theirs or what yours would have been. */
+const Side = ({ seed, name, way, lev, put, made, small, mine }) => (
+  <div
+    style={{
+      flex: 1,
+      minWidth: 0,
+      padding: "14px 16px 15px",
+      borderRadius: 22,
+      background: mine ? BRAND_TINT : CARD2,
+      whiteSpace: "nowrap",
+    }}
+  >
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        fontSize: 14,
+        fontWeight: 600,
+        color: mine ? BRAND : DIM,
+      }}
+    >
+      {seed && <Face seed={seed} size={24} />}
+      {name}
+    </div>
+    <div
+      style={{
+        marginTop: 10,
+        fontSize: 24,
+        fontWeight: 760,
+        letterSpacing: "-0.04em",
+        lineHeight: 1.1,
+        color: small ? DIM : tone(made),
+      }}
+    >
+      {small ? "Too small" : signed(made)}
+    </div>
+    <div style={{ marginTop: 5, fontSize: 14, color: DIM }}>
+      {small ? (
+        `$${small} would copy it`
+      ) : (
+        <>
+          {money(put)}, <span style={{ color: tone(way) }}>{sideOf(way)}</span> {lev}x
+        </>
+      )}
+    </div>
+  </div>
+);
 
 /** Copying a trader: how much to put in, and what that would do. Who they are is on their page. The button stays in view. */
 export function CopySheet({ t, on: already, me, cash, login, onClose, onDone }) {
@@ -41,46 +90,58 @@ export function CopySheet({ t, on: already, me, cash, login, onClose, onDone }) 
   const share = r?.most > 0 ? give / r.most : 0,
     like = r?.trades?.find(e => e.margin > 0),
     yours = like && like.margin * share,
-    lev = like && like.size / like.margin,
-    about = n => signed(Math.round(n * 100) / 100);
+    lev = like && like.size / like.margin;
   const rush = fast(r),
     broke = me && cash < PURSE_LEAST,
     off = already || rush || (me && (give < PURSE_LEAST || give > cash));
+  const fact = (name, value, color = TEXT) => (
+    <div
+      key={name}
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        gap: 12,
+        padding: "11px 0",
+        borderTop: "1px solid " + BSOFT,
+        fontSize: 15,
+        color: DIM,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {name}
+      <span style={{ fontWeight: 650, color }}>{value}</span>
+    </div>
+  );
   const footer = (
-    <>
-      <button
-        disabled={!!busy || already || rush || (off && !broke)}
-        onClick={!me ? login : start}
-        style={{
-          ...solid,
-          width: "100%",
-          minHeight: 56,
-          borderRadius: 18,
-          fontSize: 17,
-          background: BRAND,
-          opacity: !busy && off ? 0.6 : 1,
-        }}
-      >
-        {busy ? (
-          <Busy>{busy}</Busy>
-        ) : already ? (
-          "You're copying them"
-        ) : rush ? (
-          "Too fast to copy"
-        ) : !me ? (
-          "Log in to copy"
-        ) : broke ? (
-          `You need $${PURSE_LEAST} to copy`
-        ) : give < PURSE_LEAST ? (
-          `Put in at least $${PURSE_LEAST}`
-        ) : (
-          "Start copying"
-        )}
-      </button>
-      <div style={{ fontSize: 13, color: DIM, textAlign: "center", marginTop: 8 }}>
-        The most you can lose is ${give.toLocaleString("en-US")}. On testnet.
-      </div>
-    </>
+    <button
+      disabled={!!busy || already || rush || (off && !broke)}
+      onClick={!me ? login : start}
+      style={{
+        ...solid,
+        width: "100%",
+        minHeight: 56,
+        borderRadius: 999,
+        fontSize: 17,
+        background: BRAND,
+        opacity: !busy && off ? 0.6 : 1,
+      }}
+    >
+      {busy ? (
+        <Busy>{busy}</Busy>
+      ) : already ? (
+        "You're copying them"
+      ) : rush ? (
+        "Too fast to copy"
+      ) : !me ? (
+        "Log in to copy"
+      ) : broke ? (
+        `You need $${PURSE_LEAST} to copy`
+      ) : give < PURSE_LEAST ? (
+        `Put in at least $${PURSE_LEAST}`
+      ) : (
+        "Start copying"
+      )}
+    </button>
   );
   return (
     <Sheet onClose={onClose} label="Copy a trader" footer={footer}>
@@ -113,36 +174,39 @@ export function CopySheet({ t, on: already, me, cash, login, onClose, onDone }) 
             chips={[25, 100, 500]}
           />
         </div>
-        {r?.closed > 0 && share > 0 && (
+        {like && share > 0 && (
           <>
-            <h3 style={{ ...h3, marginBottom: 10 }}>What copying does</h3>
-            <Versus
-              heads={["", "Them", "You"]}
-              rows={[
-                like && [
-                  "Last trade",
-                  money(like.margin),
-                  yours < BET_LEAST ? "Too small" : money(yours),
-                  yours < BET_LEAST ? DIM : undefined,
-                ],
-                like && yours >= BET_LEAST && ["Leverage", `${Math.round(lev)}x`, `${Math.round(lev * cut(lev))}x`],
-                like &&
-                  yours >= BET_LEAST && [
-                    "It made",
-                    signed(like.profit),
-                    about(like.profit * share * cut(lev)),
-                    tone(like.profit),
-                  ],
-                [`Last ${r.days} day${r.days === 1 ? "" : "s"}`, signed(r.net), signed(weekFor(r, give)), tone(r.net)],
-              ]}
-            />
-            <div style={{ fontSize: 14, lineHeight: 1.5, color: DIM, marginTop: 10 }}>
-              {t.entry ? "They're in a trade now. Yours starts with their next one" : "It starts with their next trade"}
-              : they open, you open. They close, you close.{r.hold ? ` They usually hold for ${lasts(r.hold)}.` : ""}{" "}
-              Stop any time.
+            <h3 style={{ ...h3, marginBottom: 10 }}>Their last trade</h3>
+            <div style={{ display: "flex", gap: 8 }}>
+              <Side
+                seed={t.who}
+                name="Them"
+                way={like.way}
+                lev={Math.round(lev)}
+                put={like.margin}
+                made={like.profit}
+              />
+              <Side
+                mine
+                seed={me?.address}
+                name={`You, with $${give.toLocaleString("en-US")}`}
+                way={like.way}
+                lev={Math.round(lev * cut(lev))}
+                put={yours}
+                made={Math.round(like.profit * share * cut(lev) * 100) / 100}
+                small={yours < BET_LEAST && Math.ceil((BET_LEAST / like.margin) * r.most)}
+              />
             </div>
           </>
         )}
+        <div style={{ marginTop: 12 }}>
+          {r?.closed > 1 &&
+            share > 0 &&
+            fact(`${spanOf(r)}, with $${give.toLocaleString("en-US")}`, signed(weekFor(r, give)), tone(r.net))}
+          {fact("Starts", t.entry ? "On their next trade, not this one" : "On their next trade")}
+          {r?.hold > 0 && fact("They hold for", `About ${lasts(r.hold)}`)}
+          {fact("Most you can lose", `$${give.toLocaleString("en-US")} testnet USDC`)}
+        </div>
       </div>
     </Sheet>
   );

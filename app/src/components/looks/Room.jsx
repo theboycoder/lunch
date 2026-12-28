@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { LIVE, thing } from "../../../../engine/looks.js";
 import { SF, TEXT } from "../../constants/theme";
+import { useBack } from "../../utils/route";
 import { Cut, On, Reel, onOf } from "../common/Face";
 import { Line } from "../common/Status";
 import Sticker from "../common/Sticker";
@@ -18,7 +19,7 @@ export const soon = src =>
     i.src = src;
     setTimeout(r, 2500);
   });
-const placeOf = id => `/looks/${thing("pic", id) && id !== "prop" ? id + "-place" : "hill"}.webp`;
+export const placeOf = id => `/looks/${thing("pic", id) && id !== "prop" ? id + "-place" : "hill"}.webp`;
 /** The figure and its place, loaded. */
 export const ready = id =>
   Promise.all([soon(placeOf(id)), soon(`/looks/${id}-cut.webp`), LIVE.includes(id) && soon(`/looks/${id}-scene.webp`)]);
@@ -28,6 +29,7 @@ const SIZE = max => `min(116cqw, 100cqh, ${max}px)`;
 /** Somewhere to stand: the whole phone, or a tall card in the middle of a bigger screen. id: whose place it is. When that changes the new one slides up over the old.
  *  stage: { top, bottom, max } is where the figure stands, so the place behind it is the same size as in its picture. over: how far below that the place still shows. */
 export default function Room({ id, label, left, onClose, stage, children, z = 690 }) {
+  useBack(useIsPresent(), onClose);
   const still = useReducedMotion(),
     [phone] = useState(() => window.innerWidth < 600),
     top = useRef(0),

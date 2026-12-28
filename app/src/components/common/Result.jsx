@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import { toast } from "./Toast";
 import { BRAND, SF, TEXT } from "../../constants/theme";
 import { haptic } from "../../utils/haptic";
+import { useBack } from "../../utils/route";
 import { sfxLoss, sfxWin } from "../../utils/sfx";
 import Confetti from "./Confetti";
 import { artOf, H, paint, W } from "./card";
@@ -16,6 +17,7 @@ const cash = n => "$" + Math.abs(n).toLocaleString("en-US", { minimumFractionDig
 /** How a call or a trade ended: one picture, drawn in front of you, that you can share. A win gets the noise, a loss stays calm.
  *  amount: made or lost. put: what went in. line: [[ms, price], ...]. entry: the price it was decided against. way: 1 if higher won, -1 if lower. after: what the fees came to, for a trade. note: a few more words under the percent. coin: "btc" or "xlm". */
 export default function Result({ mobile, onClose, coin = "btc", ...r }) {
+  useBack(useIsPresent(), onClose);
   const cvs = useRef(null),
     art = useRef(null),
     first = useRef(null),

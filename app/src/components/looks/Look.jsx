@@ -10,7 +10,7 @@ import { Pic, plainOf } from "../common/Face";
 import { toast } from "../common/Toast";
 import Room, { Figure, ready } from "./Room";
 import Thing from "./Thing";
-import { ALL as EARN, One } from "../agents/Stickers";
+import { ALL as EARN, collected, near, One, Task, togo } from "../agents/Stickers";
 
 const TABS = [
     ["Avatar", ["pic"], 3],
@@ -38,9 +38,9 @@ const None = () => (
 const SHEET = "min(57%, 440px)",
   STAGE = { top: "10px", bottom: `calc(${SHEET} + 6px)`, over: "40px", max: 400 }; // the figure stands above the sheet
 /** Dressing up. You're on top and whatever you tap goes on you right there, each thing in its own place, so a hat, shades and a cig all stay on; tap one again and it comes off. What you don't have yet can be tried on too, but only a pack gives it to you.
- *  onPack: opens one. start: the kind of thing to open on. won: the stickers your agents earned, shown beside the ones from packs. onWon(k): opens one of those. */
+ *  onPack: opens one. start: the kind of thing to open on. agents: yours, for the stickers they won and can still win, shown beside the ones from packs. onWon(k): opens one of those. */
 const NOBODY = { own: [], wear: {} };
-export default function Look({ me, all, start, won, onWon, onPack, onClose, z }) {
+export default function Look({ me, all, start, agents, onWon, onPack, onClose, z }) {
   const [its, keep] = useMine(me?.address),
     mine = me ? its : NOBODY,
     [draft, setDraft] = useState(null),
@@ -141,20 +141,25 @@ export default function Look({ me, all, start, won, onWon, onPack, onClose, z })
     fontWeight: 650,
     color: DIM,
   };
-  const earned = tab === 3 && won && (
+  const got = collected(agents),
+    far = near(agents),
+    won = EARN.filter(s => got[s.k]),
+    goals = togo(got, far),
+    sticky = tab === 3 && !!agents;
+  const earned = sticky && (
     <>
-      <span style={{ ...row, order: Object.keys(won).length ? -2 : 1 }}>Won by your agents</span>
-      {EARN.map(s => (
+      {won.length > 0 && <span style={{ ...row, order: -4 }}>Won by your agents</span>}
+      {won.map(s => (
         <button
           key={s.k}
           className="soft"
-          aria-label={`${s.lines.join(" ")}. ${won[s.k] ? "Earned" : s.how}`}
+          aria-label={`${s.lines.join(" ")}. Earned`}
           onClick={() => {
             haptic.select();
             onWon(s.k);
           }}
           style={{
-            order: Object.keys(won).length ? -2 : 1,
+            order: -3,
             height: tall,
             display: "grid",
             placeItems: "center",
@@ -167,10 +172,16 @@ export default function Look({ me, all, start, won, onWon, onPack, onClose, z })
             cursor: "pointer",
           }}
         >
-          <One s={s} got={won[s.k]} width={86} lean={-3} />
+          <One s={s} got={got[s.k]} width={86} lean={-3} />
         </button>
       ))}
-      {Object.keys(won).length > 0 && <span style={{ ...row, order: -1 }}>From packs</span>}
+      {goals.length > 0 && <span style={{ ...row, order: -2 }}>Agent challenges</span>}
+      {goals.map(s => (
+        <span key={s.k} style={{ gridColumn: "1 / -1", order: -2 }}>
+          <Task s={s} far={far[s.k]} onOpen={onWon} />
+        </span>
+      ))}
+      <span style={{ ...row, order: -1 }}>From packs</span>
     </>
   );
   return (
@@ -242,7 +253,7 @@ export default function Look({ me, all, start, won, onWon, onPack, onClose, z })
                 className="soft"
                 aria-pressed={on}
                 aria-label={
-                  it.has ? it.name : `Try on ${it.name}, ${it.days ? `${it.days} days in a row` : `1 in ${it.odds}`}`
+                  it.has ? it.name : `Try on ${it.name}, ${it.days ? `${it.days} day streak` : `1 in ${it.odds}`}`
                 }
                 onClick={() => tap(it)}
                 style={{
@@ -273,7 +284,7 @@ export default function Look({ me, all, start, won, onWon, onPack, onClose, z })
                 </span>
                 <span style={{ fontSize: 13, fontWeight: 600, lineHeight: "16px", color: DIM, whiteSpace: "nowrap" }}>
                   {named && <span style={{ display: "block", color: TEXT, letterSpacing: "-0.01em" }}>{it.name}</span>}
-                  {!it.has && (it.days ? `${it.days} days in a row` : `1 in ${it.odds}`)}
+                  {!it.has && (it.days ? `${it.days} day streak` : `1 in ${it.odds}`)}
                 </span>
               </button>
             );

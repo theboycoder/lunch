@@ -5,7 +5,7 @@ import { useLook } from "../../hooks/useLooks";
 import { Reel } from "./Face";
 import Sticker from "./Sticker";
 
-const FLAME =
+export const FLAME =
   "M0 40V22C5 24 7 18 6 11C12 15 14 21 13 26C17 23 19 16 17 6C25 12 28 20 26 27C30 25 32 20 31 14C38 19 39 25 38 29C42 27 45 21 44 12C51 18 54 24 52 29C56 27 59 20 57 9C65 15 68 22 66 28C70 26 72 21 71 15C77 19 79 24 78 28C82 26 85 19 84 10C91 16 94 22 92 28C96 26 98 23 100 22V40Z";
 const CANDLES = [
   [4, 14, 8, 1],
@@ -22,7 +22,7 @@ const CANDLES = [
   [114, 4, 8, 1],
 ];
 // The plain ones are words on a pill. The rarer a line is, the more its pill does.
-const LOOKS = {
+export const LOOKS = {
   plain: { ink: TEXT, bg: "#eef0ef" },
   mint: { ink: "#14532d", bg: "#c9f7da" },
   pink: { ink: "#9d1c55", bg: "linear-gradient(180deg,#ffe3ee,#ffbfd7)" },

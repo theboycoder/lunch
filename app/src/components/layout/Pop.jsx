@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import { CARD, SF } from "../../constants/theme";
+import { useBack } from "../../utils/route";
 
 const GLIDE = [0.65, 0, 0.35, 1];
 /** A card in the middle of the screen comes and goes the way the bet drawer does: solid, from below the bottom edge, on the same curves. */
@@ -14,6 +15,7 @@ export const RISE = {
 export default function Pop({ label, onClose, width = 420, children }) {
   const still = useReducedMotion();
   const here = useIsPresent();
+  useBack(here, onClose);
   useEffect(() => {
     const k = e => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);

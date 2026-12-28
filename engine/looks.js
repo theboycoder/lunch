@@ -306,7 +306,7 @@ export const FUN = [
     ['oldschool', 'old school', rare, 'silver'],
     ['diva', 'diva', rare, 'diva'],
     ['goat', 'goat', top, 'gold'],
-    // these are never in a pack: trading so many days in a row is the only way
+    // these are never in a pack: a streak of so many days is the only way
     ['roll', 'on a roll', good, 'orange', 3],
     ['week', 'good week', rare, 'blueglitter', 7],
     ['nostop', 'cant stop', rare, 'party', 14],
@@ -334,17 +334,17 @@ export const BUNDLES = [
 export const EARN = 5,
     EARNS = [
         ['visit', 'Open lunch', 1],
-        ['trade', 'Every trade', 4],
-        ['run', 'Join the Lunch run', 1]
+        ['trade', 'Make a trade', 4],
+        ['run', 'Enter the Lunch run', 1]
     ];
 /** Putting money in gives a pack's worth of points, once in this many days. */
 export const GIFT_DAYS = 7;
-/** Trading so many days in a row: the points, and a sticker that comes no other way. After 30 it starts over. */
+/** A streak: days in a row you opened lunch. At each step: the points, twice that if you also trade that day, and a sticker that comes no other way. After 30 it starts over. */
 export const STREAK = [
-    [3, 25],
-    [7, 200],
-    [14, 300],
-    [30, 1000]
+    [3, 15],
+    [7, 100],
+    [14, 150],
+    [30, 500]
 ].map(([days, points]) => ({ days, points, sticker: FUN.find(f => f.days === days).id }));
 export const rung = n => (n ? ((n - 1) % 30) + 1 : 0);
 /** What's in a pack: for each thing, the kinds it can be and how often it comes from each tier, out of 1,000. The day's is small. A bought one has a picture, something to wear, a status or a sticker, and one thing that isn't plain. */

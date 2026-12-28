@@ -1,13 +1,15 @@
 import CloseBtn from "../layout/CloseBtn";
 import { RISE } from "../layout/Pop";
 import { useEffect, useState } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import { CARD, CARD2, BSOFT, TEXT, MUTED, GREEN, BRAND, SF } from "../../constants/theme";
 import { GUEST_WALLET, listWallets } from "../../contracts/wallet";
 import Busy, { Usdc } from "../common/Busy";
+import { useBack } from "../../utils/route";
 
 /** Wallet picker in the app's modal style: centered card on desktop, bottom sheet on phones. */
 export default function WalletPicker({ onClose, onPick, mobile }) {
+  useBack(useIsPresent(), onClose);
   const [wallets, setWallets] = useState(null);
   const [busy, setBusy] = useState(null);
   const still = useReducedMotion();

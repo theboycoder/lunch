@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { stickersOf } from '../stickers.js';
+import { GIVES, stickersOf, towardOf } from '../stickers.js';
 const DAY = 86_400_000,
     T = 20_000 * DAY,
     bet = (t, profit, chance = 60) => ({ t: T + t, profit, chance }),
@@ -39,4 +39,22 @@ assert.equal(of([...week(-1), bet(7 * DAY, 1)]).week, undefined);
 assert.equal(of([bet(0, 50), bet(30 * DAY, 1)]).week, undefined, 'one bet is not a week');
 
 assert.deepEqual(of([], { ran: 5, copied: 9 }), { run: { t: 5 }, copied: { t: 9 } });
+const at = (done, now = 0) => towardOf(done, T + now),
+    n = (done, now) => Object.values(at(done, now)).map(([x]) => x);
+assert.deepEqual(at([]), { hot: [0, 5], plate: [0, 5], week: [0, 7] }, 'nothing yet, nothing so far');
+assert.deepEqual(n(row(3), 5000), [3, 3, 0]);
+assert.deepEqual(
+    n([...row(3), bet(4000, -9), ...row(2, 2, 5000)], 9000),
+    [2, 0, 0],
+    'a loss starts the row over, and ends the day'
+);
+assert.deepEqual(n([...row(3), bet(DAY, 2)], DAY + 5000), [4, 1, 1], 'yesterday counts for the row, not for the day');
+assert.deepEqual(n(row(8), 9 * DAY), [5, 0, 0], 'a full bar never runs over, and an old win is not a good week');
+assert.deepEqual(n([...week(1), bet(8 * DAY, 1)], 8 * DAY), [5, 1, 6], 'it says 7 only once it is won');
+assert.deepEqual(n([bet(0, -9), bet(DAY, 2)], 2 * DAY)[2], 0, 'down so far');
+assert.deepEqual(
+    Object.keys(GIVES).sort(),
+    ['called', 'copied', 'hot', 'plate', 'run', 'week'],
+    'every one gives something'
+);
 console.log('stickers: all checks pass');

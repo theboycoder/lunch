@@ -21,6 +21,10 @@ one() { local l=$1; shift; LABEL="labels/$l.png" node fam.mjs 300x372 1 "$@"; };
 one red "cig-red:HAT=21;SIDE=vec3(.64,.06,.08);$Z" & one koi "cig-koi:HAT=21;SIDE=vec3(.04,.27,.19);$Z" & one moon "cig-moon:HAT=21;SIDE=vec3(.05,.08,.28);$Z" & wait
 one bamboo "cig-bamboo:HAT=21;SIDE=vec3(.55,.72,.6);$Z" & one rich "cig-rich:HAT=21;SIDE=vec3(.7,.07,.06);$Z" & one hills "cig-hills:HAT=21;SIDE=vec3(.06,.3,.36);$Z" & wait
 one tile "tile:HAT=22;$Z" "bag:HAT=30;BARE=1;CUT=1;COL=vec3(1.);ZM=1.02;ZY=.06" "bar:HAT=24;BARE=1;CUT=1;COL=vec3(1.);ZM=.96;ZY=.02"; one bill "bills:HAT=28;BARE=1;CUT=1;COL=vec3(1.);ZM=.96;ZY=.08" "juice:HAT=29;BARE=1;CUT=1;COL=vec3(1.);ZM=1.06;ZY=.24" "water:HAT=29;JC=vec3(.12,.6,1.);BARE=1;CUT=1;COL=vec3(1.);ZM=1.06;ZY=.24"; mv cig-*.webp tile.webp bag.webp bar.webp bills.webp juice.webp water.webp "$O/"
+# the points: one coin, standing still and turning round (Coin in Pack.jsx)
+node fam.mjs 200 1 "coin:HAT=60;BARE=1;CUT=1;COL=vec3(1.);ZM=.44;ZY=.02;AT=.93"; node fam.mjs 168 40 "coin-loop:HAT=60;BARE=1;CUT=1;COL=vec3(1.);ZM=.44;ZY=.02"; mv coin.webp coin-loop.webp "$O/"
+# the streak: a smiley in a fire, like an old GIF (Flame in Streak.jsx)
+node fire.mjs "$O"
 # skies that move behind a status
 B2="HAT=-1;BARE=1;COL=vec3(1.)"; node fam.mjs 264x56 16 "sky-storm:PLACE=14;$B2;ZM=.62;ZY=.9" "sky-aurora:PLACE=5;$B2;ZM=.62;ZY=.75" "sky-lantern:PLACE=15;$B2;ZM=.62;ZY=.85;"; node fam.mjs 264x56 1 "sky-space:PLACE=9;$B2;ZM=.62;ZY=.9;CX=-.4" "sky-beach:PLACE=13;$B2;ZM=.8;ZY=.05" "sky-cooked:PLACE=12;$B2;ZM=.8;ZY=.06" "sky-sea:PLACE=18;$B2;ZM=.8;ZY=-.35" "sky-lime:PLACE=20;$B2;ZM=.62;ZY=.62;CX=-.1" "sky-pond:PLACE=23;$B2;ZM=.62;ZY=-.3;CX=.35"; mv sky-*.webp "$O/"
 # the plain ones cut out too, for the dressing room

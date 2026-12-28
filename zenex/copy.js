@@ -332,7 +332,7 @@ export class Copier {
     // What its wallet holds, or an error: one that didn't answer isn't empty.
     async #mine(address) {
         const own = await this.#zenex.mine(address);
-        if (own.usdc === null) bad("Stellar didn't answer. Try again in a minute.");
+        if (!Number.isFinite(own.usdc)) bad("Stellar didn't answer. Try again in a minute.");
         return own;
     }
     // From here it plays with what it holds now, and stops if it loses half of that.
@@ -599,6 +599,9 @@ export class Copier {
         this.#ticking = Date.now();
         try {
             await this.#late();
+            for (const copy of Object.values(await this.#all()))
+                if (copy.state === 'done' && !Number.isFinite(copy.worth))
+                    await this.#save(copy, { state: 'stopping', next: 0 }); // it ended without knowing what it had, so it may still hold it: it ends again
             const on = Object.values(await this.#all()).filter(
                     c => ['on', 'stopping'].includes(c.state) && !(c.state === 'stopping' && c.next > Date.now())
                 ),

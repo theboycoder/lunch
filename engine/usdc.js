@@ -4,7 +4,6 @@ import {
     Address,
     Asset,
     Contract,
-    Horizon,
     Networks,
     Operation,
     SorobanDataBuilder,
@@ -27,19 +26,13 @@ export const BID = '1000000';
 
 export const USDC_ISSUER = deployment.issuer; // the tap's own account: what it pays out is newly made
 const USDC = new Asset('USDC', USDC_ISSUER);
-const HORIZON = 'https://horizon-testnet.stellar.org',
-    horizonOf = () => {
-        const server = new Horizon.Server(HORIZON);
-        server.httpClient.defaults.timeout = TIMEOUT;
-        return server;
-    };
 
 /** A transaction's code the way Stellar writes it. The SDK hands over plain bytes, and those turned to text by themselves are a list of numbers. */
 export const codeOf = tx => Buffer.from(tx.hash()).toString('hex');
 /** One that was written down as that list, until 27 Dec 2026. */
 export const readCode = text => (text?.includes(',') ? Buffer.from(text.split(',').map(Number)).toString('hex') : text);
 
-/** A wallet's USDC, as a string, or null without the trustline. Read where a payment is confirmed: Horizon can still show the old balance seconds later. */
+/** A wallet's USDC, as a string, or null without the trustline. Everything here asks RPC, the server the contracts are on. Horizon, the other one, answered every account with an error on 28 Dec 2026. */
 export async function usdcOf(address, from = server) {
     try {
         return (Number((await from.getTrustline(address, USDC)).balance) / 1e7).toFixed(7);
@@ -55,19 +48,19 @@ export class Tap {
     #keypair;
     #store;
     #amount;
-    #horizon;
+    #ledger;
     #has;
     #open;
     #asked = new Map(); // address -> its answer on the way, so asking twice is asking once
     #waiting = [];
     #busy = false;
 
-    constructor(keypair, store, { amount = 1000, horizon = horizonOf(), has = usdcOf, open = awake } = {}) {
+    constructor(keypair, store, { amount = 1000, ledger = LEDGER, has = usdcOf, open = awake } = {}) {
         this.#open = open;
         this.#keypair = keypair;
         this.#store = store;
         this.#amount = amount;
-        this.#horizon = horizon;
+        this.#ledger = ledger;
         this.#has = has;
     }
 
@@ -91,7 +84,7 @@ export class Tap {
         if (last && (!last.first || last.txHash || (await this.#has(to)) !== null)) return null; // it signed one that went in without telling us: that was the 1,000
         if (last) {
             // no trustline now doesn't mean it never came: Stellar knows whether that one went in
-            const paid = await this.#paid(readCode(last.sending));
+            const paid = await this.#ledger.landed(readCode(last.sending));
             if (paid) return null;
             if (paid === null) throw new Refusal('Stellar testnet is busy. Try again in a minute.');
         }
@@ -118,18 +111,6 @@ export class Tap {
             await this.#store.set('starter', to, { amount: last.amount, time: last.time, txHash: hash, first: true });
     }
 
-    /** Did that payment go in? null: nobody could say. */
-    #paid(code) {
-        return this.#horizon
-            .transactions()
-            .transaction(code)
-            .call()
-            .then(
-                () => true,
-                error => (error?.response?.status === 404 ? false : null)
-            );
-    }
-
     async #give(to) {
         let last = await this.#store.get('starter', to);
         if (last?.first && last.txHash) {
@@ -139,7 +120,7 @@ export class Tap {
         if (last?.sending) {
             // the last one's answer never came: Stellar knows whether it went in, for sure once its 60 seconds are over
             const code = readCode(last.sending),
-                paid = await this.#paid(code);
+                paid = await this.#ledger.landed(code);
             if (paid)
                 await this.#store.set('starter', to, (last = { amount: last.amount, time: last.time, txHash: code }));
             else if (paid === null || Date.now() - last.time < 90_000)
@@ -184,7 +165,7 @@ export class Tap {
                         all.addOperation(
                             Operation.payment({ destination: to, asset: USDC, amount: String(this.#amount) })
                         ),
-                    new TransactionBuilder(await this.#horizon.loadAccount(this.address), {
+                    new TransactionBuilder(await this.#ledger.account(this.address), {
                         fee: BID,
                         networkPassphrase: Networks.TESTNET
                     })
@@ -193,12 +174,7 @@ export class Tap {
                 .build();
             tx.sign(this.#keypair);
             for (const { to } of list) await note(to, { amount: this.#amount, time, sending: codeOf(tx) }); // before it goes, so one with no answer is never paid twice
-            const sent = await this.#horizon
-                .submitTransaction(tx)
-                .catch(error => ({
-                    no: error?.response?.data?.extras?.result_codes,
-                    failed: error?.response?.data?.extras?.result_codes ?? error.message
-                }));
+            const sent = await this.#ledger.send(tx);
             if (!sent.failed) {
                 for (const { to, done } of list) {
                     await note(to, { amount: this.#amount, time, txHash: sent.hash });
@@ -211,7 +187,7 @@ export class Tap {
             if (sent.no)
                 for (const [i, one] of list.entries()) {
                     await note(one.to, one.last ?? null);
-                    if ((one.again ?? 0) < 4 && (sent.no.operations?.[i] ?? 'op_success') === 'op_success') {
+                    if ((one.again ?? 0) < 4 && (sent.no[i] ?? true)) {
                         this.#waiting.push({ ...one, again: (one.again ?? 0) + 1 });
                         one.done = () => {};
                     }
@@ -226,8 +202,7 @@ export class Tap {
 // A key Stellar has never seen can't sign for anything, a wallet's or a browser's own: Friendbot gives it an account, and testnet XLM for fees.
 // Known limit: testnet only. On the real network lunch would pay a browser key's deposit and get it back.
 export async function awake(address) {
-    const horizon = horizonOf(),
-        look = () => horizon.loadAccount(address).catch(() => null);
+    const look = () => server.getAccount(address).catch(() => null);
     let has = await look();
     // Friendbot drops some of what it's asked when it's busy, and an account it just opened can take a moment to show.
     for (let i = 0; !has && i < 3; i++) {
@@ -458,6 +433,31 @@ export async function submit(server, tx, tries = 12, gap = 1500) {
         if (!--tries) return { error: UNSURE };
     }
 }
+
+/** What the tap needs from Stellar. landed: did that one go in? null: nobody could say. send: a transaction lunch signed itself, and how it went: its hash, or
+ *  `failed`, with `no` when nothing moved: which of its payments were fine by themselves. */
+const LEDGER = {
+    account: address => server.getAccount(address),
+    landed: code =>
+        server.getTransaction(code).then(
+            got => got.status === 'SUCCESS',
+            () => null
+        ),
+    async send(tx) {
+        const { hash, error } = await submit(server, tx);
+        if (error) return { failed: error, ...(error !== UNSURE && { no: [] }) };
+        for (let i = 0; i < 45; i++) {
+            const got = await server.getTransaction(hash).catch(() => ({}));
+            if (got.status === 'SUCCESS') return { hash };
+            if (got.status === 'FAILED') {
+                const no = (got.resultXdr.toXdrObject().result.results ?? []).map(r => r.tr?.paymentResult?.code === 0);
+                return { failed: `refused, fine by themselves: ${no.filter(Boolean).length} of ${no.length}`, no };
+            }
+            await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+        return { failed: UNSURE };
+    }
+};
 
 /** Submits a transaction the trader's wallet signed: only their own USDC trustline or their own lunch money. agent: it has to be exactly this payment to an
  *  agent (paysAgent). sending: told its hash before it goes. unsure: nobody knows yet whether it went in. value: what the contract gave back. limit: the agent's new daily limit. */

@@ -5,14 +5,12 @@ import { ASSET_INIT as INIT } from "../constants/config";
 
 const HOLE = 5_000; // ms without a price before the page asks for what it missed
 
-/** The live price: the line drawn so far, the price now, and one that glides to it. */
+/** The live price: the line drawn so far and the price now. What glides to it (Live, the chart) does so by itself: a price that changes every frame up here redraws the whole app. */
 export default function usePriceStream() {
   const [chartData, setChartData] = useState([]);
   const [price, setPrice] = useState(INIT);
-  const [dispP, setDispP] = useState(INIT);
 
   const priceR = useRef(INIT);
-  const dispR = useRef(INIT);
 
   // While the page sleeps, or the connection is down, prices go by without it. The engine has them, so the line gets them back
   // instead of a straight stroke across the hole.
@@ -58,21 +56,6 @@ export default function usePriceStream() {
     [fill],
   );
 
-  // Smooth display price interpolation
-  useEffect(() => {
-    let id;
-    const tick = () => {
-      const d = priceR.current - dispR.current;
-      if (Math.abs(d) > 0.0000001) {
-        dispR.current += d * 0.07;
-        setDispP(+dispR.current.toFixed(7));
-      }
-      id = requestAnimationFrame(tick);
-    };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
-  }, []);
-
   // Load the engine's last two hours, then follow the live feed.
   useEffect(() => {
     let live = true;
@@ -82,18 +65,10 @@ export default function usePriceStream() {
       if (points.length) {
         const last = points[points.length - 1].v;
         priceR.current = last;
-        dispR.current = last;
         setPrice(last);
-        setDispP(last);
         setChartData(points);
       }
-      sub = subscribeToPriceFeed((p, t) => {
-        if (!dispR.current) {
-          dispR.current = p;
-          setDispP(p);
-        }
-        push(p, t);
-      });
+      sub = subscribeToPriceFeed(push);
     });
     return () => {
       live = false;
@@ -104,7 +79,6 @@ export default function usePriceStream() {
   return {
     chartData,
     price,
-    dispP,
     priceR,
   };
 }

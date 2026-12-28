@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { BUNDLES, COST, EARN, EARNS, PACKS, PRICE, rung, STREAK, thing } from "../../../../engine/looks.js";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
+import { BUNDLES, COST, EARN, EARNS, PACKS, PRICE, thing } from "../../../../engine/looks.js";
 import { BORDER, BRAND, BRAND_TINT, CARD, CARD2, MUTED, SF, TEXT } from "../../constants/theme";
 import { buyPoints, freeIn, getMe, getTestUsdc, myLooks, openPack, wearLook } from "../../contracts/api";
 import { useMine } from "../../hooks/useLooks";
 import { haptic } from "../../utils";
+import { useBack } from "../../utils/route";
 import { sfxOut, sfxRoll } from "../../utils/sfx";
 import Busy from "../common/Busy";
-import { plainOf } from "../common/Face";
+import { plainOf, Reel } from "../common/Face";
 import { useAsleep } from "../common/Party";
 import { cashIn } from "../common/Stamp";
-import Sticker from "../common/Sticker";
 import { toast } from "../common/Toast";
 import CloseBtn from "../layout/CloseBtn";
 import Look from "./Look";
 import Parade, { HILLS } from "./Parade";
+import { Coin, coins, Fill, Steps, title } from "./Streak";
 import Room, { Figure, IN, OUT, ready, soon } from "./Room";
 import Tear from "./Tear";
 import Thing from "./Thing";
@@ -22,28 +23,35 @@ import Thing from "./Thing";
 const STAGE = { top: "52px", bottom: "190px", max: 440 }; // where the figure ends up, above the things from the pack
 const inkOf = tier => (tier === 3 ? [1, 0.8, 0.3] : tier === 2 ? [0.55, 0.85, 1] : [1, 1, 0.94]); // the light in the pack knows how good it gets
 
-/** How far your points are towards a pack. */
-const Meter = ({ points, style }) => (
-  <span
-    aria-hidden="true"
-    style={{ display: "block", height: 8, borderRadius: 99, background: BRAND_TINT, overflow: "hidden", ...style }}
-  >
-    <motion.span
-      initial={false}
-      animate={{ width: `${Math.min(100, (points / COST) * 100)}%` }}
-      transition={{ duration: 0.6, ease: IN }}
-      style={{ display: "block", height: "100%", borderRadius: 99, background: BRAND }}
-    />
-  </span>
-);
-
-/** One that can be opened right now: the pack can't sit still, and who could be in it walks past behind it. */
-function ReadyRow({ name, sub, onOpen, style }) {
-  const ref = useAsleep();
+/** The way in: today's pack while it waits, then how close your points are to the next one. While one can be opened it can't sit still. me: null when you're logged out. */
+export function PackRow({ me, ...rest }) {
+  const [mine] = useMine(me?.address);
+  return me && (!mine || (!mine.ready && !mine.left)) ? null : <Strip mine={me ? mine : null} {...rest} />;
+}
+function Strip({ mine, onOpen, style }) {
+  const ref = useAsleep(),
+    free = !mine || mine.ready,
+    points = mine?.points ?? 0,
+    ready = free || points >= COST,
+    name = (
+      <span className="packname" style={{ display: "block", fontSize: 20, fontWeight: 760, letterSpacing: "-0.03em" }}>
+        {!mine ? "Today's pack" : free ? "Daily pack ready" : "Lunch pack"}
+      </span>
+    );
+  const count = (
+      <span style={{ ...coins, fontSize: 15, fontWeight: 650 }}>
+        <Coin size={22} />
+        {points.toLocaleString()}
+        {ready ? "" : ` of ${COST}`}
+      </span>
+    ),
+    walk = <Parade size={114} style={{ marginTop: 8 }} />,
+    soft = "linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)",
+    hall = { flex: 1, minWidth: 0, height: "100%", overflow: "hidden", WebkitMaskImage: soft, maskImage: soft };
   return (
     <button
       ref={ref}
-      className="soft"
+      className="soft packrow"
       onClick={() => {
         haptic.light();
         onOpen();
@@ -62,124 +70,63 @@ function ReadyRow({ name, sub, onOpen, style }) {
         fontFamily: SF,
         textAlign: "left",
         color: "#fff",
+        whiteSpace: "nowrap",
+        textShadow: "0 1px 2px rgba(6,50,110,.55), 0 0 14px rgba(6,60,130,.45)",
         cursor: "pointer",
         ...style,
       }}
     >
       <span
         aria-hidden="true"
-        className="eager"
+        className={ready ? "eager" : undefined}
         style={{ width: 74, height: 102, background: "url(/looks/pack.webp) center/contain no-repeat", flexShrink: 0 }}
       />
-      <span
-        style={{
-          flexShrink: 0,
-          whiteSpace: "nowrap",
-          textShadow: "0 1px 2px rgba(6,50,110,.55), 0 0 14px rgba(6,60,130,.45)",
-        }}
-      >
-        <span style={{ display: "block", fontSize: 20, fontWeight: 760, letterSpacing: "-0.03em" }}>{name}</span>
-        {sub && (
+      {ready ? (
+        <>
+          <span style={{ flexShrink: 0, marginRight: "auto" }}>
+            {name}
+            {!free && <span style={{ display: "block", marginTop: 4 }}>{count}</span>}
+          </span>
+          <span className="hall" style={hall}>
+            {walk}
+          </span>
           <span
             style={{
-              display: "block",
-              marginTop: 1,
-              fontSize: 14,
-              fontWeight: 600,
-              fontVariantNumeric: "tabular-nums",
+              flexShrink: 0,
+              padding: "12px 22px",
+              borderRadius: 999,
+              background: "#fff",
+              color: BRAND,
+              fontSize: 15.5,
+              fontWeight: 720,
+              textShadow: "none",
             }}
           >
-            {sub}
+            Open
           </span>
-        )}
-      </span>
-      <span
-        style={{
-          flex: 1,
-          minWidth: 0,
-          height: "100%",
-          overflow: "hidden",
-          WebkitMaskImage: "linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)",
-          maskImage: "linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)",
-        }}
-      >
-        <Parade size={114} style={{ marginTop: 8 }} />
-      </span>
-      <span
-        style={{
-          flexShrink: 0,
-          padding: "12px 22px",
-          borderRadius: 999,
-          background: "#fff",
-          color: BRAND,
-          fontSize: 15.5,
-          fontWeight: 720,
-        }}
-      >
-        Open
-      </span>
-    </button>
-  );
-}
-/** The way in: today's pack while it waits, then how close the next one is. me: null when you're logged out. */
-export function PackRow({ me, onOpen, style }) {
-  const [mine] = useMine(me?.address);
-  if (me && (!mine || (!mine.ready && !mine.left))) return null;
-  const free = !me || mine.ready,
-    points = mine?.points ?? 0,
-    enough = points >= COST;
-  if (free || enough)
-    return (
-      <ReadyRow
-        name={free ? "Today's pack" : "Lunch pack"}
-        sub={free ? null : `${points.toLocaleString()} points`}
-        onOpen={onOpen}
-        style={style}
-      />
-    );
-  return (
-    <button
-      className="arow"
-      onClick={() => {
-        haptic.light();
-        onOpen();
-      }}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 14,
-        width: "100%",
-        minHeight: 76,
-        padding: "0 16px",
-        background: CARD,
-        border: "1px solid " + BORDER,
-        borderRadius: 24,
-        boxShadow: "0 1px 4px rgba(0,0,0,0.05)",
-        fontFamily: SF,
-        textAlign: "left",
-        cursor: "pointer",
-        ...style,
-      }}
-    >
-      <span
-        aria-hidden="true"
-        style={{
-          width: 44,
-          height: 60,
-          margin: "-6px 0",
-          background: "url(/looks/pack.webp) center/contain no-repeat",
-          flexShrink: 0,
-        }}
-      />
-      <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap" }}>
-        <span style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
-          <span style={{ fontSize: 17, fontWeight: 650, letterSpacing: "-0.02em", color: TEXT }}>Lunch pack</span>
-          <span style={{ fontSize: 14, color: MUTED, fontVariantNumeric: "tabular-nums" }}>
-            {points} of {COST} points
+        </>
+      ) : (
+        <>
+          <span className="fills" style={{ flex: 1, minWidth: 0 }}>
+            <span
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                marginBottom: 10,
+              }}
+            >
+              {name}
+              {count}
+            </span>
+            <Fill part={points / COST} sky h={16} />
           </span>
-        </span>
-        <Meter points={points} style={{ marginTop: 8 }} />
-      </span>
+          <span className="walkers" style={hall}>
+            {walk}
+          </span>
+        </>
+      )}
     </button>
   );
 }
@@ -197,98 +144,50 @@ const Check = () => (
     />
   </svg>
 );
-/** Days in a row, and what each step of them gives: points, and a sticker that's in no pack. */
-function Streak({ n, today, own }) {
-  const at = rung(n),
-    next = STREAK.find(s => s.days > at) ?? STREAK[0],
-    away = next.days - (at === 30 ? 0 : at);
-  return (
-    <section aria-label="Days in a row" style={{ padding: "14px 14px 12px", borderRadius: 22, background: CARD2 }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          gap: 10,
-          whiteSpace: "nowrap",
-        }}
-      >
-        <span style={{ fontSize: 17, fontWeight: 700, letterSpacing: "-0.02em", color: TEXT }}>
-          {n ? `${n} day${n > 1 ? "s" : ""} in a row` : "Trade every day"}
-        </span>
-        {n > 0 && (
-          <span style={{ fontSize: 14, fontWeight: 600, color: today ? MUTED : BRAND }}>
-            {today ? `${away} more for +${next.points.toLocaleString()}` : "Trade today to keep it"}
-          </span>
-        )}
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginTop: 12 }}>
-        {STREAK.map((s, i) => {
-          const from = STREAK[i - 1]?.days ?? 0,
-            done = at >= s.days,
-            it = thing("sticker", s.sticker),
-            has = own.includes(`sticker:${s.sticker}`);
-          return (
-            <div key={s.days} style={{ display: "grid", justifyItems: "center", minWidth: 0 }}>
-              <span
-                aria-hidden="true"
-                style={{ width: "100%", height: 6, borderRadius: 99, background: BRAND_TINT, overflow: "hidden" }}
-              >
-                <motion.span
-                  initial={false}
-                  animate={{ width: `${Math.max(0, Math.min(1, (at - from) / (s.days - from))) * 100}%` }}
-                  transition={{ duration: 0.6, ease: IN }}
-                  style={{ display: "block", height: "100%", borderRadius: 99, background: BRAND }}
-                />
-              </span>
-              <span
-                style={{
-                  display: "grid",
-                  placeItems: "center",
-                  height: 56,
-                  marginTop: 8,
-                  opacity: has || done ? 1 : 0.55,
-                }}
-              >
-                <Sticker day skin={it.look} lines={it.lines} width={70} high={54} tilt={-3} />
-              </span>
-              <b style={{ marginTop: 4, fontSize: 15, fontWeight: 700, color: done ? BRAND : TEXT }}>
-                +{s.points.toLocaleString()}
-              </b>
-              <span style={{ fontSize: 13, color: MUTED, whiteSpace: "nowrap" }}>{s.days} days</span>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
 /** Your points, everything that gets you more, and more to buy. It opens over the pack. go: where each thing is done. onBuy(points, price). */
 function Points({ mine, me, busy, onAdd, onBuy, onClose, go }) {
-  const { points, today = {}, streak = { n: 0 }, gift = 0, own, sells } = mine,
+  useBack(useIsPresent(), onClose);
+  const { points, today = {}, streak, gift = 0, sells } = mine,
     still = useReducedMotion(),
     [pick, setPick] = useState(0),
     packs = Math.floor(points / COST),
     wait = freeIn(me);
-  const row = {
-      display: "flex",
-      alignItems: "center",
-      gap: 10,
-      width: "100%",
-      minHeight: 50,
-      padding: 0,
-      border: "none",
-      borderTop: "1px solid " + BORDER,
-      background: "none",
-      fontFamily: SF,
-      fontSize: 16,
-      fontWeight: 550,
-      color: TEXT,
-      textAlign: "left",
-      whiteSpace: "nowrap",
-      cursor: "pointer",
-    },
-    plus = { fontWeight: 700, color: BRAND };
+  const row = (name, n, off, tap, more) => (
+    <button
+      key={name}
+      disabled={off}
+      onClick={tap}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        width: "100%",
+        minHeight: 50,
+        padding: 0,
+        border: "none",
+        borderTop: "1px solid " + BORDER,
+        background: "none",
+        fontFamily: SF,
+        fontSize: 16,
+        fontWeight: 550,
+        color: TEXT,
+        textAlign: "left",
+        whiteSpace: "nowrap",
+        cursor: off ? "default" : "pointer",
+      }}
+    >
+      <span style={{ flex: 1, minWidth: 0 }}>{name}</span>
+      {more}
+      {n ? (
+        <span style={{ ...coins, fontWeight: 700 }}>
+          <Coin size={22} />+{n}
+        </span>
+      ) : (
+        <Check />
+      )}
+    </button>
+  );
+  const later = d => <span style={{ fontSize: 14, fontWeight: 500, color: MUTED }}>{d}</span>;
   return (
     <div
       style={{
@@ -331,96 +230,123 @@ function Points({ mine, me, busy, onAdd, onBuy, onClose, go }) {
             minHeight: 0,
             overflowY: "auto",
             overscrollBehavior: "contain",
-            padding: "18px 20px 14px",
+            padding: "20px 20px 18px",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <span style={{ fontSize: 30, fontWeight: 780, letterSpacing: "-0.045em", color: TEXT }}>
-              {points.toLocaleString()} points
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <Coin size={72} turns />
+            <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap" }}>
+              <span
+                style={{
+                  display: "block",
+                  fontSize: 32,
+                  fontWeight: 780,
+                  letterSpacing: "-0.045em",
+                  lineHeight: 1.15,
+                  color: TEXT,
+                }}
+              >
+                {points.toLocaleString()} points
+              </span>
+              <span style={{ fontSize: 15, color: MUTED }}>
+                {packs ? `Enough for ${packs} pack${packs > 1 ? "s" : ""}` : `${COST - points} more for a pack`}
+              </span>
             </span>
-            <CloseBtn onClose={onClose} style={{ width: 44, height: 44 }} />
+            <CloseBtn onClose={onClose} style={{ width: 44, height: 44, alignSelf: "flex-start" }} />
           </div>
-          <Meter points={points} style={{ margin: "10px 0 8px" }} />
-          <div style={{ fontSize: 14.5, color: MUTED }}>
-            {packs ? `Opens ${packs} pack${packs > 1 ? "s" : ""}` : `${COST - points} more opens a pack`}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "14px 0 24px" }}>
+            <Fill part={points / COST} h={16} style={{ flex: 1 }} />
+            <span
+              aria-hidden="true"
+              style={{
+                width: 34,
+                height: 46,
+                background: "url(/looks/pack.webp) center/contain no-repeat",
+                flexShrink: 0,
+              }}
+            />
           </div>
-          <div style={{ margin: "16px 0 6px" }}>
-            <Streak {...streak} own={own} />
-          </div>
-          {EARNS.map(([id, name, most], i) => {
+          <div style={{ ...title, marginBottom: 8 }}>Earn points</div>
+          {EARNS.map(([id, name, most]) => {
             const n = today[id] ?? 0,
               done = n >= most;
-            return (
-              <button
-                key={id}
-                disabled={done}
-                onClick={() => go(id)}
-                style={{ ...row, ...(!i && { borderTop: "none" }), cursor: done ? "default" : "pointer" }}
-              >
-                <span style={{ flex: 1, color: done ? MUTED : TEXT }}>{name}</span>
-                {most > 1 && (
-                  <span style={{ fontSize: 14, fontWeight: 500, color: MUTED }}>
-                    {n} of {most} today
-                  </span>
-                )}
-                {done ? <Check /> : <b style={plus}>+{EARN}</b>}
-              </button>
+            return row(
+              name,
+              !done && EARN,
+              done,
+              () => go(id),
+              most > 1 && !done && (
+                <span role="img" aria-label={`${n} of ${most} today`} style={{ display: "flex", gap: 4 }}>
+                  {Array.from({ length: most }, (_, i) => (
+                    <Fill key={i} part={+(i < n)} h={8} style={{ width: 16 }} />
+                  ))}
+                </span>
+              ),
             );
           })}
-          <button
-            onClick={onAdd}
-            disabled={!!busy || gift > 0 || !!wait}
-            style={{ ...row, cursor: gift || wait ? "default" : "pointer" }}
+          {row(
+            "Get 1,000 testnet USDC",
+            !gift && COST,
+            !!busy || gift > 0 || !!wait,
+            onAdd,
+            gift ? later(`in ${gift} day${gift > 1 ? "s" : ""}`) : wait && later(wait),
+          )}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: 10,
+              margin: "26px 0 14px",
+              whiteSpace: "nowrap",
+            }}
           >
-            <span style={{ flex: 1, color: gift ? MUTED : TEXT }}>Add 1,000 USDC</span>
-            {gift > 0 ? (
-              <>
-                <span style={{ fontSize: 14, fontWeight: 500, color: MUTED }}>
-                  Again in {gift} day{gift > 1 ? "s" : ""}
-                </span>
-                <Check />
-              </>
-            ) : (
-              <>
-                {wait && <span style={{ fontSize: 14, fontWeight: 500, color: MUTED }}>{wait}</span>}
-                <b style={plus}>+{COST}, a free pack</b>
-              </>
-            )}
-          </button>
+            <span style={title}>{streak.n} day streak</span>
+            <span style={{ fontSize: 14, color: MUTED }}>Double if you trade that day</span>
+          </div>
+          <Steps n={streak.n} />
           {sells && (
-            <div
-              role="radiogroup"
-              aria-label="Buy points"
-              style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 12 }}
-            >
-              {BUNDLES.map(([n, price], i) => (
-                <button
-                  key={n}
-                  role="radio"
-                  aria-checked={pick === i}
-                  onClick={() => {
-                    haptic.select();
-                    setPick(i);
-                  }}
-                  style={{
-                    minHeight: 68,
-                    padding: 0,
-                    border: "none",
-                    borderRadius: 20,
-                    background: CARD2,
-                    boxShadow: pick === i ? `inset 0 0 0 2.5px ${BRAND}` : "none",
-                    fontFamily: SF,
-                    color: TEXT,
-                    cursor: "pointer",
-                  }}
-                >
-                  <span style={{ display: "block", fontSize: 20, fontWeight: 760, letterSpacing: "-0.03em" }}>
-                    {n.toLocaleString()}
-                  </span>
-                  <span style={{ fontSize: 14, color: MUTED }}>${price}</span>
-                </button>
-              ))}
-            </div>
+            <>
+              <div style={{ ...title, margin: "26px 0 12px" }}>Buy points</div>
+              <div
+                role="radiogroup"
+                aria-label="Buy points"
+                style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}
+              >
+                {BUNDLES.map(([n, price], i) => (
+                  <button
+                    key={n}
+                    role="radio"
+                    aria-checked={pick === i}
+                    onClick={() => {
+                      haptic.select();
+                      setPick(i);
+                    }}
+                    style={{
+                      minHeight: 104,
+                      padding: "12px 0 10px",
+                      border: "none",
+                      borderRadius: 20,
+                      background: CARD2,
+                      boxShadow: pick === i ? `inset 0 0 0 2.5px ${BRAND}` : "none",
+                      fontFamily: SF,
+                      color: TEXT,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span style={{ display: "flex", justifyContent: "center", marginBottom: 5 }}>
+                      {Array.from({ length: 2 * i + 1 }, (_, k) => (
+                        <Coin key={k} size={32} style={{ marginLeft: k ? -19 : 0 }} />
+                      ))}
+                    </span>
+                    <span style={{ display: "block", fontSize: 20, fontWeight: 760, letterSpacing: "-0.03em" }}>
+                      {n.toLocaleString()}
+                    </span>
+                    <span style={{ fontSize: 14, color: MUTED }}>${price}</span>
+                  </button>
+                ))}
+              </div>
+            </>
           )}
         </div>
         {(sells || busy) && (
@@ -443,7 +369,7 @@ function Points({ mine, me, busy, onAdd, onBuy, onClose, go }) {
                 cursor: "pointer",
               }}
             >
-              {busy ? <Busy>{busy}</Busy> : `Get ${BUNDLES[pick][0].toLocaleString()} points for $${BUNDLES[pick][1]}`}
+              {busy ? <Busy>{busy}</Busy> : `Buy ${BUNDLES[pick][0].toLocaleString()} points for $${BUNDLES[pick][1]}`}
             </button>
           </div>
         )}
@@ -872,7 +798,7 @@ export default function Pack({ me, onMe, login, onGo, onClose }) {
                           width: "100%",
                           minHeight: 64,
                           marginBottom: 10,
-                          padding: "0 10px 0 20px",
+                          padding: "0 10px 0 14px",
                           border: "none",
                           borderRadius: 24,
                           background: "#fff",
@@ -882,6 +808,7 @@ export default function Pack({ me, onMe, login, onGo, onClose }) {
                           cursor: "pointer",
                         }}
                       >
+                        <Coin size={36} />
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <span
                             style={{
@@ -895,7 +822,7 @@ export default function Pack({ me, onMe, login, onGo, onClose }) {
                             {mine.points.toLocaleString()}
                             {mine.points < COST && ` of ${COST}`} points
                           </span>
-                          <Meter points={mine.points} style={{ marginTop: 7 }} />
+                          <Fill part={mine.points / COST} h={10} style={{ marginTop: 6 }} />
                         </span>
                         <span
                           style={{

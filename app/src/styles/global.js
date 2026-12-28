@@ -138,6 +138,7 @@ export const globalStyles = `
   .reel{animation:reel 2s infinite}@keyframes reel{from{transform:translateX(0)}to{transform:translateX(var(--last))}}
   .twinkle{opacity:0;animation:twinkle 2.2s step-end infinite}@keyframes twinkle{0%{opacity:1}6%{opacity:0}}
   .lick{animation:lick .7s ease-in-out infinite alternate}@keyframes lick{from{transform:scaleY(.82) skewX(-5deg)}to{transform:scaleY(1.12) skewX(6deg)}}
+  .packrow{container-type:inline-size}.walkers{display:none}@container (max-width:420px){.hall{display:none}.packname{white-space:normal;max-width:112px;line-height:1.15}}@container (min-width:760px){.walkers{display:block}.fills{max-width:460px}} /* the pack's strip: who's in it only walks past where there's room beside the bar */
   .eager{transform-origin:50% 90%;animation:eager 3.4s ease-in-out infinite}@keyframes eager{0%,62%,100%{transform:rotate(-3deg)}67%{transform:rotate(-9deg) translateY(-3px)}72%{transform:rotate(7deg) translateY(-3px)}77%{transform:rotate(-7deg)}82%{transform:rotate(5deg)}88%{transform:rotate(-4deg)}}
   .parade{display:flex;width:max-content;animation:parade 52s linear infinite}@keyframes parade{to{transform:translateX(-50%)}}
   .drift{animation:drift var(--t) ease-in-out infinite alternate}@keyframes drift{from{transform:translate(0,7px)}to{transform:translate(var(--x),-11px)}}

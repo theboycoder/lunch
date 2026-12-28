@@ -1,5 +1,6 @@
 // Packs: fair, once a day, never the same thing twice, and a paid one opens exactly once for one payment.
 import assert from 'node:assert/strict';
+import { GIVES } from '../stickers.js';
 import {
     BALD,
     BUNDLES,
@@ -351,38 +352,61 @@ const T = Date.UTC(2026, 11, 27, 20),
     assert.equal((await Promise.all([p.mine('B', T), p.mine('B', T)]))[1].points, EARN, 'two tabs at once count once');
 }
 {
-    // days in a row: your own trades only, points and a sticker at each step, back to nothing after a day off, and round again after 30
+    // the streak: opening lunch counts the day, a trade of your own that day doubles what a step gives, a day off ends it, and it goes round again after 30
     let mine = [],
-        agents = [];
+        agents = [],
+        down = false;
     const p = new Packs({
             store: memory(),
-            did: async (a, since) => ({ mine: mine.filter(t => t >= since), agents, run: false })
+            did: async (a, since) => {
+                if (down) throw new Error('down');
+                return { mine: mine.filter(t => t >= since), agents, run: false };
+            }
         }),
         day = n => T + n * DAY,
-        go = async n => {
-            mine.push(day(n));
-            return p.mine('A', day(n) + 1000);
-        };
+        see = (n, who = 'A') => p.mine(who, day(n) + 1000),
+        step = d => STREAK.find(s => s.days === (d > 30 ? d - 30 : d))?.points ?? 0;
     let m,
         want = 0;
     for (let d = 1; d <= 33; d++) {
-        m = await go(d - 1);
-        assert.deepEqual(m.streak, { n: d, today: true });
-        const step = STREAK.find(s => s.days === (d > 30 ? d - 30 : d));
-        want += 2 * EARN + (step?.points ?? 0);
-        assert.equal(m.points, want, `day ${d}`);
-        if (step) assert.ok(m.own.includes('sticker:' + step.sticker));
+        m = await see(d - 1);
+        want += EARN + step(d);
+        assert.deepEqual([m.points, m.streak], [want, { n: d, traded: false, fresh: true }], `day ${d}`);
+        assert.equal((await see(d - 1)).streak.fresh, false, 'told once');
+        mine.push(day(d - 1));
+        m = await see(d - 1);
+        want += EARN + step(d);
+        assert.deepEqual([m.points, m.streak], [want, { n: d, traded: true, fresh: false }]);
+        mine.push(day(d - 1));
+        want += EARN;
+        assert.equal((await see(d - 1)).points, want, 'doubled once');
+        if (step(d)) assert.ok(m.own.includes('sticker:' + STREAK.find(s => s.points === step(d)).sticker));
     }
     assert.equal(m.own.length, STREAK.length, 'a sticker comes once');
-    assert.equal((await p.mine('A', day(33))).streak.n, 33, 'still alive the day after');
-    assert.deepEqual((await p.mine('A', day(33))).streak, { n: 33, today: false });
-    assert.equal((await p.mine('A', day(34))).streak.n, 0, 'and gone after a day off');
+    assert.deepEqual((await see(34)).streak, { n: 1, traded: false, fresh: true }, 'a day off ends it');
     agents = [day(35)];
-    assert.equal((await p.mine('A', day(35))).streak.n, 0, "an agent's trade keeps none");
-    assert.equal((await go(36)).streak.n, 1);
-    mine.push(day(37));
-    assert.equal((await p.mine('A', day(38))).streak.n, 2, 'one that went in as they left still counts');
-    assert.equal((await go(38)).streak.n, 3);
+    assert.equal((await see(35)).streak.traded, false, "an agent's trade doesn't double it");
+    agents = [];
+    await see(36);
+    await see(37);
+    mine.push(day(37) + 5000);
+    const was = (await see(37, 'A')).streak;
+    assert.equal(was.n, 4);
+    down = true;
+    m = await see(38);
+    assert.equal(m.streak.n, 5, "a day counts even when their trades can't be read");
+    down = false;
+    let late = [day(2) + 5000];
+    const q = new Packs({ store: memory(), did: async () => ({ mine: late, agents: [], run: false }) });
+    late = [];
+    for (const d of [0, 1, 2]) await q.mine('B', day(d));
+    const had = (await q.mine('B', day(2))).points;
+    late = [day(2) + 5000];
+    assert.equal(
+        (await q.mine('B', day(3))).points,
+        had + STREAK[0].points + EARN,
+        'a trade that went in as they left still doubles that day'
+    );
 }
 {
     // putting money in: a pack's worth, once in seven days
@@ -398,5 +422,18 @@ const T = Date.UTC(2026, 11, 27, 20),
     await p.unlock('A', T + 7 * DAY);
     assert.equal(await pts(T + 7 * DAY), 2 * COST + 3 * EARN);
     assert.equal((await p.open('A', T + 7 * DAY)).got.length, 4);
+}
+{
+    // a sticker their agents earned gives its points once, whoever asks and however often
+    const p = new Packs({ store: memory() }),
+        pts = async () => (await p.mine('A', T)).points,
+        base = await pts();
+    await Promise.all([p.won('A', ['hot']), p.won('A', ['hot']), p.won('A', [])]);
+    assert.equal(await pts(), base + GIVES.hot);
+    await p.won('A', ['hot', 'run', 'nonsense']);
+    await p.open('A', T);
+    await p.won('A', ['run', 'hot']);
+    assert.equal(await pts(), base + GIVES.hot + GIVES.run);
+    assert.equal((await p.mine('B', T)).points, base);
 }
 console.log('packs: all checks pass');

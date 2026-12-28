@@ -6,17 +6,7 @@ import { patient } from '../engine/contract.js';
 import { within } from '../engine/spot.js';
 import { BID, submit } from '../engine/usdc.js';
 import { Filler } from './filler.js';
-import {
-    Asset,
-    Horizon,
-    Keypair,
-    Networks,
-    Operation,
-    TransactionBuilder,
-    rpc,
-    scValToNative,
-    xdr
-} from '@stellar/stellar-sdk';
+import { Asset, Keypair, Networks, Operation, TransactionBuilder, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import {
     estimateMarket,
     estimatePosition,
@@ -41,10 +31,8 @@ const TEST = {
 const ROUTER = 'CC56K5I2HIPN5JWLM55V3YJ3QW64JQNU6MS5C4SS4A2VGZ6BKWXAUUIJ'; // testnet: several orders, one signature
 const TICKER = 'https://api-testnet.zenex.trade/v1/prices/tickers';
 const FEED = Buffer.from('000358cb12b1f5bbeca8b5b4666025a40b15520af1f82516ee2fb9a335055e9a', 'hex'); // XLM
-const horizon = new Horizon.Server('https://horizon-testnet.stellar.org'),
-    testnet = new rpc.Server(TEST.network.rpc, LIMIT),
+const testnet = new rpc.Server(TEST.network.rpc, LIMIT),
     mainnet = new rpc.Server(MAIN.network.rpc, LIMIT);
-horizon.httpClient.defaults.timeout = LIMIT.timeout;
 const usd = n => Number(n) / 1e7,
     tokens = n => BigInt(Math.round(n * 1e7)),
     at18 = n => BigInt(Math.round(n * 1e12)) * 10n ** 6n,
@@ -262,6 +250,19 @@ class Fills {
     }
 }
 
+/** What an account has of an asset, or null when it can't hold any yet. Anything that isn't a number is an error, never "nothing there": agents are stopped by this. */
+export async function holds(server, address, asset) {
+    try {
+        const { balance } = await server
+            .getTrustline(address, asset)
+            .then(t => ({ balance: Number(t.balance()) / 1e7 }));
+        if (Number.isFinite(balance)) return balance;
+    } catch (e) {
+        if (/not found/.test(e.message)) return null;
+    }
+    throw Object.assign(new Error("Stellar didn't answer. Try again in a minute."), { plain: true, status: 503 });
+}
+
 export class Zenex {
     #from;
     #records = new Map();
@@ -470,8 +471,8 @@ export class Zenex {
 
     /** Your testnet USDC on Zenex, and what you have open. */
     async mine(address) {
-        const [account, user, market, price] = await Promise.all([
-                horizon.loadAccount(address).catch(() => null),
+        const [usdc, user, market, price] = await Promise.all([
+                holds(testnet, address, this.#usdc),
                 MarketUser.load(TEST.network, TEST.id, address),
                 load(TEST),
                 this.#price()
@@ -481,9 +482,8 @@ export class Zenex {
             const o = resting.find(({ order }) => order.isLong === way > 0 && order.kind === kind);
             return o ? share(o.order.triggerPrice) : null;
         };
-        const usdc = account?.balances.find(b => b.asset_issuer === this.#usdc.issuer)?.balance;
         return {
-            usdc: usdc === undefined ? null : Number(usdc),
+            usdc,
             price: price.price,
             open: [user.long, user.short]
                 .filter(p => p.notional > 0n)
@@ -703,18 +703,22 @@ export class Zenex {
     }
 
     async #pay(key, operations) {
-        const tx = operations
-            .reduce(
-                (t, o) => t.addOperation(o),
-                new TransactionBuilder(await testnet.getAccount(key.publicKey()), {
-                    fee: BID,
-                    networkPassphrase: Networks.TESTNET
-                })
-            )
-            .setTimeout(120)
-            .build();
+        const made = await this.#make(
+            key.publicKey(),
+            account =>
+                operations
+                    .reduce(
+                        (t, o) => t.addOperation(o),
+                        new TransactionBuilder(account, { fee: BID, networkPassphrase: Networks.TESTNET })
+                    )
+                    .setTimeout(120)
+                    .build(),
+            { kind: 'pay' }
+        );
+        const tx = TransactionBuilder.fromXDR(made.xdr, Networks.TESTNET);
         tx.sign(key);
-        return horizon.submitTransaction(tx);
+        const sent = await this.send(key.publicKey(), tx.toXDR(), true);
+        if (!sent.ok) throw new Error(sent.error);
     }
     /** A new testnet wallet for a copy: test XLM for its fees, and able to hold the market's USDC. */
     async ready(key) {

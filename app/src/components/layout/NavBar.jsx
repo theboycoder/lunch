@@ -51,11 +51,18 @@ export default function NavBar({
   dock,
   onOpenOnboarding,
   onMove,
+  onPack,
   marketsReset,
   setMarketsReset,
 }) {
   const roomy = useWide(600),
-    wide = useWide(690);
+    wide = useWide(690),
+    big = useWide(1500),
+    mid = useWide(1000),
+    room = useWide(mobile ? 345 : 860),
+    full = useWide(1400),
+    running = open.count > 0 && !step && !dock;
+  const packWords = tight || (running && !mid) || !room ? null : full ? "Daily pack ready" : "Pack ready"; // as much of it as fits beside the pages
   const [sfxMuted, setSfxMuted] = useState(() => isMuted());
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
 
@@ -84,8 +91,7 @@ export default function NavBar({
           alignItems: "center",
           padding: tight ? "0 12px" : "0 clamp(14px,4vw,28px)",
           borderBottom: "1px solid " + BORDER,
-          background: "rgba(255,255,255,0.94)",
-          backdropFilter: "blur(18px)",
+          background: "rgba(255,255,255,0.97)",
           position: "sticky",
           top: 0,
           zIndex: 200,
@@ -173,54 +179,56 @@ export default function NavBar({
           {/* How it Works and Sound. In a small desktop window they're in Settings, and How it Works stays until you log in. */}
           {!mobile && (!tight || !wallet || wide) && (
             <>
-              <button
-                className="nav-item"
-                onClick={() => {
-                  haptic.select();
-                  onOpenOnboarding();
-                }}
-                title="How it Works"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: narrow ? "center" : "flex-start",
-                  gap: 5,
-                  padding: narrow ? "6px" : "6px 12px",
-                  width: narrow ? 32 : undefined,
-                  height: narrow ? 32 : undefined,
-                  borderRadius: 8,
-                  border: "none",
-                  background: "transparent",
-                  color: MUTED,
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  fontFamily: SF,
-                  marginRight: 2,
-                  transition: "color 0.12s",
-                  whiteSpace: "nowrap",
-                  flexShrink: 0,
-                }}
-                onMouseEnter={e => (e.currentTarget.style.color = TEXT)}
-                onMouseLeave={e => (e.currentTarget.style.color = MUTED)}
-              >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+              {(!onPack || big) && (
+                <button
+                  className="nav-item"
+                  onClick={() => {
+                    haptic.select();
+                    onOpenOnboarding();
+                  }}
+                  title="How it Works"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: narrow ? "center" : "flex-start",
+                    gap: 5,
+                    padding: narrow ? "6px" : "6px 12px",
+                    width: narrow ? 32 : undefined,
+                    height: narrow ? 32 : undefined,
+                    borderRadius: 8,
+                    border: "none",
+                    background: "transparent",
+                    color: MUTED,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    fontFamily: SF,
+                    marginRight: 2,
+                    transition: "color 0.12s",
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
+                  }}
+                  onMouseEnter={e => (e.currentTarget.style.color = TEXT)}
+                  onMouseLeave={e => (e.currentTarget.style.color = MUTED)}
                 >
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                  <line x1="12" y1="17" x2="12.01" y2="17" />
-                </svg>
-                {!narrow && "How it Works"}
-              </button>
-              {!tight && (
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                    <line x1="12" y1="17" x2="12.01" y2="17" />
+                  </svg>
+                  {!narrow && "How it Works"}
+                </button>
+              )}
+              {!tight && (!onPack || big) && (
                 <button
                   className="nav-item"
                   onClick={toggleMute}
@@ -279,9 +287,52 @@ export default function NavBar({
             </>
           )}
 
+          {/* Today's free pack, from any page, until it's opened. onPack: only while it waits. */}
+          {onPack && !step && (
+            <button
+              className="nav-item"
+              onClick={() => {
+                haptic.light();
+                onPack();
+              }}
+              aria-label="Daily pack ready. Open it"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
+                height: mobile ? 38 : 40,
+                marginRight: tight || mobile ? 6 : 8,
+                padding: !packWords ? "0 10px" : mobile ? "0 12px 0 9px" : "0 16px 0 12px",
+                borderRadius: 999,
+                border: "none",
+                background: BRAND,
+                color: "#fff",
+                fontFamily: SF,
+                fontSize: 14,
+                fontWeight: 700,
+                letterSpacing: "-0.01em",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+                cursor: "pointer",
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="eager"
+                style={{
+                  width: 20,
+                  height: 28,
+                  background: "url(/looks/pack.webp) center/contain no-repeat",
+                  flexShrink: 0,
+                }}
+              />
+              {packWords}
+            </button>
+          )}
+
           {/* Wallet button */}
           {/* Everything you have running, from any page */}
-          {open.count > 0 && !step && !dock && (
+          {running && (
             <button
               className="nav-item"
               onClick={() => {
@@ -437,7 +488,7 @@ export default function NavBar({
             </button>
           )}
 
-          {mobile && (
+          {mobile && !onPack && (
             <button
               className="nav-item"
               aria-label="How it works"

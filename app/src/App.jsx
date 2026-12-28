@@ -17,7 +17,7 @@ import { useLanding } from "./components/market/RoundDial";
 // Toast
 import Toasts, { toast } from "./components/common/Toast";
 import { useMine } from "./hooks/useLooks";
-import { COST, rung, STREAK } from "../../engine/looks.js";
+import { COST, EARN, rung, STREAK } from "../../engine/looks.js";
 import Stamps from "./components/common/Stamp";
 
 // Styles
@@ -57,9 +57,10 @@ import AgentsView, { showAgent } from "./components/agents/AgentsView";
 import AgentDocs from "./components/agents/AgentDocs";
 import ComingSoon from "./components/common/ComingSoon";
 import { readWho, WhoPage } from "./components/social/Who";
-import { Book, collected } from "./components/agents/Stickers";
+import { Book } from "./components/agents/Stickers";
 import Look from "./components/looks/Look";
 import Pack from "./components/looks/Pack";
+import Streak from "./components/looks/Streak";
 import BoardView from "./components/board/BoardView";
 import PinBtn from "./components/board/PinBtn";
 import { useMyBoard } from "./components/board/pins";
@@ -92,7 +93,7 @@ export default function App() {
 
   // ── Core hooks ──
   const priceStream = usePriceStream();
-  const { chartData, price, dispP } = priceStream;
+  const { chartData, price } = priceStream;
 
   const walletState = useWallet();
   const { wallet, connect, disconnect } = walletState;
@@ -145,11 +146,20 @@ export default function App() {
   useEffect(() => {
     const was = had.current;
     had.current = mine;
-    if (!was || mine?.of !== was.of) return;
-    const more = mine.points - was.points,
-      days = mine.streak?.n,
-      step = days > (was.streak?.n ?? 0) && STREAK.find(s => s.days === rung(days));
-    if (step) toast.success(`${days} days in a row, +${step.points.toLocaleString()} points`);
+    if (!mine) return;
+    const { n, fresh, traded } = mine.streak,
+      step = STREAK.find(s => s.days === rung(n)),
+      won = `+${step?.points.toLocaleString()} points`;
+    if (fresh && n > 1)
+      return void toast.success({
+        title: `${n} day streak`,
+        sub: step ? `${won} and a sticker` : `+${EARN} points`,
+        logo: "/looks/streak.png",
+      }); // the first time you're here today
+    if (was?.of !== mine.of) return;
+    const more = mine.points - was.points;
+    if (step && traded && !was.streak.traded)
+      toast.success({ title: "Double streak", sub: won, logo: "/looks/streak.png" });
     else if (mine.gift > was.gift) toast.success(`+${COST} points, a free pack`);
     else if (more > 0 && more < COST) toast.success(`+${more} points`);
   }, [mine]);
@@ -308,17 +318,6 @@ export default function App() {
   useEffect(() => {
     window.dispatchEvent(new Event("lunch:page"));
   }, [activeView]); // main.jsx moves to a new version here
-  // The phone's Back closes the ticket, not the market under it: opening it is a step of its own, taken back when it closes some other way.
-  useEffect(() => {
-    if (!drawer) {
-      if (history.state?.ticket) history.back();
-      return;
-    }
-    if (!history.state?.ticket) history.pushState({ in: true, ticket: true }, "", location.href);
-    const back = () => setDrawer(false);
-    window.addEventListener("popstate", back);
-    return () => window.removeEventListener("popstate", back);
-  }, [drawer]);
   const [inChat, setInChat] = useState(false); // the page has its own bar at the bottom: one agent's chat, or the button that places a trade
   const openNow = useOpen(walletState.me, positions, activeView === "xlm"),
     openGo = {
@@ -435,6 +434,7 @@ export default function App() {
         dock={barred}
         onOpenOnboarding={() => setOnboardingOpen(true)}
         onMove={() => setMoving(true)}
+        onPack={mine?.ready ? () => setLooks("pack") : undefined}
         marketsReset={marketsReset}
         setMarketsReset={setMarketsReset}
       />
@@ -483,6 +483,7 @@ export default function App() {
                   }}
                   onMove={() => setMoving(true)}
                   onPack={() => setLooks("pack")}
+                  onStreak={() => setLooks("streak")}
                   onLook={kind => setLooks("look:" + (kind ?? ""))}
                   onBook={k => setLooks("book:" + (k ?? ""))}
                   play={
@@ -740,7 +741,7 @@ export default function App() {
                       }),
                     }}
                   >
-                    <MarketHead logo={ASSET_LOGO} r={view} price={dispP} mobile={mobile} />
+                    <MarketHead logo={ASSET_LOGO} r={view} price={price} mobile={mobile} />
                     <div style={{ height: mobile ? 14 : 20 }} />
                     <div
                       className="chart-wrap"
@@ -752,7 +753,7 @@ export default function App() {
                     >
                       <LiveChart
                         calls={callsOn(positions, view)}
-                        now={dispP}
+                        now={price}
                         data={chartView}
                         openPrice={view.open}
                         logoB64={ASSET_LOGO}
@@ -886,6 +887,19 @@ export default function App() {
         </MobileTradeBar>
       )}
       <AnimatePresence>
+        {looks === "streak" && mine && (
+          <Streak
+            key="streak"
+            mine={mine}
+            onTrade={() => {
+              setLooks(null);
+              location.hash = "#/market/5m";
+            }}
+            onClose={() => setLooks(null)}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
         {looks === "pack" && (
           <Pack
             key="pack"
@@ -904,8 +918,16 @@ export default function App() {
         {looks?.startsWith("book") && (
           <Book
             key="book"
-            got={collected(cache.agents)}
+            agents={cache.agents}
             first={looks.slice(5)}
+            onDo={
+              SOON.agents
+                ? undefined
+                : k => {
+                    setLooks(null);
+                    location.hash = k === "run" ? "#/agents/run" : "#/agents";
+                  }
+            }
             onAgent={
               SOON.agents
                 ? undefined
@@ -923,7 +945,7 @@ export default function App() {
           <Look
             key="look"
             start={looks.slice(5)}
-            won={collected(cache.agents)}
+            agents={cache.agents}
             onWon={k => setLooks("book:" + k)}
             me={walletState.me}
             onPack={() => setLooks("pack")}

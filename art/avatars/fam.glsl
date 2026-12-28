@@ -367,6 +367,10 @@ vec2 jet(vec3 q){ float B=length(q)-.72; if(B>.1) return vec2(B,183.); vec3 z=ve
   float w=max(max(dot(q.xz*vec2(1.,sign(q.z))-vec2(.16,.05),vec2(.8,.6)),-(q.x+.24)),max(z.z-.44,abs(q.y)-.012)),tl=max(max(dot(q.xz*vec2(1.,sign(q.z))-vec2(-.3,.04),vec2(.8,.6)),-(q.x+.52)),max(z.z-.24,abs(q.y)-.01)); d=un(d,vec2(min(w,tl)*.9,184.)); vec3 k=z-vec3(0,.03,.06); k.yz*=rot(-.4); d=un(d,vec2(max(max(dot(k.xy-vec2(-.2,0.),vec2(.8,.6)),-(q.x+.5)),max(k.y-.25,abs(k.z)-.01))*.9,184.)); d=un(d,vec2(ell(q-vec3(.24,.062,0),vec3(.14,.045,.042)),178.)); d=un(d,vec2(cyl((q-vec3(-.44,0,0)).yxz,.055,.05,.012),180.)); d=un(d,vec2(cone(q,vec3(-.46,0,0),vec3(-.78-.07*sin(P*40.*PI),0,0),.046,.004),185.)); return d; }
 vec2 usa(vec3 p){ float a=P*2.*PI; vec2 d=vec2(1e3,170.); for(int i=0;i<2;i++){ vec2 e=bird(birdAt(p,i),.2*sin(a+float(i)*2.4)-.04); d=un(d,vec2(e.x*(i==0?.74:.56),e.y+(i==0?0.:100.))); } vec2 k; for(int i=0;i<2;i++){ float s=i==0?1.:-1.; k=gun(gunAt(p,s)); d=un(d,vec2(k.x*1.12,k.y+(i==0?0.:100.))); } for(int i=0;i<3;i++){ k=jet(jetAt(p,i)); d=un(d,vec2(k.x*.84,k.y+100.*float(i)*step(182.5,k.y)*step(k.y,184.5))); } return d; }
 #endif
+#if HAT==60
+vec3 coin(vec3 p){ p-=vec3(0,.02,0); p.xy*=rot(-.1); p.yz*=rot(-.12); p.xz*=rot(P*2.*PI); return p; }
+float bite(vec3 k){ return min(min(length(k.xy-vec2(.2,.61))-.18,length(k.xy-vec2(.42,.45))-.215),min(length(k.xy-vec2(.6,.59))-.3,length(k.xy-vec2(.62,.2))-.19)); }
+#endif
 vec2 map(vec3 p){ vec2 d=vec2(1e3,0.);
 #if PLACE==68 && !defined(CUT)
   d=usa(p);
@@ -518,6 +522,10 @@ vec2 map(vec3 p){ vec2 d=vec2(1e3,0.);
 #elif HAT==23 // a chain with a coin on it
   { vec3 k=pose(p)-vec3(0,.16,0); float a=atan(k.x*.86,-k.y),m=30.,i=floor(a/(2.*PI)*m+.5),b=i*2.*PI/m; vec2 c=vec2(sin(b)/.86,-cos(b))*.62; vec3 u=k-vec3(c,0); u.xy*=rot(-atan(cos(b)/.86,sin(b))); if(mod(i,2.)>.5) u=u.xzy; u.x-=clamp(u.x,-.062,.062); float g=length(vec2(length(u.xy)-.052,u.z))-.03; d=vec2(g*.8,55.);
     vec3 v=k-vec3(0,-.98,.02); float co=cyl(v.xzy,.27,.045,.02); co=smax(co,-cyl((v-vec3(0,0,.05)).xzy,.21,.02,.01),.01); d=un(d,vec2(co,55.)); d=un(d,vec2(tor((v-vec3(0,.31,0)).yxz,.05,.02),55.)); vec2 q2=v.xy; float lt=max(min(max(abs(q2.x+.05)-.028,abs(q2.y)-.125),max(abs(q2.x-.02)-.1,abs(q2.y+.1)-.028)),abs(v.z-.03)-.025); d=un(d,vec2(lt-.006,55.)); }
+#elif HAT==60 // the points: a chocolate coin in gold foil, with a bite out of it, turning round once
+  { vec3 k=coin(p); float c=cyl(k.xzy,.62,.105,.04); vec3 u=vec3(k.xy,abs(k.z)-.105); c=smax(c,-cyl(u.xzy,.49,.03,.012),.012);
+    vec2 w=vec2(k.x*sign(k.z),k.y); float l=cap(vec3(w,0),vec3(-.075,.29,0),vec3(-.075,-.1,0),.1); for(int i=0;i<6;i++){ float a=1.5708*float(i)/5.; l=smin(l,length(w-vec2(.075-.15*cos(a),-.11-.15*sin(a)))-.1,.03); }
+    c=smin(c,smax(l,abs(u.z)-.035,.03),.01); d=vec2(smax(c,-bite(k),.012),191.); }
 #elif HAT==24 // a gold bar
   { vec3 k=pose(p); k.y+=.12; float z=k.y*.32; vec3 e=abs(vec3(k.x,k.y,k.z))-vec3(.74-z,.24,.34-z); float g=length(max(e+.03,0.))+min(max(e.x,max(e.y,e.z))+.03,0.)-.03; vec3 u=vec3(k.x,k.z+.0,k.y); float dent=max(rbox(k-vec3(0,.26,0),vec3(.4,.03,.13),.02),-1.); d=vec2(smax(g*.85,-dent,.01),55.); }
 #elif HAT==28 // a stack of hundreds
@@ -723,6 +731,9 @@ vec3 usaCol(vec3 p,vec3 n,vec3 v,float m,float sh,float ao){ float who=0.; if(m>
   if(m==182.) return gold(n,v,sh,ao); vec3 c=mix(vec3(.1,.11,.14),vec3(.5,.54,.6),smoothstep(-.5,.1,e)); c=mix(c,vec3(.18,.2,.25),smoothstep(.08,.16,e)*smoothstep(.45,.3,e)); c=mix(c,vec3(.97,.98,1.),smoothstep(.4,.75,e)); if(m==180.) c*=vec3(.62,.66,.76); return c*mix(.6,1.05,sh)*ao; }
 #endif
 vec3 shade(vec3 p,vec3 n,vec3 v,float m,float sh,float ao){ vec3 q=onHead(p);
+#if HAT==60
+  if(bite(coin(p))<.012) return toy(vec3(.36,.17,.08),n,v,mix(.7,1.,sh),mix(.6,1.,ao),.5); { vec3 k=coin(p); float in_=smoothstep(.5,.485,length(k.xy)); vec3 c=gold(n,v,mix(.75,1.,sh),mix(.55,1.,ao)); return mix(c,mix(c*vec3(.99,.81,.46),mix(c,vec3(1.,.95,.62),.62),smoothstep(.066,.09,abs(k.z)+.0)),in_); }
+#endif
 #if PLACE==68 && !defined(CUT)
   if(m>=170.) return usaCol(p,n,v,m,sh,ao);
 #endif

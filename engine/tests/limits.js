@@ -90,6 +90,26 @@ for (const [limits, worth, done] of [
     assert.deepEqual([(await agent()).done, stopped], [done, done ? ['c1'] : []], JSON.stringify([limits, worth]));
 }
 assert.match((await store.get('agent-chats', 'a1')).at(-1).text, /Down \$25/);
+// One agent that can't be read doesn't keep the next one from stopping.
+{
+    const { of } = copies,
+        { error } = console;
+    copies.of = async id => {
+        if (id === 'gone') throw new Error('timeout');
+        return of(id);
+    };
+    console.error = () => {};
+    await put({ loss: 25 });
+    const a1 = maps.agents.a1;
+    maps.agents = { a0: { ...a1, id: 'a0', xlm: 'gone' }, a1 };
+    Object.assign(side, { worth: 74, state: 'on' });
+    await lunch.limitsOnce();
+    await lunch.limitsOnce();
+    assert.equal((await agent()).done, 'loss');
+    copies.of = of;
+    console.error = error;
+    delete maps.agents.a0;
+}
 // Money taken out along the way was made too, and money added wasn't.
 await put({ target: 20 });
 Object.assign(side, { worth: 100, taken: 20, state: 'on' });

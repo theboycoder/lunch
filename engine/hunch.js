@@ -1,6 +1,7 @@
 // lunch's API. Wallets sign in with a signed message (SEP-53), pick a @name, place bets, and make agents with limits of their own.
 // Explore and profiles read the same records, so every bet shown is one the engine took.
 
+import { Steady } from './steady.js';
 import { boardOf, callsRecord, weekOf } from './week.js';
 import { createServer } from 'http';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
@@ -40,7 +41,7 @@ import { Crews } from './crews.js';
 import { Duels, standOf } from './duels.js';
 import { alike, fit, Runs, STAKE as RUN_STAKE, tried } from './runs.js';
 import { study } from './learn.js';
-import { stickersOf } from './stickers.js';
+import { stickersOf, towardOf } from './stickers.js';
 import { ROUNDS, ASSET, EARLY } from './rounds.js';
 import { MARK } from './live.js';
 import { agentTx, DAILY, keyTx, limitTx, lunchTx, readCode, submitSigned, trustlineTx, usdcOf } from './usdc.js';
@@ -217,6 +218,7 @@ export class Hunch {
     #spent = new Set(); // payments into an agent on their way
     #wallets = new Map(); // address -> its USDC on Stellar, as last read
     #touched = new Map(); // address -> when they last did something that may have moved it
+    #balances = new Steady(address => this.me(address));
     #hits = new Map();
     #sims = { minute: 0, n: 0 }; // everybody's replays this minute // address -> this minute's reads and writes. Known limit: one process, one map
     #challenges = new Map(); // code -> the message a wallet was asked to sign
@@ -1862,7 +1864,7 @@ export class Hunch {
                               )
                             : null,
                     copiers: await this.#copiersOf(id, owner),
-                    stickers: await this.#stickers(agent, theirs, closesOf(xlm)),
+                    ...(await this.#stickers(agent, theirs, closesOf(xlm))),
                     calls: theirs.length,
                     won: settled.filter(call => call.result === 'won').length,
                     settled: settled.length,
@@ -2244,9 +2246,9 @@ export class Hunch {
         ).size;
     }
 
-    // What it has earned. calls: its own, with their results. closes: its finished XLM trades. Pretend money earns nothing.
+    // What it has earned, and how far it is with the rest. calls: its own, with their results. closes: its finished XLM trades. Pretend money earns nothing.
     async #stickers(agent, calls, closes) {
-        if (agent.practice) return {};
+        if (agent.practice) return { stickers: {} };
         const tests = await this.#testers(),
             copies = await Promise.all(
                 ((await this.#store.get('copies-of', agent.id)) ?? []).map(id => this.#store.get('agents', id))
@@ -2265,11 +2267,14 @@ export class Hunch {
                 })),
             ...closes
         ];
-        return stickersOf({
-            done,
-            ran: (await this.#races.wins())?.[`${agent.owner} ${agent.face ?? agent.id}`] ?? null,
-            copied: first ?? null
-        });
+        return {
+            stickers: stickersOf({
+                done,
+                ran: (await this.#races.wins())?.[`${agent.owner} ${agent.face ?? agent.id}`] ?? null,
+                copied: first ?? null
+            }),
+            toward: towardOf(done)
+        };
     }
 
     // The agents copying this one that are still going.
@@ -2384,27 +2389,31 @@ export class Hunch {
     async limitsOnce() {
         for (const { id } of Object.values((await this.#store.all('agents')) ?? {}).filter(
             a => a?.xlm && (a.target || a.loss) && !off(a)
-        )) {
-            const agent = await this.#store.get('agents', id),
-                x = await this.#perps.copies.of(agent.xlm);
-            if (x?.state !== 'on') continue;
-            const made =
-                (await this.#xlmMade(agent)) +
-                (agent.playbook
-                    ? this.#purse(agent, await this.#provisional(await this.#outcomes(await this.#betsOf(agent))))
-                          .profit
-                    : 0);
-            const done =
-                agent.target && made >= agent.target ? 'target' : agent.loss && made <= -agent.loss ? 'loss' : null;
-            if (!this.#sure(id, done)) continue;
-            await this.#perps.copies.stop(agent.owner, agent.xlm);
-            await this.#store.set('agents', id, { ...(await this.#store.get('agents', id)), done });
-            await this.#say(id, {
-                who: 'note',
-                text: done === 'target' ? `Up $${agent.target}, so it stopped` : `Down $${agent.loss}, so it stopped`,
-                t: Date.now()
-            });
-        }
+        ))
+            try {
+                const agent = await this.#store.get('agents', id),
+                    x = await this.#perps.copies.of(agent.xlm);
+                if (x?.state !== 'on') continue;
+                const made =
+                    (await this.#xlmMade(agent)) +
+                    (agent.playbook
+                        ? this.#purse(agent, await this.#provisional(await this.#outcomes(await this.#betsOf(agent))))
+                              .profit
+                        : 0);
+                const done =
+                    agent.target && made >= agent.target ? 'target' : agent.loss && made <= -agent.loss ? 'loss' : null;
+                if (!this.#sure(id, done)) continue;
+                await this.#perps.copies.stop(agent.owner, agent.xlm);
+                await this.#store.set('agents', id, { ...(await this.#store.get('agents', id)), done });
+                await this.#say(id, {
+                    who: 'note',
+                    text:
+                        done === 'target' ? `Up $${agent.target}, so it stopped` : `Down $${agent.loss}, so it stopped`,
+                    t: Date.now()
+                });
+            } catch (error) {
+                console.error(`agent ${id}'s limit:`, error.message);
+            } // one that can't be read never holds up the rest
     }
 
     #purse({ budget, taken = 0 }, calls) {
@@ -4048,7 +4057,7 @@ export class Hunch {
             id,
             practice: !!agent.practice,
             copies: await this.#copiersOf(id, owner),
-            stickers: await this.#stickers(agent, calls, closes),
+            stickers: (await this.#stickers(agent, calls, closes)).stickers,
             name,
             face,
             owner,
@@ -4171,7 +4180,7 @@ export class Hunch {
                     { ok: true }
                 );
             case 'GET /api/me':
-                return this.me(await this.#signedIn(headers));
+                return this.#balances.of(await this.#signedIn(headers));
             case 'PUT /api/me/name':
                 return this.rename(await this.#signedIn(headers), body);
             case 'GET /api/prices/week':
@@ -4192,8 +4201,12 @@ export class Hunch {
                 return this.orders(await this.#signedIn(headers));
             case 'DELETE /api/me/orders/:id':
                 return this.cancelOrder(await this.#signedIn(headers), orderId, body ?? {});
-            case 'GET /api/me/agents':
-                return this.agents(await this.#signedIn(headers));
+            case 'GET /api/me/agents': {
+                const address = await this.#signedIn(headers),
+                    list = await this.agents(address);
+                await this.#packs.won(address, [...new Set(list.flatMap(a => Object.keys(a.stickers)))]);
+                return list;
+            }
             case 'POST /api/me/agents':
                 return this.mint(await this.#signedIn(headers), { ...body, xlm: null }); // an XLM side is only ever one lunch made, in traded
             case 'DELETE /api/me/agents/:id':
@@ -4361,12 +4374,16 @@ export class Hunch {
             }
             case 'POST /api/me/usdc/submit': {
                 const address = await this.#signedIn(headers),
-                    done = await submitSigned(
-                        address,
-                        String(body?.xdr ?? ''),
-                        [this.#book, ...this.#olds].map(book => book?.id)
+                    done = await this.#balances.move(address, () =>
+                        submitSigned(
+                            address,
+                            String(body?.xdr ?? ''),
+                            [this.#book, ...this.#olds].map(book => book?.id)
+                        ).finally(() => {
+                            this.#book?.forget(address);
+                            this.#stirred(address);
+                        })
                     );
-                this.#book?.forget(address);
                 check(done.ok, done.error);
                 await this.#tap?.came(address, done.hash);
                 return { ok: true, hash: done.hash };

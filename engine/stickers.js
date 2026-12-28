@@ -3,6 +3,8 @@
 export const STREAK = 5; // wins in a row
 export const LONG_SHOT = 25; // percent: a bet this unlikely, won
 export const PLATE = 5; // bets in a day, every one of them won
+/** What each one gives its owner, in points, the first time any of their agents earns it. */
+export const GIVES = { hot: 50, run: 100, called: 50, plate: 100, week: 100, copied: 50 };
 const DAY = 86_400_000,
     WEEK = 7 * DAY,
     dayOf = t => Math.floor(t / DAY);
@@ -33,4 +35,17 @@ export function stickersOf({ done, ran = null, copied = null }, now = Date.now()
     if (ran) got.run = { t: ran };
     if (copied) got.copied = { t: copied };
     return got;
+}
+
+/** How far it is now with the ones that take a while, as [so far, of]. A loss starts the first two over, and a week that's down starts at nothing. */
+export function towardOf(done, now = Date.now()) {
+    const list = done.toSorted((a, b) => a.t - b.t),
+        today = list.filter(d => dayOf(d.t) === dayOf(now)),
+        lost = list.findLastIndex(d => d.profit <= 0);
+    const up = cents(list.reduce((s, d) => s + (d.t > now - WEEK ? d.profit : 0), 0)) > 0;
+    return {
+        hot: [Math.min(STREAK, list.length - 1 - lost), STREAK],
+        plate: [today.every(d => d.profit > 0) ? Math.min(PLATE, today.length) : 0, PLATE],
+        week: [up ? Math.min(6, Math.floor((now - list[0].t) / DAY)) : 0, 7]
+    };
 }
