@@ -126,11 +126,8 @@ art/         how the avatars and packs are drawn: our own shader code, no 3D lib
 demo.mjs     npm run demo
 ```
 
-## What was there before
+## What we built on
 
-Everything here was written from 17 December 2026 on, except:
-
-- **The first look of the app** came from a front end we made in March 2026 for an earlier idea, with no contracts or server. Less than a tenth of `app/src` is still from it, mostly small pieces.
 - **[Reflx](https://github.com/litemint/reflx)** by Litemint, MIT. `engine/contract.js` and the two small files of `engine/store` started there.
 - **[Zenex](https://zenex.trade)** runs the XLM market: its [SDK](https://github.com/zenex-trade/zenex-sdk), MIT, and its [contracts](https://github.com/zenex-trade/zenex-contracts), AGPL-3.0. We start our own copy of the ones already on testnet, unchanged. None of their contract code is in this repo.
 - **How a pack tears open** comes from another project of ours, from early December 2026.
