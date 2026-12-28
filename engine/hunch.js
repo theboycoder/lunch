@@ -1,0 +1,2486 @@
+// lunch's API. Wallets sign in with a signed message (SEP-53), pick a @name, place bets, and make agents with limits of their own.
+// Explore and profiles read the same records, so every bet shown is one the engine took.
+
+import { boardOf, callsRecord, weekOf } from './week.js';
+import { createServer } from 'http';
+import { createHash, randomBytes, timingSafeEqual } from 'crypto';
+import { readdirSync, readFileSync, statSync } from 'fs';
+import { extname, join } from 'path';
+import * as S from '@stellar/stellar-sdk';
+import { Refusal } from './refusal.js';
+import { claude, fail, readTalk, rethink, talk } from './writer.js';
+import { lookOf, refuse, offensive, reservedText } from './names.js';
+import { buyback, EVEN, fairChance, FULL, gapOf, sigmaOf } from './fair.js';
+
+// A round is all but decided when one side is at 95%: then neither side sells (the 5% side wins far less than 5%).
+const decided = c => c >= FULL || c <= 10_000 - FULL;
+const soonWords = `calls open ${EARLY / 60} minutes before a round starts`;
+// Why an agent stopped for good, by its `done`.
+const ended = agent => agent.expires !== null && Date.now() >= agent.expires;
+const STOPPED = { target: 'this agent banked its win and stopped', loss: 'this agent stopped: its next call could pass its loss limit', budget: 'this agent is out of money' };
+// Why a round has no odds: it started a second ago and its price to beat isn't in, or the live price stalled.
+const unpriced = round => Date.now() < (round.open + 60) * 1000 && Date.now() >= round.open * 1000
+    ? 'this round just started. Try again in a second' : 'the price feed is not ready, try again in a moment';
+const decidedWords = side => `this round is all but decided, so ${side} can't be called. Try the next round.`;
+import { closeIn, notNow, orderIn, readPerp, smallTalk, tells, wayOf } from './perps.js';
+import { madeUp, statsOf } from './stats.js';
+import { BET_LEAST, dayLimit, describe, HALF_LEAST, look, PURSE_LEAST, readPlaybook, restLeft } from './playbook.js';
+import { linkOf } from './link.js';
+import { BARS, barsFrom, barsOf, callsOf, DAY, DAYS, lineOf, replay, scenes, simulate, swingNow } from './replay.js';
+import { Boards } from './boards.js';
+import { Packs } from './packs.js';
+import { Notes } from './notes.js';
+import { alike, fit, Runs, STAKE as RUN_STAKE, tried } from './runs.js';
+import { study } from './learn.js';
+import { stickersOf } from './stickers.js';
+import { ROUNDS, ASSET, EARLY } from './rounds.js';
+import { MARK } from './live.js';
+import { agentTx, DAILY, keyTx, limitTx, lunchTx, readCode, submitSigned, trustlineTx, usdcOf } from './usdc.js';
+import { covers, FEE, feeOn, UNIT, refusal, terms } from './book.js';
+import { readWord, saleSpend, upPrice } from './word.js';
+
+const SIDES = ['Up', 'Down'];
+const MINUTE = 60_000;
+const SESSION_MS = 7 * 24 * 60 * MINUTE;
+const LIMIT = 16 * 1024;
+// Requests a minute from one address. An open tab makes about 170 reads a minute; writes and sign-ins are far rarer.
+// Answers that are the same for everyone, and for how many seconds the public site may hand out one copy: a crowd costs what one visitor does.
+const SHARED = { '/api/price': 1, '/api/perps/price': 1, '/api/rounds': 1, '/api/marks': 1, '/api/explore': 2, '/api/perps/feed': 2, '/api/perps': 2, '/api/perps/traders': 5, '/api/candles': 5, '/api/perps/candles': 5 };
+const READS = 3000, WRITES = 90, TALKS = 2000, EACH = 150; // TALKS: typed messages a day, for everyone together, and EACH: for one wallet
+// Whoever holds one IPv6 address usually holds the 2^64 around it, so those count as one.
+export const netOf = ip => {
+    if (!ip?.includes(':') || ip.includes('.')) return ip;
+    const [head, tail] = ip.split('::').map(part => part.split(':').filter(Boolean)), all = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+    return all.slice(0, 4).map(part => part.toLowerCase().replace(/^0+(?=.)/, '')).join(':');
+};
+const FROM = '@from'; // where a request comes from, among its headers. Nobody can send one with this name
+const TYPES = { '.html': 'text/html; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.json': 'application/json' };
+// The built app, read once into memory and looked up by exact path, so no request can reach any other file.
+const readApp = dir => new Map(readdirSync(dir, { recursive: true }).filter(name => statSync(join(dir, name)).isFile() && TYPES[extname(name)])
+    .map(name => [`/${name.split('\\').join('/')}`, { type: TYPES[extname(name)], body: readFileSync(join(dir, name)) }]));
+const MAX_AGENTS = 20;
+const CALLS_PER_ROUND = 10;
+// Seconds a call may take to land on Stellar (the 2 s delay, then 1.3 to 8.1 s measured): new USDC calls stop this much
+// before the market itself closes, so a call isn't refused at the door.
+const STAKE_MARGIN = 10;
+// The most one round may lose the market maker, as a share of what it has free.
+const ROUND_RISK = 0.1;
+const CAP = 1000; // USDC one wallet may put on a round: what the tap gives in a day
+// A note goes on public pages: no slurs, no links, nothing that reads like lunch staff. A bad note is dropped, never the call.
+export const noteProblem = note => note.trim().length > 140 ? 'over 140 characters'
+    : offensive(note) ? 'it has a word lunch does not allow'
+        : /https?:|www\.|\b[a-z0-9-]{2,}\.[a-z]{2,}\b/i.test(note) ? 'links are not allowed in notes'
+            : /\b[GCM][A-Z2-7]{3,}(\b|\.\.)/.test(note) && /\b[GCM](?=[A-Z2-7]*[2-7])[A-Z2-7]{3,}/.test(note) ? 'addresses are not allowed in notes'
+            : /\b([l1]unch|official|support|admin|staff|moderator|verified|helpdesk)\b/i.test(note) ? 'it reads like lunch staff' : null;
+const EXPIRED = { state: 'expired', note: 'the price never got there before betting stopped' };
+const PRICE_POINTS = 2 * 60 * 60 * 2; // two hours at two a second
+
+const KEEP = 10 * 60_000, ONCE = /^\/api\/(calls|me\/(orders|agents|copies|usdc$))/; // how long an answer is kept for asking again, and the changes that must never be done twice
+const sha = text => createHash('sha256').update(text).digest('hex');
+const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const day = time => new Date(time).toISOString().slice(0, 10);
+// again: a limit order goes on waiting after this one, because it may be fine in a moment.
+const check = (condition, message, again = false) => {
+    if (!condition) {
+        throw Object.assign(new Refusal(message), { again });
+    }
+};
+const NAMING = 'agent name: 2 to 32 letters, numbers, spaces, . or -, nothing offensive or official-looking';
+const goodName = name => typeof name === 'string' && /^[\w .-]{2,32}$/.test(name) && !offensive(name) && !reservedText(name);
+const STALE = 'lunch was updated. Reload the page and try again';
+const cents = n => Math.round(n * 100) / 100;
+/** A call with one more part of it bought. accounts: who sold it, when that isn't the market maker. mm: what the market maker got for it. */
+const plus = (call, { size, cost, chance, accounts, ...more }) => {
+    const all = call.size + size, paid = Math.round((call.paid + cost) * UNIT) / UNIT;
+    return { ...call, ...more, size: all, shares: all / UNIT, paid, amount: cents(paid), chance: Math.round((call.chance * call.size + chance * size) / all),
+        ...(accounts && { makers: [...new Set([...call.makers ?? [], ...accounts])], makerSize: (call.makerSize ?? 0) + size, makerCost: paid }) };
+};
+// Bought far under lunch's own odds: from a second wallet of theirs, most likely. It's their money, but it says nothing about how well they play.
+const arranged = call => call.fair - call.chance > 1000;
+const closesOf = xlm => (xlm?.log ?? []).filter(l => l.do === 'close' && typeof l.profit === 'number').map(l => ({ t: l.t, way: l.way, profit: l.profit }));
+/** One fill (book.js, fillsIn) as a part of the call that got it. chance: the fair odds, for the market maker's part, whose price has its gap in it. */
+const partOf = ({ maker, n, bid, price, size }, { fee, chance }) => {
+    const each = upPrice(bid ? 0 : 1, price), cost = size / 1000 * each / UNIT;
+    return { size, cost: cost + feeOn(each, size, fee), ...(n === null ? { chance, mm: cost } : { chance: each * 10, accounts: [maker] }) };
+};
+// An agent that isn't playing: its money goes back to its owner's wallet.
+const HELP = 3000; // requests the helpers that research may make a day, for everyone together: about $5
+const inIts = m => m.replace(/^./, c => c.toUpperCase()).replace(/[^.!?]$/, '$&.'); // a refusal, said by the agent
+const far = p => !!p && [p.win, p.stop].some(exit => exit && (p.seenAt - p.entry) / (exit - p.entry) > 0.5); // an open trade more than halfway to one of its ways out
+const THOUGHTS = 12; // the most times a day one agent looks at its own trades
+// Stopped or removed since `was` was read.
+const halted = (now, was) => now.revoked || (now.stopped ?? 0) !== (was.stopped ?? 0);
+const off = agent => agent.revoked || agent.paused || !!agent.done || ended(agent);
+const whole = (value, max) => Number.isInteger(value) && value > 0 && value <= max;
+
+export class Hunch {
+    #store;
+    #tournament;
+    #oracle; // BTC's price at a second, and that price signed (live.js)
+    #liveFrom;
+    #spot;
+    #grant;
+    #book;
+    #olds;
+    #moved = new Set();
+    #makers;
+    #edge;
+    #maxPay;
+    #tap;
+    #delay;
+    #server;
+    #app;
+    #ipHeader;
+    #door;
+    #asks = new Map(); // key -> the answer to a change the app may ask for again
+    #landing = new Map(); // calls that are matched and on their way to Stellar: id -> how it ends
+    #hits = new Map(); // address -> this minute's reads and writes. ponytail: one process, one map
+    #challenges = new Map(); // code -> the message a wallet was asked to sign
+    #queue = new Map();
+    #prices = [];
+    #saving = null;
+    #ticks = 0;
+    #opens = new Map();
+    #bars = new Map(); // BTC's candles from Coinbase, by size: { t, list }
+    #lastCall = new Map();
+    #studied = new Map(); // agent id -> what its playbook has learned, for a few seconds
+    #studyFor;
+    #seen = new Map(); // agent id -> when its key last reached lunch. ponytail: memory only, refills on the next check-in
+    #agentGap;
+    #writer;
+    #writes = new Map();
+    #run = randomBytes(6).toString('hex'); // this start of lunch, so a trade can tell whether whoever sent it is still here
+    #near = new Map(); // agents that look like they've reached a limit: id -> { done, t }
+    #sureFor; // ms a limit has to hold before it stops an agent
+    #taking = new Map(); // limit orders the market maker is taking right now: id -> what it adds to its side of the round
+    #claimed = new Map(); // limit orders being taken or swept right now: id -> whose account
+    #thinking = false; #thoughtAt = 0; #later = new Map(); // agents that adjust themselves: at work, last looked, and when to try one again
+    #perps; // XLM up or down with a boost, when it's set up
+    #minutes; // reads BTC's one minute prices, for the replays
+    #day = null; // { until, value }: the last day's prices and marks, kept a minute
+    #older = { at: 0, points: [] };
+    #ours; // wallets that only ever tested lunch: they play for real on testnet, and nothing that counts or ranks people counts them
+    #races; // lunch runs: the hourly race
+    #boards; // each person's own page of what they follow
+    #packs; // what people wear, and the packs it comes in
+    #notes; #helped = { day: null, n: 0 }; #tables = new Map(); // research: the notes, requests made today, and each round length's last week
+    #tests = new Map(); // simulations already run on the prices we have
+    #week = null; // last week's 5 minute rounds, for trying a rule before it runs
+    #running = false;
+    #playing = null;
+    #paying = null;
+    #payingNow = false;
+    #sigma = 8e-5; // about BTC's usual move until there are 10 minutes of prices to measure
+    #explore = null;
+    #watching = null;
+    #priceError = 0;
+
+    // delay: a call fills this long after it is placed, at the odds then, and only if betting is still open.
+    // book: the outcomes book for real USDC calls (book.js); without one, calls are tournament points.
+    // maxPay: the most one call may win, in whole USDC.
+    constructor({ store, tournament, packs = null, oracle = null, liveFrom = 0, spot = null, grant = 1000, delay = 2000, agentGap = 1000, studyFor = 5000, writer, research = claude, minutes = null, book = null, old = null, makers = null, edge = 200, maxPay = 20 * CAP, tap = null, app = null, ipHeader = null, perps = null, tests = [], sureFor = 20_000, door = null }) {
+        this.#sureFor = sureFor;
+        this.#perps = perps; if (perps?.copies) perps.copies.paid = (owner, by) => this.#aside(owner, by);
+        this.#ours = { known: tests };
+        this.#app = app ? readApp(app) : null;
+        this.#ipHeader = ipHeader;
+        this.#door = door;
+        this.#book = book;
+        this.#olds = [old].flat().filter(Boolean); // the books before this one: their last rounds still pay, and their players take their money across
+        this.#makers = makers;
+        if (makers) { makers.onFill = fill => this.#taken(fill); makers.onGone = order => this.#takenOff(order); }
+        this.#edge = edge;
+        this.#maxPay = maxPay;
+        this.#tap = tap;
+        this.#store = store;
+        this.#tournament = tournament;
+        this.#oracle = oracle;
+        this.#liveFrom = liveFrom;
+        this.#spot = spot;
+        this.#grant = grant;
+        this.#delay = delay;
+        this.#agentGap = agentGap;
+        this.#studyFor = studyFor;
+        this.#writer = writer;
+        this.#minutes = minutes;
+        this.#boards = new Boards({ store });
+        this.#packs = new Packs({ store, pay: packs?.pay, to: packs?.to, played: async address => (await this.#calls(c => c.account === address)).length > 0 || (await this.#perps?.past(address))?.length > 0 || (await this.#perps?.mine(address))?.open?.length > 0, did: (address, since) => this.#didSince(address, since) });
+        this.#notes = new Notes({
+            store, llm: research, said: (note, text) => this.#say(note.agent, { who: 'agent', text, note: note.id, t: Date.now() }),
+            spend: () => { const today = day(Date.now()); if (this.#helped.day !== today) this.#helped = { day: today, n: 0 }; if (this.#helped.n++ >= HELP) throw Object.assign(new Error("I've done a lot of research today. Try again tomorrow."), { writer: true, status: 429 }); },
+            lab: {
+                bars: () => this.#perps?.hours() ?? [],
+                // Without the tests in them: what a note says comes from tests that have a chart on it.
+                facts: async () => { const { testedOnTheLast6MonthsAt10DollarsATradeAfterFees: a, bestVersionFound: b, howTested: c, ...xlm } = await this.#perps?.facts().catch(() => null) ?? {}; return { bitcoin: await this.#market(), xlm }; },
+                test: async ({ round, playbook }) => {
+                    if (round === 'xlm') return { round, playbook, link: linkOf(round, playbook), ...await this.#perps.tested(playbook) };
+                    const table = await this.#table(round), { playbook: rule, luck, ...line } = lineOf(playbook, table, this.#edge);
+                    return { round, playbook, link: linkOf(round, playbook), ...line, says: describe(playbook).map(s => s.text).join(', '), stake: playbook.amount, days: DAYS, stats: statsOf(callsOf(playbook, table, this.#edge).filter(Boolean).map(c => c.profit), playbook.amount, DAYS / 365) };
+                },
+                since: async ({ round, playbook }, ms) => {
+                    if (round === 'xlm') return this.#perps.since(playbook, ms);
+                    const { seconds, rounds } = await this.#table(round), calls = callsOf(playbook, { seconds, rounds: rounds.filter(r => r.open * 1000 >= ms) }, this.#edge).filter(Boolean);
+                    return { calls: calls.length, won: calls.filter(c => c.won).length, profit: Math.round(calls.reduce((n, c) => n + c.profit, 0) * 100) / 100 };
+                }
+            }
+        });
+        this.#races = new Runs({ store, edge, scene: (open, seconds) => this.#scene(open, seconds), priceAt: (t, open) => this.#priceAt(t, open) });
+    }
+
+    /** The rounds moved to a new week's tournament. */
+    follow(tournament) {
+        this.#tournament = tournament;
+    }
+
+    // ---- sign-in ----
+
+    async challenge({ address }) {
+        check(S.StrKey.isValidEd25519PublicKey(address), 'not a Stellar address');
+        const code = randomBytes(12).toString('hex');
+        const expires = Date.now() + 5 * MINUTE;
+        const message = `Sign in to lunch (testnet)\n\nOnly sign this on the lunch app.\nWallet: ${address}\nCode: ${code}\nExpires: ${new Date(expires).toISOString()}`;
+        // In memory, oldest out first: strangers asking for codes can't fill the disk. A restart only means signing in again.
+        for (const [old, entry] of this.#challenges) {
+            if (entry.expires > Date.now() && this.#challenges.size < 5000) break;
+            this.#challenges.delete(old);
+        }
+        this.#challenges.set(`${address}:${code}`, { message, expires });
+        return { message };
+    }
+
+    // Everyone who only tested: the ones we know, and whoever said so when they signed in. All it does is leave them out.
+    async #testers() {
+        return this.#ours.all ??= new Set([...this.#ours.known, ...Object.entries(await this.#store.all('people') ?? {}).filter(([, p]) => p?.test).map(([address]) => address)]);
+    }
+
+    async session({ address, message, signature }, test = false) {
+        const [, code] = /\nCode: ([0-9a-f]{24})\n/.exec(typeof message === 'string' ? message : '') ?? [];
+        const pending = code && this.#challenges.get(`${address}:${code}`);
+        check(pending && pending.message === message && Date.now() < pending.expires, 'sign-in expired, try again');
+        const bytes = /^[0-9a-f]{128}$/i.test(signature ?? '') ? Buffer.from(signature, 'hex') : Buffer.from(String(signature ?? ''), 'base64');
+        let valid = false;
+        try {
+            valid = S.Keypair.fromPublicKey(address).verifyMessage(message, bytes);
+        } catch {
+            valid = false;
+        }
+        check(valid, 'the wallet signature does not match');
+        this.#challenges.delete(`${address}:${code}`);
+        if (!(await this.#store.get('people', address))) {
+            await this.#store.set('people', address, { joined: Date.now(), ...(test && { test }) });
+            if (test) (await this.#testers()).add(address);
+        }
+        const token = randomBytes(32).toString('base64url');
+        await this.#store.set('sessions', sha(token), { address, expires: Date.now() + SESSION_MS });
+        return { token, ...await this.me(address) };
+    }
+
+    async #signedIn(headers) {
+        const token = /^Bearer (\S+)$/.exec(headers.authorization ?? '')?.[1];
+        const entry = token && await this.#store.get('sessions', sha(token));
+        check(entry && Date.now() < entry.expires, 'sign in first');
+        return entry.address;
+    }
+
+    // ---- people and names ----
+
+    async me(address) {
+        const name = await this.#store.get('handles', address) ?? null;
+        if (this.#book) {
+            // Real USDC: calls spend the lunch money in the trader's own account on the book, never the wallet.
+            // A call that's matched has spent its money, though Stellar hasn't moved it yet. Read first: it may land while the balance is being read.
+            const onWay = (await this.#calls(c => c.account === address && !c.agent && c.pending && this.#on(c))).reduce((sum, c) => sum + c.amount, 0);
+            const [{ usdc, lunch: there, limit, left: room, used, old, account, trader }, { held, riding }, matched, given, trading, aside] = await Promise.all([this.usdc(address), this.#held(address), this.#matched(address), this.#store.get('starter', address), this.#trading(address), this.#store.get('agents-cash', address)]);
+            const lunch = cents(Math.max(0, there - onWay)), left = cents(Math.max(0, room - onWay));
+            // cash: everything they can use now, wherever it is. pot: the part of it they set aside for agents, so it isn't in cash.
+            // agents: the pot, and what theirs have in accounts of their own, on both markets.
+            const mine = Math.max(0, Math.floor((Number(usdc ?? 0) + lunch + old - matched) * 100) / 100), pot = Math.min(mine, aside ?? 0);
+            return { address, name, unit: 'usdc', usdc: usdc === null ? null : Number(usdc), lunch, limit, left, used, old, account, trader, held, riding, agents: Math.round((held + riding + trading + pot) * 100) / 100, pot, cash: cents(mine - pot), balance: lunch, rank: null, free: given && !given.sending ? given.time + 86_400_000 : 0 }; // free: when they can have their next testnet USDC
+        }
+        throw new Refusal('no order book');
+    }
+
+    /** When someone and their agents traded since then (ms), and whether they're in the Lunch run: what earns points. Real bets only: pretend ones earn nothing. */
+    async #didSince(address, since) {
+        const [bets, past, run, xlm] = await Promise.all([this.#calls(c => c.account === address && c.time >= since), this.#perps?.past(address).catch(() => []) ?? [], this.#races.view().catch(() => null), this.#perps?.mine(address).catch(() => null)]);
+        const all = [...bets.map(c => [c.agent, c.time]), ...past.map(e => [e.agent, e.t]), ...(xlm?.open ?? []).map(p => [null, p.free])].filter(([, t]) => t >= since), when = agent => all.filter(([a]) => !!a === agent).map(([, t]) => t);
+        return { mine: when(false), agents: when(true), run: !!(run?.now.entries.some(e => e.by === address) || run?.next.by.includes(address)) };
+    }
+
+    /** The agents wallet: the part of someone's own USDC they set aside for agents. It stays in their wallet, so moving it is one number here
+     *  and nothing on Stellar. An agent that starts, or gets more, takes from it first; what agents give back goes in. */
+    async move(address, amount) {
+        check(this.#book && Number.isFinite(amount) && amount !== 0 && Math.abs(amount) <= 1e7, 'how much?');
+        const { cash, pot } = await this.me(address), n = cents(amount);
+        check(n <= cash, `you have $${cash.toFixed(2)} in cash`); check(-n <= pot, `your agents wallet has $${pot.toFixed(2)}`);
+        if (n < 0) await this.#store.set('agents-cash', address, pot); // never more than is really there
+        await this.#aside(address, n);
+        return this.me(address);
+    }
+    #aside(owner, by) { return this.#alone(`aside:${owner}`, async () => this.#store.set('agents-cash', owner, Math.max(0, cents((await this.#store.get('agents-cash', owner) ?? 0) + by)))); }
+
+    // With both sides of a round, Stellar pays each matched pair out on the spot. Here that money still rides on the two calls until the
+    // round is paid, so a call costs what it says, closing one never takes money away, and nothing is counted twice.
+    async #matched(account) {
+        const day = Date.now() / 1000 - 86_400, sides = new Map();
+        for (const call of await this.#outcomes(await this.#calls(c => c.account === account && !c.agent && c.close > day && this.#on(c) && !c.sold && !c.pending))) {
+            if (call.result !== 'open') continue;
+            const pair = sides.get(call.market) ?? { Up: 0, Down: 0 }; pair[call.side] += call.shares; sides.set(call.market, pair);
+        }
+        return [...sides.values()].reduce((sum, { Up, Down }) => sum + Math.min(Up, Down), 0);
+    }
+
+    // Orders and agents are given money their owner has, not a promise of it.
+    async #afford(owner, amount) {
+        if (!this.#book || !(amount > 0)) return;
+        const { cash } = await this.me(owner);
+        check(amount <= cash, `you have $${cash.toFixed(2)} to use`);
+    }
+
+    // What their agents have on XLM, in wallets of their own. Copying a trader without an agent isn't one of them.
+    async #trading(owner) {
+        const all = await this.#perps?.copies?.list(owner).catch(() => []) ?? [];
+        return all.filter(copy => copy.agent && copy.state !== 'done').reduce((sum, copy) => sum + copy.worth, 0);
+    }
+
+    #daily(value) {
+        const limit = Number(value);
+        check(Number.isInteger(limit) && limit >= 0 && limit <= 1e6, 'daily limit: 0 to 1,000,000 whole USDC');
+        return limit;
+    }
+
+    // What their agents have in accounts of their own: `held` they can still call with, `riding` is on rounds that aren't paid yet. A win counts once
+    // it's paid. One that stopped counts until its money is home.
+    async #held(owner) {
+        const none = { held: 0, riding: 0 }, ids = await this.#store.get('agents-of', owner) ?? []; if (!ids.length) return none;
+        const has = (await Promise.all(ids.map(id => this.#store.get('agents', id)))).filter(a => a?.budget && a.account !== undefined && !(off(a) && a.home));
+        if (!has.length) return none;
+        const calls = await this.#calls(call => call.account === owner && call.agent);
+        return (await Promise.all(has.map(async a => this.#purse(a, await this.#outcomes(calls.filter(call => call.agent === a.id)))))).reduce((s, p, i) => ({ held: s.held + Math.max(0, p.cash - (has[i].away ?? 0)), riding: s.riding + p.riding }), none);
+    }
+
+    /** The wallet's USDC and, when USDC calls are on, the lunch money in the trader's account on the book. */
+    async usdc(address) {
+        const [usdc, seat, old] = await Promise.all([usdcOf(address), this.#book?.seatOf(address) ?? null, this.#left(address)]);
+        const { cash: lunch, limit, left, used } = this.#book ? await this.#book.purse(address) : { cash: null };
+        return { usdc, lunch, limit, left, used, old, account: seat?.id ?? null, trader: seat?.trader ?? null, book: this.#book?.id ?? null }; // limit: the most their own key may lose of it in a day; left: what today still has of that. trader: that key
+    }
+
+    // What they still have on the books before this one. Once that's nothing on one it's never asked again.
+    async #left(address) {
+        let sum = 0;
+        for (const book of this.#olds) {
+            const key = `${book.id}:${address}`;
+            if (this.#moved.has(key)) continue;
+            const cash = await book.cash(address);
+            if (!cash && !(await this.#calls(c => c.account === address && c.book === book.id && !c.sold && c.close > Date.now() / 1000 - 3600)).length) this.#moved.add(key);
+            sum += cash;
+        }
+        return sum;
+    }
+
+    // The book a call was made on.
+    #on(call) {
+        return [this.#book, ...this.#olds].find(book => book && book.id === call.book);
+    }
+
+    // The book an agent's account or a waiting order is on: this one, or one before it. Before 27 Dec 2026 that wasn't written down, and it was the one before this.
+    #at({ book = this.#olds[0]?.id ?? this.#book?.id }) {
+        return this.#on({ book });
+    }
+
+    // An agent's account on this book. Undefined while it has none here.
+    #seat(agent) {
+        return agent.account !== undefined && this.#at(agent) === this.#book ? agent.account : undefined;
+    }
+
+    // What the market maker can put behind a round: a tenth of its money, and never more than its own daily limit still has.
+    async #bank(book) {
+        const { cash, left } = await book.purse(book.maker ?? book.account);
+        return Math.min(cash, left / ROUND_RISK);
+    }
+
+    async available(name, address = null) {
+        const reason = refuse(name) ?? ((await this.#store.get('names', name)) ? 'That name is taken' : null);
+        // ponytail: reads every name; keep a map from how they look once there are thousands
+        const twin = !reason && Object.entries(await this.#store.all('handles') ?? {}).some(([who, had]) => had && who !== address && lookOf(had) === lookOf(name));
+        return { name, available: !reason && !twin, reason: reason ?? (twin ? "That's too close to somebody's name" : null) };
+    }
+
+    // One change at a time, so two people asking for a name at once can't both get it.
+    rename(address, body) { return this.#alone('names', () => this.#rename(address, body)); }
+    async #rename(address, { name }) {
+        const current = await this.#store.get('handles', address), letGo = async () => { if (current && await this.#store.get('names', current) === address) await this.#store.set('names', current, null); };
+        if (name === null || name === '') {
+            await letGo();
+            await this.#store.set('handles', address, null);
+            return this.me(address);
+        }
+        const { available, reason } = await this.available(name, address);
+        check(available || current === name, reason);
+        if (current !== name) await letGo();
+        await this.#store.set('names', name, address);
+        await this.#store.set('handles', address, name);
+        return this.me(address);
+    }
+
+    // ---- calls ----
+
+    // One call at a time per account, so the delay, the agent caps and the balance check can't be raced by sending calls in parallel.
+    // An agent has an account of its own, so its calls never hold up its owner's.
+    #call(address, body, agent, matched) {
+        return this.#alone(agent ? `plays:${agent.id}` : address, () => this.#once(address, body, agent, matched));
+    }
+
+    // A person's call, answered as soon as it's matched: the price and the shares it got, still `pending`, while Stellar takes it. #final says how that ended.
+    async #soon(address, body) {
+        let told;
+        const matched = new Promise(resolve => { told = resolve; }), done = this.#call(address, body, null, told), call = await Promise.race([matched, done]);
+        if (call.pending) {
+            this.#landing.set(call.id, done);
+            done.catch(() => {}).finally(() => setTimeout(() => this.#landing.delete(call.id), 60_000).unref());
+        }
+        return call;
+    }
+
+    // The same call once it's on Stellar, or why it never will be. After a restart the row itself says, and so does its absence.
+    async #final(address, id) {
+        const row = await this.#store.get('calls', id);
+        check(!row || row.account === address, 'that call belongs to someone else');
+        const call = await (this.#landing.get(id) ?? row);
+        check(call?.account === address, "Stellar didn't take that call. No money moved");
+        return call;
+    }
+
+    async #alone(address, work) {
+        const run = (this.#queue.get(address) ?? Promise.resolve()).catch(() => {}).then(work);
+        this.#queue.set(address, run);
+        try {
+            return await run;
+        } finally {
+            if (this.#queue.get(address) === run) {
+                this.#queue.delete(address);
+            }
+        }
+    }
+
+    // An agent may send its own `ref` with a call: the same ref again returns the first call instead of betting twice,
+    // so an AI that retries after a timeout can't double its stake. A note lunch can't show is dropped, not the call.
+    async #once(address, body, agent, matched) {
+        const ref = agent && body?.ref !== undefined && body.ref !== null ? body.ref : null;
+        check(ref === null || (typeof ref === 'string' && /^[\w-]{1,64}$/.test(ref)), 'ref: your own id for this call, 1 to 64 letters, numbers, - or _');
+        const key = ref && `${agent.id}:${ref}`;
+        // Kept before the call goes, so asking again after no answer finds the first one, on its way or in. One that never happened can be made again.
+        const kept = key && await this.#store.get('refs', key), seen = kept && this.#book ? await this.#store.get('calls', kept.id) : kept;
+        if (seen) {
+            return { ...seen, repeat: true };
+        }
+        const issue = typeof body?.note === 'string' ? noteProblem(body.note) : null;
+        const record = await this.#place(address, issue ? { ...body, note: null } : body, agent, key, matched);
+        if (key && !this.#book) {
+            await this.#store.set('refs', key, record);
+        }
+        return issue ? { ...record, noteRefused: issue } : record;
+    }
+
+    async #place(address, { question: id, side, amount, note, maxChance, signed }, agent, key, matched) {
+        const question = Number(id);
+        check(Number.isSafeInteger(question) && question > 0, 'question is a round id');
+        const outcome = SIDES.indexOf(side);
+        check(outcome >= 0, 'side is Up or Down');
+        check(note === undefined || note === null || (agent && !agent.playbook && typeof note === 'string'),
+            'note: why you called, up to 140 characters, from an AI or bot');
+        check(maxChance === undefined || maxChance === null || (Number.isInteger(maxChance) && maxChance >= 100 && maxChance < FULL), 'maxChance: the most your side may cost, 100 to 9499 bps');
+        const cap = Math.min(maxChance ?? FULL, agent?.playbook ? (await this.#lessons(agent)).rule.odds * 100 : FULL); // the price it has learned to stop at, too
+        const capped = c => c > cap ? `${side} moved to ${Math.round(c / 100)}% first, ${maxChance ? 'over your limit of ' + Math.round(maxChance / 100) + '%. Nothing was spent' : 'more than it pays'}` : null;
+        check(this.#book ? whole(amount, CAP) : whole(amount, 1e9), this.#book ? `amount is 1 to ${CAP} whole USDC` : 'amount is a whole number of points');
+        const round = await this.#round(question);
+        check(round, 'not a lunch round');
+        check(Date.now() >= (round.open - EARLY) * 1000, soonWords);
+        const { stop } = ROUNDS.find(({ key }) => key === round.key);
+        const open = (margin = 0) => check(Date.now() < (round.close - stop - margin) * 1000, `betting closes ${stop + margin} seconds before the round ends`);
+        open(this.#book ? STAKE_MARGIN : 0);
+        if (agent) {
+            await this.#withinLimits(agent, round, amount);
+        }
+        if (this.#book) {
+            // At most this much a round from one wallet.
+            await this.#underCap(address, question, amount);
+        }
+        if (this.#book) {
+            return this.#trade({ address, question, outcome, side, amount, round, agent, note, open, capped, key, signed, matched });
+        }
+    }
+
+    // At most this much a round from one wallet, what its limit orders are waiting to spend included.
+    async #underCap(address, question, amount) {
+        const calls = await this.#calls(call => call.usdc && !call.sold && call.account === address && call.question === question), waiting = Object.values(await this.#store.all('orders') ?? {}).filter(o => o?.owner === address && o.question === question && o.state === 'open');
+        const staked = cents([...calls, ...waiting].reduce((sum, { amount }) => sum + amount, 0));
+        check(staked + amount <= CAP, `you have $${staked} in this round already. The most is $${CAP} a round`);
+    }
+
+    // What a player's key signed, checked against what they asked for: { words, entry, most, size }, most being the worst price they take for
+    // that side. The contract holds lunch to it whatever happens here, so this is only to say no in plain words first.
+    #agreed(text, { seat, market, side, spend, size }) {
+        const word = readWord(S, text, this.#book.id), [bet] = word?.fn === 'bet' ? word.args : [];
+        check(bet, STALE);
+        check(Number(bet.account) === seat && Number(bet.market) === market && bet.by === this.#book.account && bet.bid === (side === 0) && (spend === undefined || Number(bet.spend) === Math.round(spend * UNIT)) && (size === undefined || Number(bet.size) === size), "that isn't what you signed. Reload the page and try again");
+        return { ...word, most: upPrice(side, bet.price), size: Number(bet.size) };
+    }
+
+    // Real USDC, matched here and settled on Stellar. Whoever bets signed for it: how much at most, and the worst price. lunch waits the same time for
+    // everyone, finds who takes it at the price then, and delivers all of it in one transaction: waiting orders first, the market maker for what's left.
+    // The call is written down before it is sent: if lunch stops in between, the chain says whether it happened.
+    async #trade({ address, question, outcome, side, amount, round, agent, note, open, capped, key, signed, matched }) {
+        const arrived = Date.now(), fee = round.fee ?? 0, ask = chance => terms(amount, chance[outcome], gapOf(round.open, this.#edge), fee);
+        // Refuse what is already dead before making anyone wait.
+        const now = await this.#chance(round);
+        check(now, unpriced(round), true);
+        check(!decided(now[outcome]), decidedWords(side), true);
+        check(!capped(now[outcome]), capped(now[outcome]), true);
+        const pays = ask(now).shares;
+        check(pays <= this.#maxPay, `at ${Math.round(now[outcome] / 100)}% a ${amount} USDC call would pay ${pays.toFixed(2)}, over the ${this.#maxPay} USDC a call can win. Try ${Math.max(1, Math.floor(this.#maxPay * amount / pays))} USDC`);
+        const full = `this round can't cover a ${amount} USDC call on ${side} right now. Try a smaller call, the other side, or the next round`;
+        if (agent?.practice) return this.#pretend({ address, question, outcome, side, amount, round, agent, note, open, capped, ask, arrived, full });
+        const [seat, bank, maker] = await Promise.all([agent ? this.#seat(agent) ?? null : this.#book.accountOf(address), this.#bank(this.#book), this.#book.accountOf(this.#book.maker)]);
+        const { cash, limit, left: today } = seat === null ? { cash: 0 } : await this.#book.purseOf(seat);
+        check(cash >= amount, agent ? `it has ${cash.toFixed(2)} USDC in its account right now` : `not enough lunch money: you have ${cash.toFixed(2)} USDC there. Add more in your wallet menu`);
+        check(today >= amount, agent ? `it's at $${limit}, the most it may lose in a day. It plays on after midnight UTC` : `that's over the $${limit} daily limit on this lunch money, with $${today.toFixed(2)} of it left today. Only its owner can raise it, in lunch's Settings`);
+        const yes = agent ? null : this.#agreed(signed, { seat, market: round.market, side: outcome, spend: amount });
+        // The market maker's limit is on its own part: what others take is their risk.
+        const meets = (price, gone = []) => this.#makers?.plan(round.market, outcome, price, amount, [maker, seat, ...gone, ...this.#claimed.values()], fee) ?? null, early = cents(amount - (meets(ask(now).price)?.cost ?? 0));
+        check(early < 0.01 || await this.#room(bank, question, outcome, pays * early / amount, early), full, true);
+        // Taking the money out while a call is on its way is a free look at the price: 3 in an hour and it's a pause.
+        await this.#steady(address);
+
+        await new Promise(resolve => setTimeout(resolve, Math.max(0, arrived + this.#delay - Date.now())));
+        open();
+        // Priced only on a price under 2 s old: a stalled feed must not let anyone call on old news.
+        let chance = null;
+        const look = async () => {
+            chance = await this.#chance(round, 2000);
+            check(chance, unpriced(round), true);
+            check(!decided(chance[outcome]), decidedWords(side), true);
+            check(!capped(chance[outcome]), capped(chance[outcome]), true);
+        };
+        await look();
+        let { price } = ask(chance), again = false;
+        const agreed = () => check(!yes || price <= yes.most, `${side} moved to ${Math.round(chance[outcome] / 100)}% first, past what you agreed to. Nothing was spent`, true);
+        agreed();
+        const id = `${arrived}:${randomBytes(4).toString('hex')}`, base = { id, question, round: round.key, open: round.open, close: round.close, account: address, agent: agent?.id ?? null, side, amount: 0, time: arrived,
+            ...(note?.trim() && { note: note.trim() }), usdc: true, book: this.#book.id, market: round.market, taker: seat, size: 0, shares: 0, paid: 0, chance: 0 };
+        for (let gone = []; ;) {
+            // Orders at this price or better first. The market maker gives the rest, as far as its share of the round goes.
+            const plan = meets(price, gone), rest = Math.floor((amount - (plan?.cost ?? 0)) * 100) / 100;
+            let size = rest < 0.01 ? 0 : covers(rest, price, fee).size;
+            if (yes) size = Math.max(0, Math.min(size, yes.size - (plan?.size ?? 0))); // never more shares than they signed for
+            const row = await this.#alone(`round:${question}`, async () => {
+                if (size && !await this.#room(bank, question, outcome, size / UNIT, size / 1000 * price / UNIT)) size = 0;
+                if (!size && !plan) return null;
+                const parts = [plan && { size: plan.size, cost: plan.cost, chance: plan.price * 10, accounts: plan.makers }, size && { size, cost: rest, chance: chance[outcome], mm: size / 1000 * price / UNIT }].filter(Boolean);
+                base.fair = chance[outcome];
+                return this.#note([{ map: 'calls', id, now: { ...parts.reduce(plus, base), pending: true }, or: null }], { base, fee, chance: chance[outcome] });
+            });
+            check(row, full, true);
+            if (key) await this.#store.set('refs', key, { id });
+            matched?.(row.rows[0].now);
+            const quote = size ? this.#quote(round, outcome, price, size, now => ask(now).price, now => { row.fill.chance = now[outcome]; }) : null;
+            const sent = await this.#go(row, async sending => this.#book.bet({
+                signed: yes ?? await this.#book.signs({ account: seat, market: round.market, side: outcome, price, size: (plan?.size ?? 0) + size, spend: Math.round(amount * UNIT) }),
+                against: plan?.against ?? [], quote, sending: quote ? this.#still(round, quote, sending) : sending }));
+            if (sent.row) return sent.row;
+            if (sent.error?.moved && !again) { again = true; await look(); ({ price } = ask(chance)); agreed(); continue; } // at the price now, once, if that's still what they signed for
+            check(!sent.error?.moved, `${side} moved while it was on its way. Nothing was spent`, true);
+            // Somebody took those orders a moment earlier. What was signed is still unused, so it goes again without them, once.
+            if (plan && !gone.length && /Contract, #9\)/.test(String(sent.error?.message ?? sent.error))) { gone = plan.makers; continue; }
+            await this.#pulled(sent.error, { id, account: address, amount, time: arrived });
+            console.error('bet refused:', String(sent.error?.message ?? sent.error).slice(0, 300));
+            check(false, `${refusal(sent.error) ?? "Stellar didn't take that call"}. No money moved`);
+        }
+    }
+
+    // What the market maker asks, priced again when the trade's turn comes. If the odds went the bettor's way while it waited, they pay the lower price
+    // for the same shares. priced: its price at those odds. lower: told when it's a better one.
+    #quote(round, side, price, size, priced, lower, exact = false) {
+        const quote = { side, price, size, now: async () => {
+            const now = await this.#chance(round, 2000, exact), better = now && priced(now);
+            if (better && better < quote.price) { quote.price = better; lower(now, better); }
+        } };
+        return quote;
+    }
+
+    // Told just before a trade goes, once those ahead of it are done. If the odds have passed the market maker's price by then it doesn't go: whoever
+    // can make a trade fail, by taking the money out from under it, would otherwise only let the good ones through.
+    #still(round, quote, sending, exact = false) {
+        return async hash => {
+            const now = await this.#chance(round, 2000, exact);
+            if (!now || now[quote.side] > quote.price * 10) throw Object.assign(new Error('the odds moved'), { never: true, moved: true });
+            return sending(hash);
+        };
+    }
+
+    // A practice bet: the same wait, the same price and the same fee as a real one, on the round that's on, and then nothing is sent. The market maker
+    // would have taken it, so that's the price it gets. Kept apart from real bets.
+    async #pretend({ address, question, outcome, side, amount, round, agent, note, open, capped, ask, arrived, full }) {
+        await new Promise(resolve => setTimeout(resolve, Math.max(0, arrived + this.#delay - Date.now())));
+        open();
+        const chance = await this.#chance(round, 2000);
+        check(chance, unpriced(round), true);
+        check(!decided(chance[outcome]), decidedWords(side), true);
+        check(!capped(chance[outcome]), capped(chance[outcome]), true);
+        const { price } = ask(chance), { size } = covers(amount, price, round.fee ?? 0), id = `${arrived}:${randomBytes(4).toString('hex')}`;
+        check(await this.#room(await this.#bank(this.#book), question, outcome, size / UNIT, size / 1000 * price / UNIT), full, true);
+        const call = plus({ id, question, round: round.key, open: round.open, close: round.close, account: address, agent: agent.id, side, time: arrived, ...(note?.trim() && { note: note.trim() }),
+            usdc: true, practice: true, market: round.market ?? null, size: 0, paid: 0, chance: 0 }, { size, cost: size / 1000 * price / UNIT + feeOn(price, size, round.fee ?? 0), chance: chance[outcome] });
+        await this.#store.set('practice', id, call);
+        return call;
+    }
+
+    // How practice bets ended, by the two prices the round itself goes by. Written on each one, since prices aren't kept forever.
+    async #practiceOnce() {
+        for (const call of await this.#calls(call => call.up === undefined && call.close < Date.now() / 1000, 'practice')) {
+            const from = await this.#priceAt(call.open), to = await this.#priceAt(call.close, call.open);
+            if (from && to) await this.#store.set('practice', call.id, { ...call, up: to > from ? 1000 : to < from ? 0 : 500 });
+        }
+    }
+
+    async #steady(address) {
+        const pulled = Object.values(await this.#store.all('burned') ?? {}).filter(b => b && b.account === address && b.time > Date.now() - 3600_000).length;
+        check(pulled < 3, '3 of your calls lost their lunch money on the way this hour. Try again in a while');
+    }
+
+    // A trade that was priced and then refused, not lost on the way: the money or lunch's key was taken off the account meanwhile. The round having
+    // closed isn't theirs to answer for.
+    async #pulled(error, { id, ...rest }) {
+        const said = String(error?.message ?? error);
+        if (!error?.moved && !/Contract, #[39]\)|never landed|didn't take/.test(said)) await this.#store.set('burned', id, rest).catch(console.error);
+    }
+
+    // What a trade changes, written down before it goes: each row as it reads meanwhile (now), once the trade is in (then) and if it never is
+    // (or). fill: a call, whose parts only the trade itself can say.
+    async #note(rows, fill = null) {
+        const note = { id: randomBytes(6).toString('hex'), run: this.#run, hash: null, at: Date.now(), rows, fill };
+        await this.#store.set('sends', note.id, note);
+        for (const { map, id, now } of rows) await this.#store.set(map, id, now);
+        return note;
+    }
+
+    // Sends it and puts the rows right. Its hash is kept first, so Stellar itself can say what became of it, now or after a restart: nobody is
+    // left paying for a bet no record shows. Gives back the first row once it's in, or the error when it never will be.
+    async #go(note, trade) {
+        let got, error = null;
+        try {
+            got = await trade(async hash => { Object.assign(note, { hash, at: Date.now() }); await this.#store.set('sends', note.id, note); });
+        } catch (e) {
+            console.error(error = e);
+            got = !note.hash || e.never || refusal(e) ? false : await this.#book.landed(note.hash, note.at).catch(() => null);
+        }
+        if (got === null) {
+            await this.#store.set('sends', note.id, { ...note, run: null }); // payOnce asks again until somebody knows
+            check(false, "Stellar didn't answer in time. If your call went through, it shows up in a couple of minutes");
+        }
+        const [row] = await this.#close(note, got);
+        return got ? { row } : { error };
+    }
+
+    async #close({ id: name, hash, rows, fill }, got) {
+        const done = [], tx = hash ?? got?.hash ?? got;
+        for (const { map, id, then, or, tx: key } of rows) {
+            const row = !got ? or : fill ? { ...got.fills.reduce((call, f) => plus(call, partOf(f, fill)), fill.base), tx } : key ? { ...then, [key]: tx } : then;
+            await this.#store.set(map, id, row);
+            done.push(row);
+        }
+        await this.#store.set('sends', name, null);
+        return done;
+    }
+
+    // Somebody took a waiting order: a player's call, the market maker, or an outsider straight on the contract. The book says so itself, and this hears
+    // it each time, after a restart too, so it writes each fill down once, under the event's own name.
+    async #taken({ id: event, time, maker, n, taker, bid, price, size }) {
+        const id = await this.#store.get('resting', `${maker}:${n}`), order = id && await this.#store.get('orders', id), name = `${time}:${event}`;
+        if (!order || await this.#store.get('calls', name)) return;
+        const each = upPrice(SIDES.indexOf(order.side), price), cost = size / 1000 * each / UNIT, house = taker === await this.#book.accountOf(this.#book.maker), left = Math.max(0, order.left - size);
+        const call = plus({ id: name, question: order.question, round: order.round, open: order.open, close: order.close, account: order.owner, agent: null, side: order.side, amount: 0, time,
+            usdc: true, book: this.#book.id, market: order.market, taker: maker, size: 0, shares: 0, paid: 0, chance: 0 }, { size, cost, chance: each * 10, ...(house ? { mm: cost } : { accounts: [taker] }) }); // whoever waits pays no fee
+        const fair = (await this.#chance(order))?.[SIDES.indexOf(order.side)];
+        await this.#store.set('calls', name, { ...call, ...(fair && { fair }) });
+        await this.#store.set('orders', id, { ...await this.#store.get('orders', id), left, amount: cents(left / 1000 * Math.floor(order.maxChance / 10) / UNIT), ...(!left && { state: 'filled', filled: { chance: call.chance, shares: cents(order.size / UNIT), time } }) });
+    }
+
+    // One that came off the book, whoever took it off: its owner straight on the contract, or lunch when nobody heard back.
+    async #takenOff({ account, n }) {
+        const id = await this.#store.get('resting', `${account}:${n}`), order = id && await this.#store.get('orders', id);
+        if (order?.state === 'open') await this.#store.set('orders', id, { ...order, ...(Date.now() < order.stops * 1000 ? { state: 'cancelled' } : EXPIRED) });
+    }
+
+    /** Closes a call before its round is over: the market maker buys the shares back at the odds right now, and the money is free again at once.
+     *  On chain that's a trade for the other side: each pair of Up and Down shares is worth exactly 1, and pays out on the spot.
+     *  `least`: what it has to bring in, or nothing happens; signed: their yes to that, for a call of their own. Same delay and same fresh price as a
+     *  call, so seeing a move first doesn't pay. */
+    async sell(address, id, { least, signed } = {}) {
+        return this.#alone(address, async () => {
+            const arrived = Date.now(), call = await this.#store.get('calls', String(id)), book = call && this.#on(call);
+            check(book && call.account === address, 'unknown call');
+            check(!call.sold, 'that call is closed already');
+            check(!call.pending && !call.selling, 'that call is still on its way. Try again in a minute');
+            check(least === undefined || least === null || (Number.isFinite(least) && least >= 0), 'least: the USDC it has to bring in');
+            check(book === this.#book, 'this round started before lunch moved to its new order book. Let it play out');
+            const round = await this.#round(call.question, book), { stop } = ROUNDS.find(({ key }) => key === call.round) ?? {};
+            check(round && stop !== undefined, 'not a lunch round');
+            const open = () => check(Date.now() < (round.close - stop - STAKE_MARGIN) * 1000, 'too late to close it. The result is almost in');
+            open();
+            const mine = SIDES.indexOf(call.side), yes = call.agent ? null : this.#agreed(signed, { seat: call.taker, market: call.market, side: 1 - mine, size: call.size });
+            await new Promise(resolve => setTimeout(resolve, this.#delay));
+            open();
+            const chance = await this.#chance(round, 2000, true);
+            check(chance, unpriced(round));
+            const priced = now => 1000 - buyback(now[mine], gapOf(round.open, this.#edge)), price = priced(chance);
+            const brings = price => Math.floor((call.size / 1000 * (1000 - price) / UNIT - feeOn(price, call.size, round.fee ?? 0)) * 100) / 100, back = brings(price);
+            check((least === undefined || least === null || back >= least) && (!yes || price <= yes.most), `the odds moved: it's worth $${back.toFixed(2)} now. Nothing was closed`);
+            const sold = { back, chance: chance[mine], btc: this.#prices.at(-1).v, time: Date.now(), mm: call.size / 1000 * price / UNIT };
+            const bank = await this.#bank(book), row = await this.#alone(`round:${call.question}`, async () => await this.#room(bank, call.question, 1 - mine, call.shares, sold.mm)
+                && this.#note([{ map: 'calls', id: call.id, now: { ...call, selling: sold }, then: { ...call, sold }, or: call, tx: 'closeTx' }]));
+            check(row, "nobody can take that much of this round right now. Try again in a minute, or let it play out");
+            const quote = this.#quote(round, 1 - mine, price, call.size, priced, (now, better) => Object.assign(sold, { back: brings(better), chance: now[mine], mm: call.size / 1000 * better / UNIT }), true);
+            const sent = await this.#go(row, async sending => book.bet({ signed: yes ?? await book.signs({ account: call.taker, market: call.market, side: 1 - mine, price, size: call.size, spend: saleSpend(call.size, price, round.fee ?? 0) }), quote, sending: this.#still(round, quote, sending, true) }));
+            check(!sent.error?.moved, 'the odds moved while it was on its way. Your call is still on');
+            if (sent.error) await this.#pulled(sent.error, { id: `${arrived}:${call.id}`, account: address, amount: call.amount, time: arrived });
+            check(sent.row, `${refusal(sent.error) ?? "Stellar didn't take that"}. Your call is still on`);
+            return sent.row;
+        });
+    }
+
+    // Whether a round can take one more trade from the market maker: what it could lose if the worse side wins stays inside its share. It sells
+    // `shares` of a side for `paid`. What others took isn't its risk, and money still on its way isn't in yet.
+    async #room(bank, question, outcome, shares, paid) {
+        const out = [0, 0];
+        out[outcome] += shares;
+        for (const t of this.#taking.values()) if (t.question === question) out[t.side] += t.shares;
+        for (const call of await this.#calls(call => call.question === question)) {
+            const side = SIDES.indexOf(call.side);
+            out[side] += call.shares - (call.makerSize ?? 0) / UNIT;
+            if (!call.pending) paid += call.mm ?? (call.paid === undefined ? call.amount - (call.makerCost ?? 0) : 0);
+            if (call.sold || call.selling) out[1 - side] += call.shares; // closing one early is the market maker selling the other side
+            if (call.sold) paid += call.sold.mm ?? call.shares - call.sold.back;
+        }
+        return Math.max(...out) - paid <= ROUND_RISK * bank;
+    }
+
+    async #round(question, book = this.#book) {
+        const now = await this.#store.get('round-of', question), entry = book && now?.book !== book.id ? await this.#store.get('round-of', `${question}:${book.id}`) ?? now : now;
+        // Any week's round: one that straddles the weekly move still takes calls until its own cutoff.
+        return entry && ROUNDS.some(({ key }) => key === entry.key) && (!book || entry.book === book.id) ? entry : null;
+    }
+
+    // ---- agents ----
+
+    async mint(owner, { name, perRound, perDay = null, markets, days = null, playbook: plan, budget = null, target = null, loss = null, learns = true, lane = 'bot', chat = null, face = null, xlm = null, from = null, pair = false, xdr = null, practice = false }) { // xdr: its owner's signed payment into an account of its own (GET /api/me/usdc/agent). pair: it starts on XLM too, with the other half of its money
+        check(goodName(name), NAMING);
+        const source = from === null ? null : await this.#store.get('agents', String(from));
+        if (from !== null) { // copying someone's agent: its rule and its rounds, whatever was sent
+            check(source?.playbook && !source.practice && !source.revoked && !ended(source), "that agent isn't playing any more");
+            check(source.owner !== owner, "that's your own agent");
+            plan = { ...source.playbook, amount: perRound }; markets = source.markets; learns = false;
+        }
+        const unit = this.#book ? 'USDC' : 'points';
+        check(whole(perRound, 1e6) && (perDay === null || (whole(perDay, 1e7) && perRound <= perDay)), `limits: whole ${unit} per round and per day, per round at most per day`);
+        check(!this.#book || xlm || (perRound >= BET_LEAST && perRound <= CAP), `per round: $${BET_LEAST} to $${CAP}`);
+        check(Array.isArray(markets) && (markets.length || xlm) && markets.every(key => ROUNDS.some(round => round.key === key)), 'markets: some of 5m, 15m, 1h');
+        check(days === null || whole(days, 30), 'expires in 1 to 30 days');
+        // Lunch money: what this agent starts with. Its wins go back in, so the most it can ever lose is what it was given.
+        check(budget === null || (whole(budget, 1e7) && budget >= perRound), `lunch money: whole ${unit}, at least one call`);
+        check(!this.#book || xlm || (budget ?? 0) >= (pair === true ? HALF_LEAST : PURSE_LEAST), `an agent needs at least $${PURSE_LEAST}`);
+        check(target === null || whole(target, 1e7), `bank it at: whole ${unit} of profit`);
+        check(lane === 'ai' || lane === 'bot', 'lane is ai or bot');
+        check(face === null || (typeof face === 'string' && /^\w{1,16}$/.test(face)), 'face: up to 16 letters and numbers');
+        await this.#roomFor(owner);
+        const { playbook = null, error } = plan === undefined || plan === null ? {} : readPlaybook(plan);
+        check(!error, error);
+        check(!playbook || playbook.amount <= perRound, 'the playbook calls more than the agent may spend in a round');
+        check(!this.#book || !playbook || playbook.amount >= BET_LEAST, `the least an agent bets is $${BET_LEAST}`);
+        check(loss === null || (whole(loss, 1e7) && loss >= (playbook?.amount ?? 1)), `loss limit: whole ${unit}, at least one call`);
+        check(typeof learns === 'boolean', 'learns is true or false');
+        check(practice === false || (practice === true && this.#book && playbook && budget && source === null && !xlm), 'only a Bitcoin rule of your own can practice');
+        if (!xlm) await this.#notTwice(owner, face); // with XLM its money has already moved, so that was asked before
+        const talked = chat === null ? [] : readTalk([...(Array.isArray(chat) ? chat.slice(-30) : [null]), { who: 'you', text: 'start' }]).slice(0, -1);
+        const id = randomBytes(6).toString('hex'), funded = this.#book && budget !== null && markets.length > 0 && !practice;
+        // A playbook agent runs here and needs no key; your own code gets one, shown once.
+        const secret = playbook || xlm ? null : randomBytes(24).toString('base64url');
+        if (secret) days ??= 30; // no key works for ever
+        const agent = { id, owner, name, perRound, perDay, markets, created: Date.now(), expires: days && Date.now() + days * 1440 * MINUTE, revoked: false,
+            hash: secret && sha(secret), playbook, learns: !!playbook && learns, since: Date.now(), paused: false, budget, target, loss, done: null, lane: playbook || xlm ? null : lane, face, ...(practice && { practice: true }), ...(xlm && { xlm }), ...(source && { from: source.id }) };
+        // Written down before its money moves, so one that lunch didn't live to finish is finished by payOnce: nobody pays for an agent that isn't there.
+        if (funded) {
+            const opening = { id, agent, talked, at: Date.now(), run: this.#run, hash: null };
+            Object.assign(agent, await this.#fund(owner, xdr, budget, null, async hash => this.#store.set('openings', id, Object.assign(opening, { hash }))).catch(async error => { await this.#store.set('openings', id, error.unsure || (opening.hash && !(error instanceof Refusal)) ? { ...opening, run: null } : null); throw error; }));
+        }
+        await this.#made(agent, talked);
+        // The key is shown once; only its hash is kept.
+        return { ...this.#mine(agent), key: secret && `hk_${id}_${secret}` };
+    }
+
+    async #made(agent, talked) {
+        const { id, owner, from } = agent;
+        await this.#store.set('agents', id, agent);
+        await this.#store.set('openings', id, null);
+        const add = (map, key) => this.#alone(`${map}:${key}`, async () => this.#store.set(map, key, [...await this.#store.get(map, key) ?? [], id]));
+        if (from) await add('copies-of', from);
+        if (talked.length) await this.#say(id, ...talked.map(line => ({ ...line, t: agent.created })));
+        await add('agents-of', owner);
+    }
+
+    // Money for an agent: out of its owner's wallet and straight into the agent's own account, signed by its owner. The account is opened with it the
+    // first time, for the agents' key, and added to after that. Gives back the account, and what it may lose in a day. sending: told the payment's hash before it goes.
+    async #fund(owner, xdr, amount, account, sending = null) {
+        check(typeof xdr === 'string' && xdr, STALE);
+        const done = await this.#book.submit(owner, xdr, { agent: { key: this.#book.agents, account, amount }, sending });
+        if (!done.ok) throw Object.assign(new Refusal(done.error), { unsure: done.unsure });
+        await this.#aside(owner, -amount);
+        return { account: account ?? Number(done.value), limit: done.limit, book: this.#book.id };
+    }
+
+    // The same, looked up: for a payment whose answer never came.
+    async #found(account) {
+        return { account, limit: (await this.#book.purseOf(account)).limit, book: this.#book.id };
+    }
+
+    // A payment into an agent that's there already, whose answer never came. Once Stellar says it's in: one that's playing has it, and for one that isn't
+    // it goes back to its owner, who was told it hadn't worked.
+    async #topup(pay) {
+        const { id, owner, put, account, hash, at } = pay, got = hash ? await this.#book.landed(hash, at, 330_000).catch(() => null) : false;
+        if (got === null) return;
+        if (got) await this.#alone(`home:${id}`, async () => {
+            const seat = account ?? Number(got.value), is = await this.#store.get('agents', id);
+            if (account !== null && is && !is.practice && !off(is)) {
+                await this.#alone(`agent:${id}`, async () => { const now = await this.#store.get('agents', id); await this.#store.set('agents', id, { ...now, ...await this.#found(seat), budget: (now.budget ?? 0) + put, done: null }); });
+                return this.#aside(owner, -put);
+            }
+            const back = Math.min(put, (await this.#book.purseOf(seat)).cash);
+            if (back >= 0.01) await this.#book.home(seat, back);
+        });
+        await this.#store.set('topups', id, null);
+    }
+
+    // The money of an agent that isn't playing goes back to its owner's wallet: what's free at once, what's still riding once its round is paid.
+    // The agents' key signs it, so its owner doesn't have to, and the contract lets that key send it nowhere else.
+    async #goHome(id) {
+        return this.#alone(`home:${id}`, async () => {
+            if (!await this.#arrived(id)) return;
+            const agent = await this.#store.get('agents', id);
+            if (!this.#book || agent?.account === undefined || agent.home || !off(agent)) return;
+            const book = this.#at(agent);
+            const riding = (await this.#calls(call => call.agent === id && !call.sold && call.book === book.id)).some(call => call.pending || call.selling) || (await this.#outcomes(await this.#calls(call => call.agent === id && !call.sold))).some(call => call.result === 'open');
+            const { cash } = await book.purseOf(agent.account);
+            if (cash >= 0.01) await this.#sendHome(agent, cash);
+            if (!riding) await this.#edit(id, () => ({ home: true, ...(book !== this.#book && { account: undefined, book: undefined }) }));
+        });
+    }
+    #edit(id, how) { return this.#alone(`agent:${id}`, async () => { const now = await this.#store.get('agents', id); await this.#store.set('agents', id, { ...now, ...how(now) }); }); }
+    // Out of an agent's account, to its owner's wallet. Its code is written down before it goes, so an answer that never comes is looked up, not guessed.
+    async #sendHome(agent, amount) {
+        const { id, account } = agent;
+        await this.#at(agent).home(account, amount, async hash => this.#edit(id, () => ({ leaving: { hash, at: Date.now(), amount: Math.floor(amount * 100) / 100 } })));
+        await this.#leftIt(id, Math.floor(amount * 100) / 100);
+    }
+    async #leftIt(id, amount) { // one that plays on gave some back; one that's stopped takes that much to start again
+        const { owner } = await this.#store.get('agents', id);
+        await this.#edit(id, now => ({ leaving: undefined, ...(off(now) ? { away: cents((now.away ?? 0) + amount) } : { taken: (now.taken ?? 0) + amount }) }));
+        if (amount) await this.#aside(owner, amount);
+    }
+    // What was on its way out of it, if anything: true once it's known whether it went.
+    async #arrived(id) {
+        const { leaving } = await this.#store.get('agents', id) ?? {}; if (!leaving) return true;
+        const got = await this.#book.landed(leaving.hash, leaving.at).catch(() => null);
+        if (got !== null) await this.#leftIt(id, got ? leaving.amount : 0);
+        return got !== null;
+    }
+
+    // An idea becomes one agent. If the page was closed before it heard back, starting it again finds the one that's on.
+    async #notTwice(owner, face) {
+        const on = face && (await Promise.all((await this.#store.get('agents-of', owner) ?? []).map(id => this.#store.get('agents', id)))).some(a => a?.face === face && !a.revoked && !ended(a));
+        check(!on, 'this one is on already. It is in your agents');
+    }
+
+    /** An agent's XLM side, step one: a wallet for it, and the payment into it to sign. agent: one you have, or none for a new one. */
+    async trade(owner, { rule, who, budget, agent = null, to, face = null, stake }) {
+        if (to) return this.#perps.copies.more(owner, String(to), budget); // more for one that's already trading
+        if (agent) await this.#noXlmYet(owner, String(agent));
+        else { await this.#notTwice(owner, face); await this.#roomFor(owner); }
+        return this.#perps.copies.make(owner, { rule, who, budget, agent, stake });
+    }
+
+    async #noXlmYet(owner, id) {
+        const has = await this.#store.get('agents', id);
+        check(has?.owner === owner && !has.revoked, 'unknown agent');
+        check(!has.practice, 'start it with money first');
+        check((has.playbook || has.xlm) && !(has.xlm && ['on', 'stopping'].includes((await this.#perps.copies.of(has.xlm))?.state)), 'this agent already trades XLM');
+    }
+    async #roomFor(owner) {
+        const live = (await Promise.all((await this.#store.get('agents-of', owner) ?? []).map(id => this.#store.get('agents', id)))).filter(agent => agent && !agent.revoked && !ended(agent));
+        check(live.length < MAX_AGENTS, `at most ${MAX_AGENTS} agents at a time per wallet. Stop one to make room`);
+    }
+
+    /** Step two: the signed payment. The agent it belongs to is made here if it's new, so there's never an agent without its money. */
+    async traded(owner, copyId, { xdr, name, face = null, chat = null, take }) {
+        if (take !== undefined) return this.#perps.copies.take(owner, copyId, take);
+        const label = name ?? 'Trades XLM';
+        check(goodName(label), NAMING);
+        const has = await this.#perps.copies.agentOf(copyId), was = has && await this.#store.get('agents', has), mine = was?.xlm;
+        if (!has) { await this.#notTwice(owner, face); await this.#roomFor(owner); } else if (mine !== copyId) await this.#noXlmYet(owner, has);
+        const done = await this.#perps.copies.fund(owner, copyId, xdr);
+        let id = done.agent;
+        if (id) await this.#alone(`home:${id}`, () => this.#alone(`agent:${id}`, async () => { // not while money is on its way into it or out
+            const now = await this.#store.get('agents', id), stopped = was && halted(now, was);
+            // On again for its trades. What its Bitcoin side sent home while it was off is still home.
+            await this.#store.set('agents', id, { ...now, xlm: copyId, ...(!stopped && { paused: false, done: null, taken: (now.taken ?? 0) + (now.away ?? 0), away: 0 }) });
+            if (stopped) { await this.#perps.copies.stop(owner, copyId); check(false, 'you stopped it meanwhile, so that money is on its way back'); }
+        }));
+        else try { ({ id } = await this.mint(owner, { name: label, perRound: 1, markets: [], face, chat, xlm: copyId })); await this.#perps.copies.link(owner, copyId, id); } catch (error) { await this.#perps.copies.stop(owner, copyId); throw error; } // no agent, so its money goes back
+        return { ...done, agent: id };
+    }
+
+    async agents(owner) {
+        const ids = await this.#store.get('agents-of', owner) ?? [];
+        const calls = (await Promise.all(['calls', 'practice'].map(map => this.#calls(call => call.account === owner && call.agent, map)))).flat();
+        return Promise.all(ids.map(async id => {
+            const agent = await this.#store.get('agents', id);
+            const its = calls.filter(call => call.agent === id && !!call.practice === !!agent.practice && (!agent.practice || call.time >= agent.created)), today = its.filter(call => day(call.time) === day(Date.now()));
+            const theirs = await this.#provisional(await this.#outcomes(its));
+            const { profit, riding, cash } = this.#purse(agent, theirs);
+            const settled = theirs.filter(call => call.result === 'won' || call.result === 'lost'), xlm = agent.xlm ? await this.#perps?.copies?.of(agent.xlm).catch(() => null) ?? null : null;
+            const source = agent.from ? await this.#store.get('agents', agent.from) : null;
+            return {
+                ...this.#mine(agent), xlm, from: source && { id: source.id, owner: source.owner, name: await this.#store.get('handles', source.owner) ?? null, idle: this.#idle(source) },
+                // What each call and trade made, oldest first: [when it ended, dollars, what a call put in].
+                results: [...theirs.filter(call => call.profit).map(call => [call.close * 1000, call.profit, call.amount]), ...(xlm?.log ?? []).filter(line => line.do === 'close' && Number.isFinite(line.profit)).map(line => [line.t, line.profit])].sort((a, b) => a[0] - b[0]).slice(-300), spentToday: today.reduce((sum, call) => sum + call.amount, 0),
+                // Why a playbook's last call didn't go through, if it didn't.
+                note: await this.#store.get('agent-notes', id) ?? null,
+                lessons: agent.playbook ? await this.#lessons(agent) : null,
+                says: agent.playbook ? describe(agent.playbook) : null,
+                doing: agent.playbook && !agent.revoked && !agent.paused && !agent.done && !ended(agent) ? await this.#lessons(agent).then(({ rule, played }) => this.#doing(rule, agent.markets[0], played)) : null,
+                copiers: await this.#copiersOf(id, owner), stickers: await this.#stickers(agent, theirs, closesOf(xlm)),
+                calls: theirs.length, won: settled.filter(call => call.result === 'won').length, settled: settled.length,
+                profit, riding, cash, back: this.#backIn(agent, theirs), recent: await this.#roundPrices(theirs.slice(0, 10))
+            };
+        }));
+    }
+
+    // What a playbook has taken from its rounds since its owner last set it: the rule it plays now, the rounds it sits out
+    // and a line per round (learn.js). Kept 5 s, so the play loop doesn't reread every call each pass. waiting: a round it
+    // called has ended and its result isn't in yet, so it can't know how to play the next one.
+    async #lessons(agent) {
+        const hit = this.#studied.get(agent.id), since = agent.since ?? agent.created;
+        if (hit && hit.since === since && Date.now() < hit.until) {
+            return hit.lessons;
+        }
+        const calls = await this.#roundPrices(await this.#provisional(await this.#outcomes(
+            await this.#betsOf(agent, call => !call.pending && !call.sold && call.time >= since && call.close <= Date.now() / 1000))));
+        const known = calls.filter(call => call.result !== 'open' || (call.openPrice && call.closePrice))
+            .map(call => ({ ...call, tied: call.result === 'void' || (call.result === 'open' && call.openPrice === call.closePrice) }));
+        const { rule, rest, log } = study(agent.playbook, known, !!agent.learns);
+        const played = {}; // its decided calls per round length, newest first: what a rule that sits out after losses counts
+        for (const { round, open, tied, profit } of [...known].sort((a, b) => b.close - a.close)) {
+            (played[round] ??= []).push({ open, lost: !tied && profit < 0 });
+        }
+        const lessons = { rule, rest, log: log.slice(0, 12), waiting: known.length < calls.length, played };
+        this.#studied.set(agent.id, { since, until: Date.now() + this.#studyFor, lessons });
+        return lessons;
+    }
+
+    // The owner pauses or resumes an agent, or rewrites its playbook. Limits and markets stay as made.
+    async change(owner, id, body = {}, itself = false) { // itself: the agent adjusting itself
+        const { paused, playbook: plan, name, budget, add, take, target, loss, learns, key, xdr } = body;
+        const unknown = Object.keys(body).filter(k => !['paused', 'playbook', 'name', 'budget', 'add', 'take', 'target', 'loss', 'learns', 'key', 'xlm', 'stake', 'round', 'xdr', 'practice', 'auto'].includes(k));
+        check(!unknown.length, `can't change ${unknown.join(', ')}: stop this agent and make a new one`);
+        const agent = await this.#store.get('agents', id);
+        check(agent && agent.owner === owner, 'unknown agent');
+        check(!agent.revoked, 'this agent was stopped');
+        check(!agent.practice || (add === undefined && take === undefined), 'it plays with pretend money');
+        let next = { ...agent }, fresh = false, sized = null; // fresh: it plays by another rule from here. sized: only at another size
+        if (name !== undefined) {
+            check(goodName(name), NAMING);
+            next.name = name;
+        }
+        if (paused !== undefined) {
+            check(typeof paused === 'boolean', 'paused is true or false');
+            next.paused = paused;
+            if (paused) next.stopped = Date.now();
+            if (!paused && agent.practice && agent.done) next.created = Date.now(); // it ran out of pretend money, so it practices from the start
+            if (!paused) next.done = null;
+            // Its XLM side closes what's open and sends the money back. Starting that again takes a new payment.
+            if (paused && agent.xlm) await this.#perps?.copies?.stop(owner, agent.xlm);
+        }
+        if (plan !== undefined) {
+            check(agent.playbook || agent.xlm, 'this agent runs your own code, not a playbook');
+            delete next.from; // its own rule from here, so it stops copying
+            if (!agent.playbook) { // it only traded XLM until now
+                check(ROUNDS.some(({ key }) => key === body.round), 'round is 5m, 15m or 1h');
+                next.markets = [body.round]; next.perRound = plan?.amount;
+                check(whole(next.perRound, CAP), `per round: 1 to ${CAP} USDC`);
+                check(budget !== undefined, 'say how much it gets for its Bitcoin calls');
+            }
+            const { playbook, error } = readPlaybook(plan);
+            check(!error, error);
+            if (this.#book && whole(playbook.amount, CAP)) next.perRound = playbook.amount; // one bet a round, at the size its owner just picked
+            check(playbook.amount <= next.perRound, 'the playbook calls more than the agent may spend in a round');
+            check(!this.#book || playbook.amount >= Math.min(BET_LEAST, agent.playbook?.amount ?? BET_LEAST), `the least an agent bets is $${BET_LEAST}`); // one from before the minimum keeps its size
+            next.playbook = playbook;
+            // More on each bet than it could pay for, or than its loss limit leaves, would stop it at the next one.
+            if (this.#book && agent.budget && agent.playbook && budget === undefined && playbook.amount > agent.playbook.amount) {
+                const { cash, riding, profit } = this.#purse(agent, await this.#provisional(await this.#outcomes(await this.#betsOf(agent)))), room = Math.floor(Math.min(cash + riding, agent.loss ? agent.loss + profit : Infinity));
+                check(playbook.amount <= room, `the most it can put on one trade is $${Math.max(0, room)}`);
+            }
+            const rule = p => JSON.stringify({ ...p, amount: 0 });
+            if (agent.playbook && rule(agent.playbook) === rule(playbook)) { // only the size of its bets: it plays on as it was
+                if (agent.from) next.from = agent.from;
+                if (playbook.amount !== agent.playbook.amount) sized = playbook.amount;
+            }
+            else {
+                fresh = true;
+                await this.#say(id, { who: 'note', text: 'New rule from here', t: Date.now() });
+                next.since = Date.now(); // a new rule starts with a clean slate. One that stopped stays stopped: only Start starts it
+                await this.#store.set('agent-notes', id, null);
+            }
+        }
+        if (budget !== undefined) {
+            check((budget === null && !this.#book) || (whole(budget, 1e7) && budget >= next.perRound), 'lunch money: whole USDC, at least one call');
+            check(!this.#book || budget >= Math.min(PURSE_LEAST, agent.budget ?? (agent.xlm ? HALF_LEAST : PURSE_LEAST)), `an agent needs at least $${PURSE_LEAST}`);
+            check(!this.#book || !agent.playbook || body.practice === false, 'use add, to give it more money');
+            next.budget = budget;
+            next.done = null; // the next call checks its money again
+        }
+        if (add !== undefined) {
+            check(agent.budget && whole(add, CAP), `add: 1 to ${CAP} USDC`);
+            check(!this.#book || !off(next), 'it is off. Start it to give it more');
+            if (!this.#book) await this.#afford(agent.owner, add);
+            next.budget = (next.budget ?? 0) + add;
+            next.done = null;
+        }
+        if (take !== undefined) {
+            check(agent.budget && whole(take, 1e7), 'take: whole USDC');
+            const is = await this.#store.get('agents', id), { cash } = this.#purse(is, await this.#provisional(await this.#outcomes(await this.#betsOf(is)))), least = this.#book ? PURSE_LEAST : agent.playbook?.amount ?? 1;
+            check(cash - take >= least, `it can give back $${Math.max(0, Math.floor(cash - least))} and keep playing. To take it all, stop it`);
+            if (!this.#book) next.taken = (agent.taken ?? 0) + take;
+        }
+        if (target !== undefined) {
+            check(target === null || whole(target, 1e7), 'bank it at: whole USDC of profit');
+            next.target = target;
+            next.done = null;
+        }
+        if (loss !== undefined) {
+            check(loss === null || (whole(loss, 1e7) && loss >= (agent.playbook?.amount ?? 1)), 'loss limit: whole USDC, at least one call');
+            next.loss = loss;
+            next.done = null;
+        }
+        if (learns !== undefined) {
+            check(agent.playbook && typeof learns === 'boolean', 'learns is true or false, for a playbook');
+            next.learns = learns;
+            next.since = Date.now(); // off puts the owner's own rule back; on starts afresh
+        }
+        if (body.auto !== undefined) {
+            check(body.auto === null || (whole(body.auto?.most, 19) && body.auto.most >= 1), 'auto: null, or { most }: the most leverage, 1 to 19');
+            check(body.auto === null || ((agent.playbook || agent.xlm) && !agent.from), 'one that copies somebody follows them');
+            next.auto = body.auto && { most: body.auto.most }; next.thought = Date.now();
+            if (!agent.auto !== !next.auto) await this.#say(id, { who: 'note', text: next.auto ? 'Adjusts itself from here' : "Doesn't adjust itself any more", t: Date.now() });
+        }
+        let secret = null;
+        if (key === true) {
+            check(!agent.playbook, 'a playbook runs here and has no key');
+            secret = randomBytes(24).toString('base64url');
+            next.hash = sha(secret); // the old key stops working now
+        }
+        if (body.xlm !== undefined) {
+            check(agent.xlm, 'this agent does not trade XLM');
+            const done = await this.#perps.copies.change(owner, agent.xlm, body.xlm, body.stake, itself);
+            if (done.fresh !== false) await this.#say(id, { who: 'note', text: 'New XLM rule from here', t: Date.now() }); else sized = body.stake ?? sized;
+        }
+        if (sized) await this.#say(id, { who: 'note', text: `$${sized} a trade from here`, t: Date.now() });
+        if (body.practice !== undefined) {
+            check(agent.practice && body.practice === false && this.#book, 'only an agent that practices can start with money');
+            Object.assign(next, { practice: false, paused: false, done: null, taken: 0, created: Date.now(), since: Date.now(), expires: null }); // its record starts here
+            await this.#say(id, { who: 'note', text: 'Real bets from here', t: Date.now() });
+        }
+        if (take !== undefined && this.#book) await this.#alone(`home:${id}`, async () => {
+            check(await this.#arrived(id), 'what you took out before is still on its way. Try again in a minute');
+            const is = await this.#store.get('agents', id), { cash } = this.#purse(is, await this.#provisional(await this.#outcomes(await this.#betsOf(is))));
+            check(!off(is) && cash - take >= PURSE_LEAST, `it can give back $${Math.max(0, Math.floor(cash - PURSE_LEAST))} and keep playing. To take it all, stop it`);
+            await this.#sendHome(is, take).catch(async error => {
+                console.error(error);
+                if (error.never) await this.#edit(id, () => ({ leaving: undefined }));
+                check(false, error.never ? "it couldn't be sent back just now. Try again" : "Stellar is slow right now. If it went, it shows up in a couple of minutes");
+            });
+        });
+        // The money that comes with it, signed by its owner: for its first Bitcoin calls, to start it again, or more of it.
+        // Never while its money is on the way home, and written down at once, or it would be sent straight back.
+        if (this.#book && !next.practice && (next.playbook || next.budget) && !off(next)) await this.#alone(`home:${id}`, async () => {
+            const is = await this.#store.get('agents', id), back = is.practice ? 0 : this.#backIn(is, await this.#provisional(await this.#outcomes(await this.#betsOf(is)))), put = cents((budget ?? back) + (add ?? 0));
+            if (put > 0 || xdr) { // or only a higher daily limit, for bigger bets
+                check(await this.#arrived(id), 'its money is still on its way back to you. Try again in a minute');
+                check(is.practice || is.account === undefined || this.#seat(is) !== undefined, 'its last bets are still running. Start it again once they are paid');
+                const least = next.playbook?.amount ?? next.perRound;
+                check(put >= least || (this.#seat(is) !== undefined && !off(is)), `give it at least $${least} to play with`); // one that's playing takes any amount more
+                check(!await this.#store.get('topups', id), 'your last payment to it is still on its way. Try again in a few minutes');
+                const pay = { id, owner, put, account: this.#seat(is) ?? null, hash: null, at: Date.now(), run: this.#run };
+                Object.assign(next, await this.#fund(owner, xdr, put, pay.account, async hash => this.#store.set('topups', id, Object.assign(pay, { hash }))).catch(async error => { if (pay.hash) await this.#store.set('topups', id, error.unsure || !(error instanceof Refusal) ? { ...pay, run: null } : null); throw error; }));
+            }
+            Object.assign(next, { away: put > 0 ? 0 : is.away ?? 0, home: false, moved: false });
+            await this.#alone(`agent:${id}`, async () => {
+                const { account, limit, book, away, home, moved, paused, done, practice, created, since, taken } = next, now = await this.#store.get('agents', id);
+                await this.#store.set('agents', id, { ...now, account, limit, book, away, home, moved, ...(!halted(now, agent) && { paused, done }), ...(now.practice && { practice, created, since, taken, budget: next.budget }) });
+            });
+            if (put > 0 || xdr) await this.#store.set('topups', id, null);
+        });
+        // Only what changed is written, on the agent as it is now: a stop that came while this was waiting stands, and so does what came in or went out.
+        const changed = Object.fromEntries(Object.entries(next).filter(([name, value]) => value !== agent[name]));
+        next = await this.#alone(`agent:${id}`, async () => {
+            const { from, ...is } = await this.#store.get('agents', id), all = { ...is, ...(from && next.from && { from }), ...changed };
+            if (add !== undefined && budget === undefined) all.budget = (is.budget ?? 0) + add;
+            if (paused !== true && halted(is, agent)) Object.assign(all, { paused: is.paused, done: is.done, stopped: is.stopped });
+            check(!all.revoked, 'unknown agent');
+            await this.#store.set('agents', id, all);
+            return all;
+        });
+        if (fresh) for (const copy of await this.#copiesOf(id)) { // whoever copies it picked a size of their own
+            await this.#store.set('agents', copy.id, { ...copy, playbook: { ...next.playbook, amount: copy.playbook.amount }, markets: next.markets, since: Date.now() });
+            await this.#say(copy.id, { who: 'note', text: 'The agent it copies changed. So did this one', t: Date.now() });
+        }
+        if (off(next)) this.#goHome(id).catch(error => console.error(`agent ${id}'s money:`, error.message)); // payOnce tries again
+        return { ...this.#mine(next), ...(secret && { key: `hk_${id}_${secret}` }) };
+    }
+
+    // What it takes to start one again: what it had when it stopped and has gone home since.
+    #backIn(agent, calls) {
+        // One whose last bets still ride on the book before this can't start here yet: what they bring in goes home first.
+        return !off(agent) || !agent.budget || agent.practice || (agent.account !== undefined && this.#seat(agent) === undefined) ? 0 : agent.away ?? (agent.account === undefined ? Math.floor(this.#purse(agent, calls).cash * 100) / 100 : 0);
+    }
+
+    // How many people copy it, its owner aside.
+    async #copiersOf(id, owner) {
+        const tests = await this.#testers();
+        return new Set((await this.#copiesOf(id)).map(copy => copy.owner).filter(who => who !== owner && !tests.has(who))).size;
+    }
+
+    // What it has earned. calls: its own, with their results. closes: its finished XLM trades. Pretend money earns nothing.
+    async #stickers(agent, calls, closes) {
+        if (agent.practice) return {};
+        const tests = await this.#testers(), copies = await Promise.all((await this.#store.get('copies-of', agent.id) ?? []).map(id => this.#store.get('agents', id)));
+        const first = copies.filter(copy => copy && copy.owner !== agent.owner && !tests.has(copy.owner)).map(copy => copy.created).sort((a, b) => a - b)[0];
+        const done = [...calls.filter(call => ['won', 'lost', 'sold'].includes(call.result) && !arranged(call)).map(call => ({ t: call.close * 1000, profit: call.profit, ...(call.result === 'won' && { chance: call.chance / 100 }) })), ...closes];
+        return stickersOf({ done, ran: (await this.#races.wins())?.[`${agent.owner} ${agent.face ?? agent.id}`] ?? null, copied: first ?? null });
+    }
+
+    // The agents copying this one that are still going.
+    async #copiesOf(id) {
+        const all = await Promise.all((await this.#store.get('copies-of', id) ?? []).map(copy => this.#store.get('agents', copy)));
+        return all.filter(copy => copy?.from === id && !copy.revoked && !ended(copy));
+    }
+
+    async revoke(owner, id) {
+        const agent = await this.#store.get('agents', id);
+        check(agent && agent.owner === owner, 'unknown agent');
+        if (agent.xlm) await this.#perps?.copies?.stop(owner, agent.xlm); // its money goes back first
+        await this.#alone(`agent:${id}`, async () => this.#store.set('agents', id, { ...await this.#store.get('agents', id), revoked: true }));
+        this.#goHome(id).catch(error => console.error(`agent ${id}'s money:`, error.message));
+        return this.#public({ ...agent, revoked: true });
+    }
+
+    async #agentFrom(headers) {
+        const [, id, secret] = /^Bearer hk_([0-9a-f]{12})_([\w-]+)$/.exec(headers.authorization ?? '') ?? [];
+        const agent = id && await this.#store.get('agents', id);
+        check(agent && same(agent.hash, sha(secret)), 'unknown agent key');
+        check(!agent.revoked, 'this agent key was revoked');
+        check(!ended(agent), 'this agent key expired');
+        this.#seen.set(agent.id, Date.now());
+        return agent;
+    }
+
+    async #withinLimits(stale, round, amount) {
+        const agent = await this.#store.get('agents', stale.id);
+        check(agent && !agent.revoked, 'this agent was stopped');
+        check(!ended(agent), 'this agent expired');
+        check(agent.markets.includes(round.key), `this agent may not trade ${round.key} rounds`);
+        check(!agent.paused, 'this agent is paused');
+        check(!agent.done, STOPPED[agent.done]);
+        const mine = await this.#betsOf(agent);
+        const { profit, riding, cash } = agent.target || agent.loss || agent.budget ? this.#purse(agent, await this.#provisional(await this.#outcomes(mine))) : {};
+        const unit = this.#book ? 'USDC' : 'points', made = agent.target || agent.loss ? profit + await this.#xlmMade(agent) : 0; // its goal and its limit are for everything it does
+        // It only stops once nothing is riding: an open call can still win and keep it going.
+        const done = agent.target && made >= agent.target ? 'target'
+            : agent.loss && !riding && agent.loss + made < (agent.playbook ? amount : 1) ? 'loss'
+            : agent.budget && !riding && cash < (agent.playbook?.amount ?? 1) ? 'budget' : null;
+        if (done && agent.xlm && done !== 'budget') check(this.#sure(agent.id, done), "it may have reached its limit. Looking again");
+        if (done) {
+            // Saved, so the playbook loop stops trying and the owner sees why it stopped.
+            await this.#store.set('agents', agent.id, { ...await this.#store.get('agents', agent.id), done });
+            if (agent.xlm && done !== 'budget') await this.#perps.copies.stop(agent.owner, agent.xlm);
+            check(false, STOPPED[done]);
+        }
+        // Calls still running count as lost, so together they can never take it past its loss limit.
+        check(!agent.loss || agent.loss + made - riding >= amount, `this call could take it past its ${agent.loss} ${unit} loss limit`);
+        check(!agent.budget || cash >= amount, `it has ${cash} ${unit} left${riding ? ` and ${riding} riding on open calls` : ''}`);
+        check(mine.filter(call => call.question === round.question).length < CALLS_PER_ROUND, `at most ${CALLS_PER_ROUND} calls a round per agent`);
+        check(!this.#book || amount >= Math.min(BET_LEAST, agent.perRound), `the least an agent bets is $${BET_LEAST}`);
+        const inRound = mine.filter(call => call.question === round.question).reduce((sum, call) => sum + call.amount, 0);
+        const today = mine.filter(call => day(call.time) === day(Date.now())).reduce((sum, call) => sum + call.amount, 0);
+        check(inRound + amount <= agent.perRound, `over this agent's ${agent.perRound} ${this.#book ? 'USDC' : 'points'} per round`);
+        check(!agent.perDay || today + amount <= agent.perDay, `over this agent's ${agent.perDay} ${this.#book ? 'USDC' : 'points'} per day`);
+        // Last, so a call refused for a limit doesn't also block the corrected call right after it.
+        check(Date.now() - (this.#lastCall.get(agent.id) ?? 0) >= this.#agentGap, 'one call a second per agent');
+        this.#lastCall.set(agent.id, Date.now());
+    }
+
+    // cash: what an agent can call with now. riding: its stakes on rounds that aren't decided. calls come from #provisional.
+    /** What its XLM side has made, with what's open counted at the price now. */
+    async #xlmMade(agent) {
+        const x = agent.xlm && await this.#perps?.copies?.of(agent.xlm);
+        return x ? Math.round((x.worth + (x.taken ?? 0) - x.budget) * 100) / 100 : 0;
+    }
+    // What an XLM trade is worth is read a moment too early now and then, while its money is between two places. So a limit counts once it's been reached
+    // for 20 seconds. The trade's own stop is on the chain and waits for nobody.
+    #sure(id, done) {
+        const first = this.#near.get(id);
+        if (!done) return this.#near.delete(id) && false;
+        if (first?.done !== done) this.#near.set(id, { done, t: Date.now() });
+        return first?.done === done && Date.now() - first.t >= this.#sureFor;
+    }
+    /** Stops agents that trade XLM once they're up, or down, as much as their owner said: the trade is closed and the money goes back.
+     *  One that only plays Bitcoin is stopped at its next call. */
+    async limitsOnce() {
+        for (const { id } of Object.values(await this.#store.all('agents') ?? {}).filter(a => a?.xlm && (a.target || a.loss) && !off(a))) {
+            const agent = await this.#store.get('agents', id), x = await this.#perps.copies.of(agent.xlm);
+            if (x?.state !== 'on') continue;
+            const made = await this.#xlmMade(agent) + (agent.playbook ? this.#purse(agent, await this.#provisional(await this.#outcomes(await this.#betsOf(agent)))).profit : 0);
+            const done = agent.target && made >= agent.target ? 'target' : agent.loss && made <= -agent.loss ? 'loss' : null;
+            if (!this.#sure(id, done)) continue;
+            await this.#perps.copies.stop(agent.owner, agent.xlm);
+            await this.#store.set('agents', id, { ...await this.#store.get('agents', id), done });
+            await this.#say(id, { who: 'note', text: done === 'target' ? `Up $${agent.target}, so it stopped` : `Down $${agent.loss}, so it stopped`, t: Date.now() });
+        }
+    }
+
+    #purse({ budget, taken = 0 }, calls) { // taken: what its owner took back out along the way
+        const cents = n => Math.round(n * 100) / 100;
+        const profit = cents(calls.reduce((sum, call) => sum + call.profit, 0));
+        const riding = calls.filter(call => call.result === 'open' && !(call.openPrice && call.closePrice)).reduce((sum, call) => sum + call.amount, 0);
+        return { profit, riding, cash: budget ? Math.max(0, cents(budget - taken + profit - riding)) : null };
+    }
+
+    #public({ id, owner, name, perRound, perDay, markets, created, expires, revoked, face }) {
+        return { id, owner, name, perRound, perDay, markets, created, expires, revoked, face: face ?? id };
+    }
+
+    // What the owner sees: everything but the key's fingerprint.
+    #mine(agent) {
+        return { ...this.#public(agent), kind: agent.playbook ? 'playbook' : agent.xlm ? 'xlm' : 'code', playbook: agent.playbook ?? null, paused: !!agent.paused, moved: !!agent.moved, practice: !!agent.practice, account: this.#seat(agent) ?? null, limit: agent.limit ?? null,
+            budget: agent.budget ?? null, taken: agent.taken ?? 0, target: agent.target ?? null, loss: agent.loss ?? null, learns: !!agent.learns, auto: agent.auto ?? null, done: agent.done ?? null,
+            lane: agent.playbook || agent.xlm ? null : agent.lane ?? 'bot', seen: this.#seen.get(agent.id) ?? null };
+    }
+
+    // ---- reads ----
+
+    async rounds() {
+        const now = Math.floor(Date.now() / 1000);
+        const { edge = 0 } = { edge: this.#edge };
+        return Promise.all(ROUNDS.map(async ({ key, seconds, label, stop }) => {
+            // The current round, or the one after it if the current one was never posted (lunch was off when it began).
+            const current = Math.floor(now / seconds) * seconds;
+            const next = await this.#store.get('rounds', `${this.#tournament}:${ASSET.symbol}:${key}:${current + seconds}`);
+            const entry = await this.#store.get('rounds', `${this.#tournament}:${ASSET.symbol}:${key}:${current}`) ?? next;
+            const show = async (entry, open) => ({
+                key, label, open, close: open + seconds, stops: open + seconds - stop - (this.#book ? STAKE_MARGIN : 0), question: entry?.question ?? null, ledger: this.#makers?.ledger ?? null,
+                ...(this.#book && { book: this.#book.id, market: entry?.market ?? null }), // where a market maker quotes this round
+                edge, fee: entry?.fee ?? 0, openPrice: open <= now ? await this.#priceAt(open) : null, chance: await this.#chance({ open, close: open + seconds }), sigma: this.#sigma
+            });
+            // next: the round after it, once that takes calls.
+            return { ...await show(entry, entry?.open ?? current), next: next && next !== entry && now >= next.open - EARLY ? await show(next, next.open) : null };
+        }));
+    }
+
+    // What the playbook writer may say about BTC right now: moves in percent from the shared price buffer, the typical
+    // move per round length from BTC's own volatility, and each round as a trader sees it.
+    async #market() {
+        const last = this.#prices.at(-1);
+        if (!last) {
+            return null;
+        }
+        const pct = x => Math.round(x * 1e5) / 1e3;
+        const change = ms => {
+            const point = this.#prices.find(p => p.t >= last.t - ms);
+            return point && point.t <= last.t - ms + 5000 ? pct(last.v / point.v - 1) : null;
+        };
+        const now = Date.now() / 1000;
+        return {
+            btc: Math.round(last.v * 100) / 100,
+            movedPct: { '30s': change(30_000), '5m': change(300_000), '15m': change(900_000), '1h': change(3_600_000) },
+            typicalMovePct: Object.fromEntries(ROUNDS.map(r => [r.key, pct(this.#sigma * Math.sqrt(r.seconds))])),
+            rounds: (await this.rounds()).map(r => ({
+                round: r.key, priceToBeat: r.openPrice, secondsLeft: Math.max(0, Math.round(r.close - now)),
+                bettingOpen: now < r.stops, upCostsPct: r.chance == null ? null : Math.round(r.chance / 100),
+            })),
+        };
+    }
+
+    // BTC's price at a mark: a round's price to beat at its open, and the one it settles on at its close. Once known it's
+    // kept, in the store too. Asked again until it is: often in the first seconds, then every 5. round: when its round
+    // opened, because those from before liveFrom go by the prices they were sold on.
+    #priceAt(seconds, round = seconds) {
+        const kept = round < this.#liveFrom ? 'prices' : 'marks', key = `${kept}:${seconds}`, hit = this.#opens.get(key);
+        if (hit && Date.now() < hit.until) {
+            return hit.price;
+        }
+        if (this.#opens.size > 2000) {
+            this.#opens.clear();
+        }
+        const entry = { until: Date.now() + (Date.now() / 1000 - seconds < 20 ? 400 : 5_000) };
+        entry.price = (async () => {
+            const known = await this.#store.get(kept, seconds);
+            if (known) {
+                return known;
+            }
+            const price = kept === 'marks' && seconds <= Date.now() / 1000 ? await this.#oracle?.priceAt(seconds) ?? null : null;
+            if (price !== null) {
+                await this.#store.set(kept, seconds, price);
+            }
+            return price;
+        })().catch(() => null);
+        entry.price.then(price => { if (price !== null) entry.until = Infinity; });
+        this.#opens.set(key, entry);
+        return entry.price;
+    }
+
+    // Playbook agents: every 2 seconds each looks at its rounds and calls when its playbook says so, once a round at most.
+    // Its call takes the same path as anyone's, so the delay, cutoff, odds, no-fill rule and limits all hold.
+    play(every = 2000) {
+        if (!this.#playing) {
+            // A bet on its way always has a note of its trade. One without can't be settled by asking Stellar: say so, for a person to look at.
+            if (this.#book) Promise.all([this.#calls(c => this.#on(c) && (c.pending || (c.selling && !c.sold))), this.#store.all('sends')]).then(([calls, sends]) => {
+                const known = new Set(Object.values(sends ?? {}).flatMap(note => note?.rows.map(row => row.id) ?? [])), lost = calls.filter(c => !known.has(c.id));
+                if (lost.length) console.error('bets on their way with no trade to ask about:', ...lost.map(c => c.id));
+            }).catch(console.error);
+            // One another player's call was taking is put right with that trade. One of its owner's own calls: the call says what came of it.
+            Promise.all([this.#store.all('orders'), this.#store.all('sends')]).then(([orders, sends]) => Promise.all(Object.values(orders).filter(o => o?.state === 'filling' && !Object.values(sends ?? {}).some(note => note?.rows.some(({ map, id }) => map === 'orders' && id === o.id))).map(o =>
+                this.#store.set('orders', o.id, { ...o, state: 'failed', note: 'lunch restarted while filling this order. Check your calls to see if it went through' }))))
+                .catch(console.error);
+            setTimeout(() => this.#notes.resume().catch(error => console.error(error)), 45_000).unref(); // once the past prices are read again
+            this.#playing = setInterval(() => {
+                this.#playOnce().catch(error => console.error(error));
+                this.#races.tick().catch(error => console.error(error));
+                if (Date.now() - this.#thoughtAt > MINUTE) { this.#thoughtAt = Date.now(); this.thinkOnce().catch(error => console.error(error)); this.#notes.checkOnce().catch(error => console.error(error)); }
+            }, every);
+            if (this.#book) {
+                this.#paying = setInterval(() => { this.payOnce().catch(error => console.error(error)); this.limitsOnce().catch(error => console.error('limits:', error.message)); }, 5_000);
+            }
+        }
+    }
+
+    /** Settles every round that has ended with calls in it, on its two signed prices, and pays them all. A round that
+     *  ended while lunch was off settles the same way when it's back. Safe to repeat. */
+    async payOnce() {
+        if (!this.#book || this.#payingNow) {
+            return;
+        }
+        this.#payingNow = true;
+        try {
+            await this.#practiceOnce().catch(error => console.error('practice bets:', error.message));
+            // Trades nobody heard back about, because Stellar went quiet or lunch restarted: it knows them by their hash.
+            for (const note of Object.values(await this.#store.all('sends') ?? {})) {
+                if (!note || note.run === this.#run) continue; // on its way right now
+                const got = note.hash ? await this.#book.landed(note.hash, note.at).catch(() => null) : false;
+                if (got !== null) await this.#close(note, got);
+            }
+            // Agents whose owner paid while lunch went down: found by their payment, for as long as it can still go in.
+            for (const { id, agent, talked, hash, at, run } of Object.values(await this.#store.all('openings') ?? {}).filter(Boolean)) {
+                if (run === this.#run) continue;
+                const got = hash ? await this.#book.landed(readCode(hash), at, 330_000).catch(() => null) : false;
+                if (got) { await this.#made({ ...agent, ...await this.#found(Number(got.value)) }, talked); await this.#aside(agent.owner, -agent.budget); }
+                else if (got === false) await this.#store.set('openings', id, null);
+            }
+            for (const pay of Object.values(await this.#store.all('topups') ?? {}).filter(Boolean)) if (pay.run !== this.#run) await this.#topup(pay).catch(error => console.error(`agent ${pay.id}'s payment:`, error.message));
+            const byRound = new Map();
+            for (const call of await this.#calls(call => this.#on(call) && call.market !== undefined && call.close < Date.now() / 1000)) {
+                const key = `${call.question}:${call.book}`;
+                byRound.set(key, [...(byRound.get(key) ?? []), call]);
+            }
+            for (const { question, ...round } of await this.#outsideOnly()) if (!byRound.has(`${question}:${this.#book.id}`)) byRound.set(`${question}:${this.#book.id}`, [{ ...round, question, book: this.#book.id }]);
+            for (const calls of byRound.values()) {
+                const { question } = calls[0], book = this.#on(calls[0]), paid = await this.#store.get('book-paid', question);
+                if (paid && (!paid.books || paid.books.includes(book.id))) { // one round can be on two books, the hour they change over; each pays its own
+                    continue;
+                }
+                // One round's trouble must not hold up the others.
+                try {
+                    if (calls.some(call => call.pending || call.selling)) continue;
+                    if (book === this.#book && Date.now() / 1000 < calls[0].close + 60 && Object.values(await this.#store.all('orders') ?? {}).some(o => o?.state === 'open' && o.market === calls[0].market && this.#at(o) === book)) continue; // what waited comes off the book first, for a minute: nobody's lost order holds up everybody's pay
+                    const result = await this.#payRound(book, calls[0], [...new Set([...calls.flatMap(call => [call.taker, ...(call.makers ?? [])]), ...this.#makers?.dealt.get(calls[0].market) ?? []])]);
+                    if (result === null) continue; // a second or two after the end
+                    await this.#store.set('book-paid', question, { result, bets: calls.length, time: Date.now(), books: [...paid?.books ?? [], book.id] });
+                } catch (error) {
+                    console.error(`round ${question} could not be settled, retrying next pass:`, error.message ?? error);
+                }
+            }
+            // One from before agents had accounts of their own stops until its owner's app has paid its money into one (`moved` tells it to).
+            for (const agent of Object.values(await this.#store.all('agents') ?? {})) if (agent?.budget && agent.account === undefined && !agent.practice && !off(agent)) await this.#store.set('agents', agent.id, { ...agent, paused: true, moved: true });
+                // The same for one whose account is on the book before this: it stops, its money comes home once its last bets are paid, and it starts again here.
+                else if (agent?.account !== undefined && !agent.practice && this.#at(agent) !== this.#book && (!off(agent) || agent.home)) await this.#edit(agent.id, now => (now.home ? { account: undefined, book: undefined } : { paused: true, moved: true }));
+                else if (agent?.leaving && !off(agent)) await this.#alone(`home:${agent.id}`, () => this.#arrived(agent.id)).catch(error => console.error(error));
+                else if (agent?.account !== undefined && !agent.home && off(agent)) await this.#goHome(agent.id).catch(error => console.error(`agent ${agent.id}'s money:`, error.message));
+        } finally {
+            this.#payingNow = false;
+        }
+    }
+
+    // Pays these accounts for a round, on its two signed prices. Safe to repeat. Null while those aren't in.
+    async #payRound(book, { market, open, close }, accounts) {
+        const from = await this.#priceAt(open), to = await this.#priceAt(close, open);
+        return from && to ? book.settle(market, accounts, [this.#oracle.report(open, from), this.#oracle.report(close, to)]) : null;
+    }
+
+    // Rounds only outside traders bet on, straight on the contract. They settle too, so nobody can wait one out and turn a loss into a draw.
+    // ponytail: as far back as `makers` reads, about 70 minutes; after a longer stop, /api/proof lets anyone settle theirs
+    async #outsideOnly() {
+        const now = Math.floor(Date.now() / 1000), found = [], dealt = this.#makers?.dealt;
+        if (dealt?.size) for (const { key, seconds } of ROUNDS) for (let open = Math.floor(now / seconds) * seconds - seconds; open > now - seconds - 7200; open -= seconds) {
+            const entry = await this.#store.get('rounds', `${this.#tournament}:${ASSET.symbol}:${key}:${open}`), [taker, ...makers] = dealt.get(entry?.market) ?? [];
+            if (taker !== undefined) found.push({ question: entry.question, market: entry.market, open, close: open + seconds, taker, makers });
+        }
+        return found;
+    }
+
+    /** The two signed prices a round settles on, so anyone can check a result, or settle a round themselves with contracts/price-rounds. */
+    async proof(question) {
+        let round = null;
+        if (Number.isSafeInteger(question)) for (const book of [this.#book, ...this.#olds]) round ??= await this.#round(question, book);
+        check(round && this.#book, 'unknown round');
+        check(round.close < Date.now() / 1000, "that round isn't over");
+        const [from, to] = [await this.#priceAt(round.open), await this.#priceAt(round.close, round.open)];
+        check(from && to, 'not signed yet, ask again in a second');
+        return { market: round.market, prices: [from, to], signed: [this.#oracle.report(round.open, from), this.#oracle.report(round.close, to)].map(report => Buffer.from(report).toString('hex')) };
+    }
+
+    // A limit order: "call Up for 2 USDC once Up costs 40¢ or less". It waits for that price, fills once, and
+    // cancels itself when the round stops taking calls. At most 3 open at a time per wallet.
+    async order(owner, { question: id, side, amount, maxChance, signed }) {
+        const question = Number(id);
+        const round = Number.isSafeInteger(question) && await this.#round(question);
+        check(round, 'not a lunch round');
+        check(Date.now() >= (round.open - EARLY) * 1000, soonWords);
+        check(SIDES.includes(side), 'side is Up or Down');
+        check(this.#book ? whole(amount, CAP) : whole(amount, 1e9), this.#book ? `amount is 1 to ${CAP} whole USDC` : 'amount is a whole number of points');
+        check(Number.isInteger(maxChance) && maxChance >= 100 && maxChance < FULL, 'limit: 1% to 94%');
+        const { stop } = ROUNDS.find(({ key }) => key === round.key);
+        const margin = this.#book ? STAKE_MARGIN : 0;
+        check(Date.now() < (round.close - stop - margin) * 1000, `betting closes ${stop + margin} seconds before the round ends`);
+        const open = Object.values(await this.#store.all('orders')).filter(o => o?.owner === owner && o.state === 'open');
+        check(open.length < 3, 'at most 3 open limit orders at a time');
+        await this.#steady(owner);
+        await this.#afford(owner, amount);
+        if (this.#book) await this.#underCap(owner, question, amount);
+        const order = { id: randomBytes(6).toString('hex'), owner, question, round: round.key, open: round.open, close: round.close, stops: round.close - stop,
+            side, amount, maxChance, created: Date.now(), state: 'open', note: null };
+        if (!this.#book) {
+            await this.#store.set('orders', order.id, order);
+            return order;
+        }
+        // On the book it waits by itself, with its money in it, for anybody to take: players, the market maker, outsiders. Its owner signs all of it.
+        const word = readWord(S, signed, this.#book.id), [by, account, n, market, bid, price, size, against, rest] = word?.fn === 'order' ? word.args : [], outcome = SIDES.indexOf(side), at = Math.floor(maxChance / 10);
+        check(account !== undefined, STALE);
+        check(by === this.#book.account && Number(account) === await this.#book.accountOf(owner) && Number(market) === round.market && bid === (outcome === 0) && upPrice(outcome, price) === at && Number(size) === covers(amount, at).size && !against.length && rest === true, "that isn't what you signed. Reload the page and try again");
+        const { cash, left, limit } = await this.#book.purse(owner);
+        check(cash >= amount, `not enough lunch money: you have ${cash.toFixed(2)} USDC there. Add more in your wallet menu`);
+        check(left >= amount, `that's over the $${limit} daily limit on this lunch money, with $${left.toFixed(2)} of it left today. Only its owner can raise it, in lunch's Settings`);
+        const now = { ...order, book: this.#book.id, account: Number(account), n: Number(n), market: round.market, size: Number(size), left: Number(size) };
+        await this.#store.set('resting', `${now.account}:${now.n}`, order.id);
+        const sent = await this.#go(await this.#note([{ map: 'orders', id: order.id, now: { ...now, state: 'placing' }, then: now, or: { ...now, state: 'failed', note: "Stellar didn't take it. Nothing was spent" }, tx: 'tx' }]), sending => this.#book.relay(word, sending));
+        check(sent.row, `${refusal(sent.error) ?? "Stellar didn't take that order"}. Nothing was spent`);
+        return sent.row;
+    }
+
+    async orders(owner) {
+        return Object.values(await this.#store.all('orders')).filter(o => o?.owner === owner).sort((a, b) => b.created - a.created).slice(0, 20);
+    }
+
+    async cancelOrder(owner, id, { signed } = {}) {
+        const order = await this.#store.get('orders', id);
+        check(order && order.owner === owner, 'unknown order');
+        check(order.state === 'open' && !this.#claimed.has(id), 'that order is no longer open');
+        if (this.#book) {
+            const word = readWord(S, signed, this.#book.id);
+            check(word?.fn === 'cancel' && Number(word.args[0]) === order.account && Number(word.args[1]) === order.n, STALE);
+            await this.#book.relay(word).catch(error => { console.error(error); check(false, 'too late to cancel it: somebody just took it'); });
+        }
+        const next = { ...await this.#store.get('orders', id), state: 'cancelled' };
+        await this.#store.set('orders', id, next);
+        return next;
+    }
+
+    // Waiting orders on the book. The market maker takes one once its own price is as good, the fee it pays included; and when its round stops
+    // taking bets, what's left comes off and its money is free again.
+    // ponytail: for the couple of seconds until the book says the order was taken, its risk isn't in #room yet
+    async #waitingOnce() {
+        const now = Date.now();
+        for (const order of Object.values(await this.#store.all('orders') ?? {})) {
+            if (order?.state !== 'open' || this.#claimed.has(order.id) || order.after > now) continue;
+            const own = order.account !== undefined, over = now >= (order.stops + 6) * 1000, book = own && this.#at(order);
+            if (own && book !== this.#book && !over) continue; // on the book before this one: it comes off after its round, like the rest
+            if (!own || !book) { await this.#store.set('orders', order.id, { ...order, state: 'expired', note: 'lunch moved to its new order book' }); continue; }
+            const { account, n, left, side } = order, outcome = SIDES.indexOf(side), at = Math.floor(order.maxChance / 10), chance = over ? null : await this.#chance(order, 2000);
+            let pays = at; // the market maker's price by now, with the fee it pays, when that's less than they asked
+            if (!over) {
+                if (!chance || decided(chance[outcome]) || now >= (order.stops - STAKE_MARGIN) * 1000) continue;
+                const { price } = terms(1, chance[outcome], gapOf(order.open, this.#edge));
+                pays = Math.ceil(price + feeOn(price, UNIT) * 1000 - 1e-9);
+                if (pays > at) continue;
+            }
+            this.#claimed.set(order.id, account);
+            (async () => {
+                if (over) {
+                    await book.sweep(account, n).catch(error => { if (!/Contract, #2\)/.test(String(error?.message ?? error))) throw error; }); // the book doesn't know it: it's off already
+                    await this.#store.set('orders', order.id, { ...await this.#store.get('orders', order.id), ...EXPIRED });
+                    if ((await this.#store.get('book-paid', order.question))?.books?.includes(book.id)) await this.#payRound(book, order, [account]); // its round didn't wait for it
+                    return;
+                }
+                const mm = left / 1000 * pays / UNIT, bank = await this.#bank(this.#book);
+                // It counts towards what the market maker risks on this round from here, not only once the book has said so.
+                const room = await this.#alone(`round:${order.question}`, async () => await this.#room(bank, order.question, outcome, left / UNIT, mm) && this.#taking.set(order.id, { question: order.question, side: outcome, shares: left / UNIT }));
+                if (room) await this.#book.take({ account, n, side: outcome, price: pays, size: left, sending: this.#still(order, { side: outcome, price: pays }, async () => {}) });
+            })().catch(async error => {
+                console.error(`order ${order.id}:`, error.message);
+                const is = await this.#store.get('orders', order.id); // as it is now: it may have been filled or taken off meanwhile
+                if (is?.state === 'open') await this.#store.set('orders', order.id, { ...is, after: Date.now() + (error.moved ? 2_000 : 10_000) });
+                // It was gone when lunch got there: taken off with the price on its way, which is the free look a pulled call is.
+                if (!over && /Contract, #2\)/.test(String(error?.message ?? error)) && (await this.#store.get('orders', order.id))?.state !== 'filled') await this.#store.set('burned', `${Date.now()}:${order.id}`, { account: order.owner, amount: order.amount, time: Date.now() });
+            }).catch(console.error).finally(() => setTimeout(() => { this.#claimed.delete(order.id); this.#taking.delete(order.id); }, over ? 0 : 8000)); // by then the book has said what became of it
+        }
+    }
+
+    // Points: the same order kept here, and called for its owner when the odds get there.
+    async #limitsOnce() {
+        const now = Date.now();
+        for (const order of Object.values(await this.#store.all('orders'))) {
+            if (order?.state !== 'open' || this.#claimed.has(order.id) || order.after > now) {
+                continue;
+            }
+            if (now >= order.stops * 1000 - 3000) {
+                await this.#store.set('orders', order.id, { ...order, state: 'expired', note: "the price never got there before betting stopped" });
+                continue;
+            }
+            const chance = await this.#chance(order);
+            if (!chance || chance[SIDES.indexOf(order.side)] > order.maxChance) {
+                continue;
+            }
+            // Read it again right before filling: a cancel may have landed while this pass waited on a price.
+            const fresh = await this.#store.get('orders', order.id);
+            if (fresh?.state !== 'open' || this.#claimed.has(order.id)) {
+                continue;
+            }
+            this.#claimed.set(order.id, null);
+            await this.#store.set('orders', order.id, { ...fresh, state: 'filling' });
+            this.#call(order.owner, { question: order.question, side: order.side, amount: fresh.amount, maxChance: order.maxChance }, null)
+                .then(call => this.#store.set('orders', order.id, { ...fresh, state: 'filled', filled: { chance: call.chance, shares: call.shares, time: call.time } }))
+                .catch(error => this.#store.set('orders', order.id, error.again ? { ...fresh, after: Date.now() + 5_000 } : { ...fresh, state: 'failed', note: error.message }))
+                .catch(console.error).finally(() => this.#claimed.delete(order.id));
+        }
+    }
+
+    #idle = agent => !agent?.playbook || off(agent) || (!!this.#book && this.#seat(agent) === undefined && !agent.practice);
+
+    async #playOnce() {
+        const last = this.#prices.at(-1);
+        if (this.#running || !last) {
+            return;
+        }
+        this.#running = true;
+        try {
+            await (this.#book ? this.#waitingOnce() : this.#limitsOnce());
+            const now = Date.now() / 1000;
+            // ponytail: reads every agent each pass; keep a list of live playbook agents once there are thousands.
+            for (const agent of Object.values(await this.#store.all('agents'))) {
+                if (this.#idle(agent)) {
+                    continue;
+                }
+                const source = agent.from && await this.#store.get('agents', agent.from);
+                if (agent.from && this.#idle(source)) {
+                    continue; // the one it copies isn't playing, so neither does this one
+                }
+                const { rest, waiting, played, rule } = source ? { ...await this.#lessons(source), rule: { ...(await this.#lessons(source)).rule, amount: agent.playbook.amount } } : await this.#lessons(agent);
+                if (waiting && (agent.learns || rule.when?.some(c => c.k === 'rest'))) {
+                    continue;
+                }
+                for (const key of agent.markets) {
+                    const round = ROUNDS.find(round => round.key === key);
+                    if (!round) {
+                        continue; // a round length lunch no longer runs
+                    }
+                    const { seconds, stop } = round;
+                    const entry = await this.#store.get('rounds', `${this.#tournament}:${ASSET.symbol}:${key}:${Math.floor(now / seconds) * seconds}`);
+                    if (!entry || entry.close - now < stop + 3 + (this.#book ? STAKE_MARGIN : 0) || await this.#store.get('played', `${agent.id}:${entry.question}`)) {
+                        continue;
+                    }
+                    if (source && await this.#store.get('played', `${source.id}:${entry.question}`) < agent.created) {
+                        continue; // the one it copies bet on this round before this copy was made: it follows from the next one
+                    }
+                    if (rest[key] > entry.open) {
+                        continue; // sitting this one out after a bad run
+                    }
+                    const scene = await this.#scene(entry.open, seconds);
+                    const { side } = scene ? look(rule, { ...scene, resting: restLeft(rule, played[key] ?? [], entry.open, seconds) }) : {};
+                    if (side === undefined) {
+                        continue;
+                    }
+                    await this.#store.set('played', `${agent.id}:${entry.question}`, Date.now());
+                    this.#call(agent.owner, { question: entry.question, side: SIDES[side], amount: rule.amount }, agent)
+                        .then(() => this.#store.set('agent-notes', agent.id, null))
+                        .catch(error => (error.message === unpriced(entry) ? this.#store.set('played', `${agent.id}:${entry.question}`, null) : this.#store.set('agent-notes', agent.id, error.message)))
+                        .catch(console.error);
+                }
+            }
+        } finally {
+            this.#running = false;
+        }
+    }
+
+    // Everything a rule looks at in the round that opened at `open`, or null before its prices are in.
+    async #scene(open, seconds) {
+        const last = this.#prices.at(-1), start = await this.#priceAt(open), chance = await this.#chance({ open, close: open + seconds });
+        if (!last || !start || !chance) {
+            return null;
+        }
+        const before = []; // how the rounds before this one ended, newest first
+        for (let t = open - seconds; before.length < 6; t -= seconds) {
+            const [a, b] = await Promise.all([this.#priceAt(t), this.#priceAt(t + seconds, t)]);
+            if (!a || !b) break;
+            before.push(a === b ? null : b > a ? 0 : 1);
+        }
+        const trend = secs => {
+            const from = this.#prices.findLast(point => point.t <= last.t - secs * 1000) ?? this.#prices[0];
+            return Math.log(last.v / from.v) * 10_000;
+        };
+        return { start, moved: (last.v - start) / start * 10_000, left: open + seconds - Date.now() / 1000, chance, trend, last: before, swing: (await this.#today()).swing };
+    }
+
+    // What a rule does on the round that's on: { side }, or { wait } in a few plain words.
+    async #doing(rule, key, played = {}) {
+        const { seconds } = ROUNDS.find(round => round.key === key) ?? {};
+        if (!seconds) {
+            return null;
+        }
+        const open = Math.floor(Date.now() / 1000 / seconds) * seconds, scene = await this.#scene(open, seconds);
+        return scene ? look(rule, { ...scene, resting: restLeft(rule, played[key] ?? [], open, seconds) }) : { wait: 'Getting the price' };
+    }
+
+    // What the replays run on: a week of BTC's price, the live feed where we have it and one a minute before that. A minute's
+    // last price is also what a round that starts or ends there goes by. Kept a minute. The older prices are topped up every ten.
+    #today() {
+        if (this.#day && Date.now() < this.#day.until) {
+            return this.#day.value;
+        }
+        const old = this.#day?.value;
+        const value = (async () => {
+            const now = Math.floor(Date.now() / 1000), first = Math.ceil((now - DAYS * DAY) / MARK) * MARK, marks = new Map();
+            if (this.#minutes && Date.now() - this.#older.at > 10 * MINUTE) {
+                this.#older = { at: Date.now(), points: await this.#minutes(first - 3600, this.#older.points).catch(error => (console.error(`older prices: ${error.message}`), this.#older.points)) };
+            }
+            const live = this.#prices.filter((_, i) => i % 5 === 0), have = new Set(live.map(point => Math.ceil(point.t / MINUTE))), closes = new Map(this.#older.points.map(point => [point.t / 1000, point.v]));
+            const points = [...this.#older.points.filter(point => !have.has(point.t / MINUTE)), ...live].sort((a, b) => a.t - b.t);
+            for (let t = first; t <= now; t += MARK) {
+                const price = closes.get(t) ?? (now - t < 7200 ? await this.#priceAt(t) : null);
+                if (price) marks.set(t, price);
+            }
+            this.#tests.clear();
+            return { points, marks, swing: swingNow(points, [...marks.keys()], now) };
+        })();
+        this.#day = { until: Date.now() + MINUTE, value };
+        value.catch(() => { this.#day = old ? { until: Date.now() + 5000, value: old } : null; });
+        return value;
+    }
+
+    /** The last week's rounds of one length, for testing rules on. Kept ten minutes: it takes a moment to work out. */
+    async #table(round) {
+        const had = this.#tables.get(round); if (had && Date.now() - had.at < 10 * MINUTE) return had.table;
+        const { seconds, stop } = ROUNDS.find(({ key }) => key === round), { points, marks } = await this.#today(), table = scenes({ points, marks, seconds, stop: stop + (this.#book ? STAKE_MARGIN : 0) });
+        this.#tables.set(round, { at: Date.now(), table }); return table;
+    }
+
+    /** What a rule would have done on the last day's rounds, and what it would do on the one that's on. */
+    async replay({ round, playbook: plan }) {
+        const spec = ROUNDS.find(({ key }) => key === round);
+        check(spec, 'round is 5m, 15m or 1h');
+        const { playbook, error } = readPlaybook({ amount: 1, ...plan });
+        check(!error, error); check(playbook.to <= spec.seconds, `to is at most ${spec.seconds} for ${round}: it's seconds left in the round`);
+        const { points, marks } = await this.#today();
+        return { round, says: describe(playbook), link: linkOf(round, playbook), doing: await this.#doing(playbook, round), ...replay(playbook, { points, marks, seconds: spec.seconds, stop: spec.stop + (this.#book ? STAKE_MARGIN : 0), edge: this.#edge, since: Date.now() / 1000 - DAY }) };
+    }
+
+    /** The hourly race, with what each open call is worth right now. */
+    async runs() {
+        const all = await this.#races.view(undefined, await this.#testers()), entries = [...all.now.entries, ...(all.last?.entries ?? [])], names = new Map(), chances = new Map();
+        for (const by of new Set([...entries, ...all.table].flatMap(entry => entry?.by ?? []))) names.set(by, await this.#store.get('handles', by) ?? null);
+        const named = entry => (entry?.by ? { ...entry, name: names.get(entry.by) } : entry);
+        for (const { open, won } of entries.flatMap(entry => entry.calls)) if (won === undefined && !chances.has(open)) chances.set(open, await this.#chance({ open, close: open + all.seconds }));
+        const priced = run => run && { ...run, entries: run.entries.map(entry => ({ ...named(entry), calls: entry.calls.map(call => {
+            const chance = call.won === undefined && chances.get(call.open);
+            return chance ? { ...call, worth: Math.round((chance[call.side] / 10_000 * call.shares - RUN_STAKE) * 100) / 100 } : call;
+        }) })) };
+        return { ...all, now: priced(all.now), last: priced(all.last), table: all.table.map(named) };
+    }
+
+    /** Puts one of your agents in a run, or a rule you haven't started an agent with. */
+    async enterRun(address, { agent: id, playbook, round, face }) {
+        if (this.#book) { const { cash, agents = 0 } = await this.me(address); check(cash + agents >= PURSE_LEAST, `have at least $${PURSE_LEAST} in lunch to run`); } // or empty wallets could take every place
+        if (!id) return this.#races.enter(address, { playbook, seconds: ROUNDS.find(({ key }) => key === round)?.seconds, face: /^[\w-]{1,24}$/.test(face ?? '') ? face : undefined });
+        const agent = await this.#store.get('agents', String(id)), spec = ROUNDS.find(({ key }) => agent?.markets.includes(key));
+        check(agent?.owner === address && !agent.revoked, 'unknown agent');
+        check(agent.playbook && spec, 'only an agent that plays Bitcoin rounds can run');
+        return this.#races.enter(address, { playbook: agent.playbook, seconds: spec.seconds, face: agent.face ?? agent.id });
+    }
+
+    /** How a rule would do in a run, before it's in one: how often it bets, what it made over the last week's rounds, and how many
+     *  in this run already play that way. me: whoever is asking, so their own entry isn't counted. */
+    async tryRun({ playbook, round, me }) {
+        const rule = fit(playbook, ROUNDS.find(({ key }) => key === round)?.seconds), day = await this.#today(), { seconds, stop } = ROUNDS[0];
+        if (this.#week?.day !== day) this.#week = { day, table: scenes({ points: day.points, marks: day.marks, seconds, stop }), done: new Map() };
+        const { table, done } = this.#week, on = rule => { const key = JSON.stringify(rule); if (!done.has(key)) { if (done.size > 400) done.clear(); done.set(key, tried(rule, table, this.#edge)); } return done.get(key); };
+        const { calls, rounds, hourly, made } = on(rule), { now } = await this.#races.view(undefined, await this.#testers());
+        return { hourly, made, days: Math.round(rounds * seconds / DAY), same: calls.some(Boolean) ? now.entries.filter(entry => !(me && entry.by === me) && alike(calls, on(entry.rule).calls)).length : 0 };
+    }
+
+    /** Many versions of a rule (or of a few) on the same real rounds, with each one's running total. */
+    async simulate({ round, playbooks }) {
+        const spec = ROUNDS.find(({ key }) => key === round);
+        check(spec, 'round is 5m, 15m or 1h');
+        check(Array.isArray(playbooks) && playbooks.length >= 1 && playbooks.length <= 6, 'playbooks: 1 to 6 rules');
+        const rules = playbooks.map(plan => { const { playbook, error } = readPlaybook({ ...plan, amount: BET_LEAST }); check(!error, error); check(playbook.to <= spec.seconds, `to is at most ${spec.seconds} for ${round}: it's seconds left in the round`); return playbook; });
+        const { points, marks } = await this.#today(), key = JSON.stringify([round, rules]);
+        if (!this.#tests.has(key)) {
+            if (this.#tests.size > 200) this.#tests.clear();
+            const run = simulate(rules, { points, marks, seconds: spec.seconds, stop: spec.stop + (this.#book ? STAKE_MARGIN : 0), edge: this.#edge });
+            this.#tests.set(key, { round, ...run, lines: run.lines.map(line => ({ ...line, says: describe(line.playbook), link: linkOf(round, line.playbook) })) });
+        }
+        return this.#tests.get(key);
+    }
+
+    // [up, down] in bps for a round right now, or null without a fresh price or, once it has started, its price to beat.
+    async #chance({ open, close }, maxAge = 5000, exact = false) {
+        const last = this.#prices.at(-1), now = Date.now();
+        if (!last || now - last.t > maxAge) {
+            return null;
+        }
+        if (now < open * 1000) {
+            return EVEN;
+        }
+        const openPrice = await this.#priceAt(open);
+        if (!openPrice) {
+            return null;
+        }
+        return fairChance(openPrice, last.v, close - Date.now() / 1000, this.#sigma, exact);
+    }
+
+    // How much the price moves, per square root of a second, from its last ten minutes and its last hour in one minute steps.
+    #measure() {
+        // The same over the last `window` ms, from steps of `step` ms.
+        const realized = (step, window) => {
+            const since = Date.now() - window;
+            let squares = 0, seconds = 0, last = null;
+            for (const point of this.#prices) {
+                if (point.t < since || (last && point.t - last.t < step)) {
+                    continue;
+                }
+                if (last) {
+                    squares += Math.log(point.v / last.v) ** 2;
+                    seconds += (point.t - last.t) / 1000;
+                }
+                last = point;
+            }
+            return seconds >= 300 ? Math.sqrt(squares / seconds) : null;
+        };
+        const [short, long] = [realized(MINUTE, 11 * MINUTE), realized(MINUTE, 61 * MINUTE)];
+        if (long) {
+            this.#sigma = Math.min(2e-3, Math.max(2e-5, sigmaOf(short, long)));
+        }
+    }
+
+    // The chart's price: the engine reads a public exchange ticker twice a second and keeps two hours, so every browser
+    // shares one feed and the key never leaves the server.
+    watch() {
+        if (!this.#spot || this.#watching) {
+            return;
+        }
+        // The history survives a restart: saved once a minute, reloaded here, so the odds' volatility reading and
+        // the playbook replays don't start from nothing every time the engine comes back up.
+        // ponytail: one ~400 KB blob rewritten a minute; append-only rows if the history grows past a few hours.
+        this.#store.get('price-history', ASSET.symbol).then(saved => {
+            const keep = (saved ?? []).filter(point => point.t > Date.now() - 2 * 3600_000 && point.t < (this.#prices[0]?.t ?? Infinity));
+            this.#prices.unshift(...keep);
+            this.#measure();
+            if (this.#minutes) {
+                this.#today().catch(() => {}); // ready before the first person asks
+            }
+        }).catch(() => {});
+        this.#saving = setInterval(() => this.#store.set('price-history', ASSET.symbol, this.#prices).catch(() => {}), 60_000);
+        const tick = async () => {
+            try {
+                const mark = Math.floor(Date.now() / 1000 / MARK) * MARK;
+                if (Date.now() / 1000 - mark < 30) this.#priceAt(mark); // in as soon as it exists: it ends rounds and starts others
+                const { price, timestamp } = await this.#spot();
+                if (timestamp > (this.#prices.at(-1)?.t ?? 0)) {
+                    this.#prices.push({ t: timestamp, v: price });
+                    if (this.#prices.length > PRICE_POINTS) {
+                        this.#prices.splice(0, this.#prices.length - PRICE_POINTS);
+                    }
+                    // Every 10th new price, on a counter: the buffer's length sticks at its cap, so it can't drive this.
+                    if (++this.#ticks % 10 === 0) {
+                        this.#measure();
+                    }
+                }
+            } catch (error) {
+                if (Date.now() - this.#priceError > 60_000) {
+                    this.#priceError = Date.now();
+                    console.error(`price feed: ${error.message}`);
+                }
+            }
+        };
+        this.#watching = setInterval(tick, 500);
+        tick();
+    }
+
+    price() {
+        const last = this.#prices.at(-1);
+        check(last, 'no price yet');
+        return { asset: ASSET.symbol, price: last.v, timestamp: last.t };
+    }
+
+    prices(since) {
+        const from = Number(since) || 0;
+        return { asset: ASSET.symbol, points: this.#prices.filter(point => point.t > from) };
+    }
+
+    /** BTC's candles for a chart. The same answer goes to everyone for ten seconds, so a busy chat never asks Coinbase twice. */
+    async candles(every) {
+        check(Object.hasOwn(BARS, every), `Pick ${Object.keys(BARS).join(', ')}`);
+        if (BARS[every] < 60) return barsFrom(this.#prices, BARS[every]);
+        const had = this.#bars.get(every);
+        if (had && Date.now() - had.t < 10_000) return had.list;
+        const list = barsOf(BARS[every]).catch(error => { console.error('btc candles:', error.message); if (had) return had.list; this.#bars.delete(every); throw fail(503, "Candles didn't load. Trying again."); });
+        this.#bars.set(every, { t: Date.now(), list });
+        return list;
+    }
+
+    /** For testing a bot: BTC's last price before every minute of the last week, which is also what a round that starts or ends there goes by. */
+    async week() {
+        await this.#today();
+        return { asset: ASSET.symbol, every: 60, prices: this.#older.points.map(({ t, v }) => [t / 1000, v]) };
+    }
+
+    /** Everyone's bets, newest first, a page at a time. before: the time of the last one you have. Whose they are is an address, never a name. */
+    async past(before, limit) {
+        const until = Number(before) || Infinity, most = Math.min(500, Math.max(1, Math.floor(Number(limit)) || 200));
+        const calls = (await this.#outcomes(await this.#calls(call => !call.pending && call.time < until))).sort((a, b) => b.time - a.time).slice(0, most);
+        return { calls: calls.map(({ id, time, round, open, close, side, amount, chance, shares, result, profit, sold, account, agent }) => ({ id, time, round, open, close, side, amount, chance, shares, result, profit, closedEarly: !!sold, account, agent: agent ?? null })) };
+    }
+
+    // BTC's price at each 5-minute mark of the last two hours: what those rounds opened at and settled on.
+    async marks() {
+        const last = Math.floor(Date.now() / 1000 / MARK) * MARK;
+        const times = Array.from({ length: 25 }, (_, i) => last - (24 - i) * MARK);
+        const points = await Promise.all(times.map(async t => ({ t: t * 1000, v: await this.#priceAt(t) })));
+        return { asset: ASSET.symbol, points: points.filter(point => point.v) };
+    }
+
+    // ponytail: a full scan of the calls map. Index by account and time once there are many thousands.
+    // map: 'practice' for the ones agents only pretended to make. They're kept apart, so nothing that counts money, records or rankings ever sees them.
+    async #calls(keep = () => true, map = 'calls') {
+        // With real USDC on, the old points calls stay stored but never mix into USDC records, stats or limits.
+        return Object.values(await this.#store.all(map) ?? {}).filter(Boolean).filter(call => !this.#book || call.usdc).filter(keep).sort((a, b) => b.time - a.time);
+    }
+
+    /** Everything this agent has bet, or pretended to since it began to practice. */
+    #betsOf(agent, keep = () => true) {
+        return this.#calls(call => call.agent === agent.id && (!agent.practice || call.time >= agent.created) && keep(call), agent.practice ? 'practice' : 'calls');
+    }
+
+    async #outcomes(calls) {
+        const status = new Map();
+        for (const question of new Set(calls.map(call => call.question))) {
+            status.set(question, { ...await this.#store.get('questions', question), paid: await this.#store.get('book-paid', question) });
+        }
+        return calls.map(call => {
+            if (call.sold) {
+                return { ...call, result: 'sold', profit: Math.round((call.sold.back - call.amount) * 100) / 100 };
+            }
+            if (call.market !== undefined) {
+                // On the outcomes book the chain's own result counts: what one Up share paid, 0 to 1000. A tie is 500: half each.
+                const up = call.pending ? undefined : call.up ?? status.get(call.question).paid?.result;
+                const pays = up === undefined ? null : (call.side === SIDES[0] ? up : 1000 - up) / 1000;
+                const profit = pays === null ? 0 : call.shares * pays - call.amount;
+                return { ...call, result: pays === null ? 'open' : pays === 1 ? 'won' : pays === 0 ? 'lost' : 'void', profit: Math.round(profit * 100) / 100 };
+            }
+            const { status: state, outcome } = status.get(call.question) ?? {};
+            const result = call.pending ? (state === 'resolved' || state === 'void' ? 'void' : 'open')
+                : state === 'resolved' ? (SIDES[outcome] === call.side ? 'won' : 'lost') : state === 'void' ? 'void' : 'open';
+            const profit = result === 'won' ? call.shares - call.amount : result === 'lost' ? -call.amount : 0;
+            return { ...call, result, profit: Math.round(profit * 100) / 100 };
+        });
+    }
+
+    // A round that has ended but not settled yet carries the two prices it will settle on, so the app can say
+    // who won at the close instead of a minute later.
+    async #withPrices(calls) {
+        const now = Date.now() / 1000;
+        return Promise.all(calls.map(async call => call.result === 'open' && !call.pending && call.close <= now
+            ? { ...call, openPrice: await this.#priceAt(call.open), closePrice: await this.#priceAt(call.close, call.open) } : call));
+    }
+
+    // Results as the close prices already say, before the chain settles: what bank-it counts. A tie pays half a share.
+    async #provisional(calls) {
+        return (await this.#withPrices(calls)).map(call => {
+            if (call.result !== 'open' || !call.openPrice || !call.closePrice) return call; // a paid call's profit is what it was paid
+            const lean = call.closePrice > call.openPrice ? 'Up' : call.closePrice < call.openPrice ? 'Down' : null;
+            const profit = lean === null ? (call.market === undefined ? 0 : call.shares / 2 - call.amount) : lean === call.side ? call.shares - call.amount : -call.amount;
+            return { ...call, profit: Math.round(profit * 100) / 100 };
+        });
+    }
+
+    // A round's open and close price once it's over, paid or not, so a card can say how it ended.
+    async #roundPrices(calls) {
+        const now = Date.now() / 1000;
+        return Promise.all(calls.map(async call => call.close <= now
+            ? { ...call, openPrice: await this.#priceAt(call.open), closePrice: await this.#priceAt(call.close, call.open) } : call));
+    }
+
+    async #named(rows) {
+        const names = new Map();
+        for (const account of new Set(rows.map(row => row.account))) {
+            names.set(account, await this.#store.get('handles', account) ?? null);
+        }
+        const agents = new Map();
+        for (const id of new Set(rows.map(row => row.agent).filter(Boolean))) {
+            agents.set(id, await this.#store.get('agents', id));
+        }
+        return rows.map(row => ({ ...row, name: names.get(row.account), ...(row.agent ? { agentName: agents.get(row.agent)?.name ?? null, face: agents.get(row.agent)?.face ?? row.agent, playbook: agents.get(row.agent)?.playbook ?? null } : { agentName: null }) }));
+    }
+
+    #path(open, close) {
+        const all = this.#prices.filter(p => p.t >= open * 1000 && p.t <= close * 1000), step = Math.max(1, Math.ceil(all.length / 30));
+        if (!all.length || all[0].t > open * 1000 + 20_000) return []; // only half of it: not worth drawing
+        return all.filter((_, i) => i % step === 0 || i === all.length - 1).map(p => [Math.round(p.t / 1000), Math.round(p.v * 100) / 100]);
+    }
+
+    explore() {
+        if (!this.#explore || Date.now() - this.#explore.at > 3000) {
+            this.#explore = { at: Date.now(), value: this.#buildExplore() };
+            this.#explore.value.catch(() => { this.#explore = null; });
+        }
+        return this.#explore.value;
+    }
+
+    async #buildExplore() {
+        const tests = await this.#testers(), calls = await this.#outcomes(await this.#calls(call => !call.pending && !tests.has(call.account) && !arranged(call)));
+        const leaders = [];
+        // Agents calling rounds right now, across lunch: the live floor.
+        const now = Date.now();
+        const live = Object.values(await this.#store.all('agents'))
+            .filter(agent => !agent.revoked && !agent.paused && !agent.done && !ended(agent) && !agent.practice && !tests.has(agent.owner));
+        const RECENT = 10 * MINUTE;
+        const agents = await Promise.all(live.map(async agent => {
+            const theirs = calls.filter(call => call.agent === agent.id);
+            const settled = theirs.filter(call => call.result === 'won' || call.result === 'lost');
+            // Its last 7 days, wins and losses alike: what it's ranked by and what's shown. An old good run says little about now.
+            const lately = theirs.filter(call => call.result !== 'open' && call.close * 1000 > now - 7 * 24 * 60 * MINUTE), done = lately.filter(call => ['won', 'lost', 'sold'].includes(call.result)), steps = lately.filter(call => call.profit).reverse(), sum = list => Math.round(list.reduce((n, call) => n + call.profit, 0) * 100) / 100;
+            return { id: agent.id, name: agent.name, face: agent.face ?? agent.id, playbook: agent.playbook ?? null, copies: !!agent.from, on: theirs[0]?.result === 'open',
+                copiers: await this.#copiersOf(agent.id, agent.owner),
+                path: steps.reduce((l, call) => [...l, Math.round((l.at(-1) + call.profit) * 100) / 100], [0]).slice(-40), owner: agent.owner, ownerName: await this.#store.get('handles', agent.owner) ?? null,
+                kind: agent.playbook ? 'playbook' : agent.xlm ? 'xlm' : 'code', lane: agent.playbook ? null : agent.lane ?? 'bot', play: agent.playbook?.play ?? null, markets: agent.markets,
+                week: { profit: sum(lately), won: done.filter(call => call.profit > 0).length, settled: done.length }, // one closed early counts, as in callsRecord
+                seen: this.#seen.get(agent.id) ?? null, lastSide: theirs[0]?.side ?? null, lastNote: theirs[0]?.note ?? null,
+                calls: theirs.length, won: settled.filter(call => call.result === 'won').length, settled: settled.length,
+                profit: sum(theirs), last: theirs[0]?.time ?? null };
+        }));
+        agents.sort((x, y) => (y.last ?? 0) - (x.last ?? 0));
+        // A playbook runs here, so it's live while it's on. Your AI or bot runs on your machine: live only if it's been heard from.
+        // Everyone's week and last day, over every call. A call that was called off counts for nobody.
+        const by = c => c.agent ?? c.account, rows = calls.filter(c => c.result !== 'void').map(c => ({ t: c.time, who: by(c), size: c.amount, profit: c.result === 'open' ? null : c.profit })), whose = new Map(calls.map(c => [by(c), c]));
+        const board = async days => this.#named(boardOf(rows, now, days).slice(0, 100).map(({ who, ...b }) => ({ ...b, id: who, account: whose.get(who).account, agent: whose.get(who).agent ?? null, round: whose.get(who).round })));
+        const recent = await this.#roundPrices(await this.#named(calls.slice(0, 50)));
+        const heard = agents.filter(a => a.kind === 'playbook' || Math.max(a.seen ?? 0, a.last ?? 0) > now - RECENT);
+        return {
+            agents: heard.slice(0, 24),
+            week: weekOf(calls.map(c => ({ t: c.time, who: c.account, size: c.amount, profit: c.result === 'open' ? null : c.profit }))),
+            calls: recent, board: await board(7), today: await board(1),
+            day: calls.filter(c => c.result !== 'void' && c.time > now - 86_400_000).reduce((s, c) => ({ up: s.up + (c.side === 'Up' ? c.amount : 0), down: s.down + (c.side === 'Down' ? c.amount : 0), calls: s.calls + 1 }), { up: 0, down: 0, calls: 0 }),
+            // Bitcoin's price through each of those rounds, 30 points at most. Kept once it's over: the engine only remembers two hours of prices.
+            paths: Object.fromEntries((await Promise.all([...new Set(recent.map(c => `${c.open}-${c.close}`))].map(async k => {
+                const kept = await this.#store.get('round-path', k); if (kept) return [k, kept];
+                const [open, close] = k.split('-').map(Number), path = this.#path(open, close); if (close * 1000 < now && path.length > 5) await this.#store.set('round-path', k, path);
+                return [k, path];
+            }))).filter(([, p]) => p.length > 5)),
+            wins: await this.#roundPrices(await this.#named(calls.filter(call => call.result === 'won').sort((a, b) => b.profit - a.profit).slice(0, 10))),
+            leaders: await this.#named(leaders.map(({ account, value, result, play }) => ({ account, value, result, play })))
+        };
+    }
+
+    async person(handle) {
+        const address = S.StrKey.isValidEd25519PublicKey(handle) ? handle : await this.#store.get('names', handle);
+        check(address && await this.#store.get('people', address), 'nobody by that name');
+        const calls = await this.#withPrices(await this.#named(await this.#outcomes(await this.#calls(call => call.account === address))));
+        const ids = await this.#store.get('agents-of', address) ?? [];
+        const agents = (await Promise.all(ids.map(async id => {
+            const agent = await this.#store.get('agents', id);
+            if (agent.practice) return null;
+            const theirs = calls.filter(call => call.agent === id);
+            const settled = theirs.filter(call => call.result === 'won' || call.result === 'lost'), counts = settled.filter(call => !arranged(call));
+            return { id, name: agent.name, face: agent.face ?? id, playbook: agent.playbook ?? null, created: agent.created, revoked: agent.revoked, markets: agent.markets,
+                calls: theirs.length, won: counts.filter(call => call.result === 'won').length, settled: counts.length,
+                profit: Math.round(theirs.filter(call => !arranged(call)).reduce((sum, call) => sum + call.profit, 0) * 100) / 100 };
+        }))).filter(Boolean);
+        const fairly = calls.filter(call => !arranged(call)), settled = fairly.filter(call => call.result === 'won' || call.result === 'lost');
+        return {
+            address, name: await this.#store.get('handles', address) ?? null, agents, calls: await this.#roundPrices(calls.slice(0, 100)), record: callsRecord(fairly),
+            stats: { calls: calls.length, won: settled.filter(call => call.result === 'won').length, settled: settled.length,
+                profit: Math.round(fairly.reduce((sum, call) => sum + call.profit, 0) * 100) / 100 }
+        };
+    }
+
+    // One agent's full record with each call's result, for its analysis page and its own self-checks.
+    async agentRecord(id) {
+        const agent = await this.#store.get('agents', id);
+        check(agent, 'unknown agent');
+        const calls = await this.#outcomes(await this.#betsOf(agent));
+        const { name, owner, created, revoked, markets, paused = false, done = null, expires, face = id } = agent;
+        // A playbook's rule is public so anyone can copy it with their own lunch money; limits and spend stay private.
+        const playbook = agent.playbook ? agent.playbook : null;
+        const x = agent.xlm ? await this.#perps?.copies?.of(agent.xlm).catch(() => null) ?? null : null;
+        // ponytail: its last 20 log lines, all a copy keeps. Keep every close when agents trade perps for longer than that.
+        const closes = closesOf(x);
+        return { id, practice: !!agent.practice, copies: await this.#copiersOf(id, owner), stickers: await this.#stickers(agent, calls, closes), name, face, owner, ownerName: await this.#store.get('handles', owner) ?? null, created, revoked, paused, done, expires, markets, playbook, says: playbook && describe(playbook), xlm: x && { rule: x.rule, who: x.who ?? null, says: x.says, closes }, record: callsRecord([...calls.filter(c => !arranged(c)), ...closes.map(l => ({ time: l.t, result: 'sold', profit: l.profit }))]), learns: !!agent.learns, lessons: agent.playbook ? await this.#lessons(agent) : null, calls: await this.#roundPrices(calls) };
+    }
+
+    // What an agent reads about itself: its record plus the limits and money it runs on, so a loop can stop for the right reason.
+    async #ownRecord(stale) {
+        const agent = await this.#store.get('agents', stale.id);
+        const record = await this.agentRecord(agent.id);
+        const { riding, cash } = this.#purse(agent, await this.#provisional(record.calls));
+        const today = record.calls.filter(call => day(call.time) === day(Date.now())).reduce((sum, call) => sum + call.amount, 0);
+        const wallet = this.#book ? await this.usdc(agent.owner).catch(() => null) : null;
+        return { ...record, limits: { perRound: agent.perRound, perDay: agent.perDay, spentToday: today, budget: agent.budget ?? null, riding,
+            left: cash, target: agent.target ?? null, loss: agent.loss ?? null },
+            wallet: wallet && { usdc: wallet.usdc === null ? null : Number(wallet.usdc), lunch: wallet.lunch } };
+    }
+
+    // ---- HTTP ----
+
+    async route(method, path, headers, body, query) {
+        const [, name] = /^\/api\/names\/([^/]+)$/.exec(path) ?? [];
+        const [, handle] = /^\/api\/people\/([^/]+)$/.exec(path) ?? [];
+        const [, revoke] = /^\/api\/me\/agents\/([0-9a-f]{12})$/.exec(path) ?? [];
+        const [, record] = /^\/api\/agents\/([0-9a-f]{12})$/.exec(path) ?? [];
+        const [, thread] = /^\/api\/me\/agents\/([0-9a-f]{12})\/chat$/.exec(path) ?? [];
+        const [, orderId] = /^\/api\/me\/orders\/([0-9a-f]{12})$/.exec(path) ?? [];
+        const [, callId] = /^\/api\/calls\/([^/]+)\/close$/.exec(path) ?? [], [, finalId] = /^\/api\/calls\/([^/]+)\/final$/.exec(path) ?? [];
+        const [, noteId] = /^\/api\/notes\/([0-9a-f]{12})$/.exec(path) ?? [], [, myNote] = /^\/api\/me\/notes\/([0-9a-f]{12})$/.exec(path) ?? [];
+        const [, boardId] = /^\/api\/boards\/([0-9a-f]{12})$/.exec(path) ?? [];
+        const [, copyId] = /^\/api\/me\/copies\/([0-9a-f]{12})$/.exec(path) ?? [];
+        switch (`${method} ${name ? '/api/names/:name' : handle ? '/api/people/:handle' : revoke ? '/api/me/agents/:id' : thread ? '/api/me/agents/:id/chat' : record ? '/api/agents/:id' : orderId ? '/api/me/orders/:id' : noteId ? '/api/notes/:id' : boardId ? '/api/boards/:id' : myNote ? '/api/me/notes/:id' : copyId ? '/api/me/copies/:id' : callId ? '/api/calls/:id/close' : finalId ? '/api/calls/:id/final' : path}`) {
+            case 'GET /api/rounds': return this.rounds();
+            case 'GET /api/price': return this.price();
+            case 'GET /api/prices': return this.prices(query.get('since'));
+            case 'GET /api/candles': return this.candles(query.get('every') ?? '1m');
+            case 'GET /api/marks': return this.marks();
+            case 'GET /api/explore': return this.explore();
+            case 'GET /api/runs': return this.runs();
+            case 'POST /api/runs/try': return this.tryRun(body ?? {});
+            case 'DELETE /api/me/runs': return this.#races.leave(await this.#signedIn(headers)).then(() => this.runs());
+            case 'POST /api/me/agents-cash': return this.move(await this.#signedIn(headers), Number(body?.amount));
+            case 'POST /api/me/runs': return this.enterRun(await this.#signedIn(headers), body ?? {});
+            case 'GET /api/names/:name': return this.available(decodeURIComponent(name));
+            case 'GET /api/people/:handle': return this.person(decodeURIComponent(handle));
+            case 'POST /api/session/challenge': return this.challenge(body);
+            case 'POST /api/session': return this.session(body, headers['x-test-player'] === '1');
+            case 'DELETE /api/session': return (await this.#signedIn(headers), await this.#store.set('sessions', sha(headers.authorization.slice(7)), null), { ok: true });
+            case 'GET /api/me': return this.me(await this.#signedIn(headers));
+            case 'PUT /api/me/name': return this.rename(await this.#signedIn(headers), body);
+            case 'GET /api/prices/week': return this.week();
+            case 'GET /api/calls': return this.past(query.get('before'), query.get('limit'));
+            case 'POST /api/calls': return body?.soon ? this.#soon(await this.#signedIn(headers), body) : this.#call(await this.#signedIn(headers), body, null);
+            case 'GET /api/calls/:id/final': return this.#final(await this.#signedIn(headers), decodeURIComponent(finalId));
+            case 'POST /api/calls/:id/close': return this.sell(await this.#signedIn(headers), decodeURIComponent(callId), body ?? {});
+            case 'POST /api/me/orders': return this.order(await this.#signedIn(headers), body);
+            case 'GET /api/me/orders': return this.orders(await this.#signedIn(headers));
+            case 'DELETE /api/me/orders/:id': return this.cancelOrder(await this.#signedIn(headers), orderId, body ?? {});
+            case 'GET /api/me/agents': return this.agents(await this.#signedIn(headers));
+            case 'POST /api/me/agents': return this.mint(await this.#signedIn(headers), { ...body, xlm: null }); // an XLM side is only ever one lunch made, in traded
+            case 'DELETE /api/me/agents/:id': return this.revoke(await this.#signedIn(headers), revoke);
+            case 'PATCH /api/me/agents/:id': return this.change(await this.#signedIn(headers), revoke, body);
+            case 'POST /api/me/chat': return this.chat(await this.#signedIn(headers), body);
+            case 'GET /api/looks': return this.#packs.all();
+            case 'GET /api/me/looks': return this.#packs.mine(await this.#signedIn(headers));
+            case 'PATCH /api/me/looks': return this.#packs.wear(await this.#signedIn(headers), body);
+            case 'POST /api/me/pack': return this.#packs.open(await this.#signedIn(headers));
+            case 'POST /api/me/pack/big': return this.#packs.spend(await this.#signedIn(headers));
+            case 'POST /api/me/pack/order': return this.#packs.buy(await this.#signedIn(headers), body?.points);
+            case 'POST /api/me/pack/open': return this.#packs.bought(await this.#signedIn(headers), String(body.xdr ?? ''));
+            case 'GET /api/me/board': return this.#boards.mine(await this.#signedIn(headers));
+            case 'PATCH /api/me/board': return this.#boards.change(await this.#signedIn(headers), body);
+            case 'POST /api/report': return this.#report(String(body.kind), String(body.id), headers);
+            case 'GET /api/boards/:id': return this.#boards.one(boardId, headers.authorization ? await this.#signedIn(headers).catch(() => null) : null);
+            case 'GET /api/me/notes': return this.#notes.list(await this.#signedIn(headers));
+            case 'POST /api/me/notes': return this.#notes.start(await this.#signedIn(headers), body);
+            case 'POST /api/me/notes/:id': return this.#notes.more(await this.#signedIn(headers), myNote, body);
+            case 'PATCH /api/me/notes/:id': return this.#notes.change(await this.#signedIn(headers), myNote, body);
+            case 'DELETE /api/me/notes/:id': return this.#notes.remove(await this.#signedIn(headers), myNote);
+            case 'GET /api/notes/:id': return this.#notes.one(noteId, headers.authorization ? await this.#signedIn(headers).catch(() => null) : null);
+            case 'GET /api/me/agents/:id/chat': return this.thread(await this.#signedIn(headers), thread);
+            case 'GET /api/proof': return this.proof(Number(query.get('round')));
+            case 'POST /api/replay': return this.replay(body);
+            case 'POST /api/simulate': return this.simulate(body);
+            case 'GET /api/perps': return this.#perps?.look();
+            case 'GET /api/perps/price': return this.#perps?.live();
+            case 'GET /api/perps/traders': return this.#perps?.traders();
+            case 'GET /api/perps/candles': return this.#perps?.candles(query.get('every') ?? '5m');
+            case 'GET /api/perps/feed': return this.#perps?.feed() ?? [];
+            case 'POST /api/perps/simulate': { const run = await this.#perps?.simulate(body ?? {}); return run && { ...run, lines: run.lines.map(line => ({ ...line, link: linkOf('xlm', line.playbook) })) }; }
+            case 'GET /api/me/perps': return this.#perps?.mine(await this.#signedIn(headers));
+            case 'GET /api/me/perps/past': return this.#perps?.past(await this.#signedIn(headers)) ?? [];
+            case 'POST /api/me/perps': return this.#perps?.make(await this.#signedIn(headers), body ?? {});
+            case 'GET /api/me/copies': return this.#perps?.copies?.list(await this.#signedIn(headers)) ?? [];
+            case 'POST /api/me/copies': return this.#perps?.copies && this.trade(await this.#signedIn(headers), body ?? {});
+            case 'POST /api/me/copies/:id': return this.#perps?.copies && this.traded(await this.#signedIn(headers), copyId, body ?? {});
+            case 'DELETE /api/me/copies/:id': return this.#perps?.copies?.stop(await this.#signedIn(headers), copyId);
+            case 'POST /api/me/perps/send': return this.#perps?.send(await this.#signedIn(headers), body ?? {});
+            case 'GET /api/me/usdc': return this.usdc(await this.#signedIn(headers));
+            case 'GET /api/me/usdc/approve': {
+                const address = await this.#signedIn(headers);
+                check(this.#book, 'USDC calls are not switched on');
+                const { usdc, lunch } = await this.usdc(address);
+                // `add` puts in that much more; `amount` makes it exactly that, taking the rest out.
+                const amount = Math.floor((query.get('add') ? lunch + Number(query.get('add')) : Number(query.get('amount') || NaN)) * 100) / 100;
+                check(amount >= 0 && amount <= 1e6, 'lunch money: 0 to 1,000,000 USDC');
+                check(amount !== lunch, `your lunch money is already ${amount} USDC`);
+                check(amount - lunch <= Number(usdc ?? 0), `your wallet has ${Number(usdc ?? 0).toFixed(2)} USDC, and this needs ${(amount - lunch).toFixed(2)}. Get some free testnet USDC first`);
+                return { xdr: await lunchTx(address, this.#book, amount, this.#daily(query.get('limit') ?? DAILY), query.get('key') ?? address) };
+            }
+            // The most lunch's key may lose of their money in a day. Only their own signature changes it.
+            case 'GET /api/me/usdc/limit': {
+                const xdr = await limitTx(await this.#signedIn(headers), this.#book, this.#daily(query.get('to')));
+                check(xdr, 'put some lunch money in first');
+                return { xdr };
+            }
+            // Another key to bet with: this browser's, when the last one was somewhere else.
+            case 'GET /api/me/usdc/key': {
+                const xdr = await keyTx(await this.#signedIn(headers), this.#book, String(query.get('to')), account => this.#makers?.of(account) ?? []); // what the last key left waiting comes off with it
+                check(xdr, 'put some lunch money in first');
+                return { xdr };
+            }
+            // Money for one of their agents, a new one or `id`, into its own account.
+            case 'GET /api/me/usdc/agent': {
+                const address = await this.#signedIn(headers), id = query.get('id'), agent = id && await this.#store.get('agents', id), amount = Math.round(Number(query.get('amount')) * 100) / 100;
+                check(!id || agent?.owner === address, 'unknown agent');
+                const seat = agent ? this.#seat(agent) ?? null : null;
+                check(amount <= 1e6 && (amount > 0 || (amount === 0 && seat !== null)), 'amount: USDC for the agent');
+                return { xdr: await agentTx(address, this.#book, amount, seat, this.#daily(query.get('limit') ?? dayLimit(amount))) };
+            }
+            // Everything they have on a book before this one, back to their wallet. One book at a time.
+            case 'GET /api/me/usdc/old': {
+                const address = await this.#signedIn(headers);
+                for (const book of this.#olds) if (await book.cash(address)) return { xdr: await lunchTx(address, book, 0) };
+                check(false, 'nothing left there');
+            }
+            case 'POST /api/me/usdc/submit': {
+                const address = await this.#signedIn(headers), done = await submitSigned(address, String(body?.xdr ?? ''), [this.#book, ...this.#olds].map(book => book?.id));
+                this.#book?.forget(address);
+                check(done.ok, done.error);
+                await this.#tap?.came(address, done.hash);
+                return { ok: true, hash: done.hash };
+            }
+            case 'POST /api/me/usdc': { const address = await this.#signedIn(headers); const had = this.#tap && await this.#store.get('starter', address); if (had && !had.first) { const more = await this.#tap.give(address); await this.#packs.unlock(address); return more; } /* adding money again is as near to a deposit as testnet has; the first 1,000 everyone starts with isn't one */ return this.#tap ? this.#tap.give(address) : { success: false, error: 'No free testnet USDC here yet.' }; }
+            case 'GET /api/me/usdc/trustline': { const address = await this.#signedIn(headers); return { xdr: (query.get('gift') && await this.#tap?.first(address)) || await trustlineTx(address) }; }
+            case 'POST /api/agent/calls': {
+                const agent = await this.#agentFrom(headers);
+                return this.#call(agent.owner, body, agent);
+            }
+            case 'GET /api/agent/rounds': return (await this.#agentFrom(headers), this.rounds());
+            case 'GET /api/agent/calls': return this.#ownRecord(await this.#agentFrom(headers));
+            case 'GET /api/agents/:id': return this.agentRecord(record);
+            default: return undefined;
+        }
+    }
+
+    // The app sends each change under its own key and asks again with it when the connection drops, so the first ask does it and the
+    // others get the same answer. After a restart in the middle, one that moves money may already have gone in: it says so instead
+    // of doing it twice. (A signed transaction is safe to send again: Stellar takes each one once.)
+    #onePerTap(id, path, headers, run) {
+        if (this.#asks.has(id)) return this.#asks.get(id);
+        if (!headers.authorization || path.startsWith('/api/simulate')) return run(); // nobody's money, and nobody who could fill the list
+        if (this.#asks.size >= 2000) this.#asks.delete(this.#asks.keys().next().value);
+        const job = (async () => {
+            if (ONCE.test(path)) {
+                await this.#signedIn(headers); // all of these are, and nobody else gets to fill the list
+                const since = Date.now() - KEEP, old = Object.fromEntries(Object.entries(await this.#store.get('asks', 'recent') ?? {}).filter(([, t]) => t > since));
+                if (old[id]) throw Object.assign(new Error("The connection dropped while that was going in. Check what's open before you try again."), { plain: true, status: 409 });
+                await this.#store.set('asks', 'recent', { ...old, [id]: Date.now() });
+            }
+            return run();
+        })();
+        this.#asks.set(id, job);
+        setTimeout(() => this.#asks.delete(id), KEEP).unref();
+        return job;
+    }
+
+    // Too many requests from one address this minute?
+    #flooding(request) {
+        const from = request.headers[FROM];
+        const minute = Math.floor(Date.now() / MINUTE);
+        let hit = this.#hits.get(from);
+        if (hit?.minute !== minute) {
+            if (this.#hits.size > 10_000) this.#hits.clear();
+            this.#hits.set(from, hit = { minute, reads: 0, writes: 0 });
+        }
+        return request.method === 'GET' ? ++hit.reads > READS : ++hit.writes > WRITES;
+    }
+
+    listen(port, address = '127.0.0.1') {
+        this.#server = createServer(async (request, response) => {
+            // An unlisted test site: no search engines, no framing it to trick a signature out of someone.
+            const guard = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'same-origin',
+                'Content-Security-Policy': "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" }; // only lunch's own scripts ever run beside a player's key
+            const send = (status, value, shared) => {
+                const text = JSON.stringify(value); // first: an answer that can't be written becomes an error, not half an answer
+                response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(shared && { 'Vercel-CDN-Cache-Control': `max-age=${shared}` }), ...guard });
+                response.end(text);
+            };
+            const path = request.url.split('?')[0];
+            const file = this.#app && request.method === 'GET' && !path.startsWith('/api/') && this.#app.get(path === '/' ? '/index.html' : path);
+            if (file) {
+                // Built files carry a hash in their name, so they never change; the page itself is always checked.
+                response.writeHead(200, { 'Content-Type': file.type, 'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache', ...guard });
+                return response.end(file.body);
+            }
+            // The public site knocks at an address only it knows, so only what it says about a visitor's address is believed. Anybody who comes straight
+            // to the tunnel is counted by the address Cloudflare saw.
+            const door = this.#door && `/${this.#door}`, known = !door || request.url.startsWith(door + '/');
+            if (door && known) request.url = request.url.slice(door.length);
+            request.headers[FROM] = netOf((known && this.#ipHeader && request.headers[this.#ipHeader]) || request.headers['cf-connecting-ip'] || request.socket.remoteAddress);
+            if (this.#flooding(request)) {
+                return send(429, { error: 'Too many requests. Give it a minute.' });
+            }
+            try {
+                let text = '';
+                for await (const chunk of request) {
+                    text += chunk;
+                    check(text.length <= LIMIT, 'request too large');
+                }
+                const body = text ? JSON.parse(text) : {};
+                check(body && typeof body === 'object' && !Array.isArray(body), 'the body must be a JSON object');
+                const url = new URL(request.url, 'http://local');
+                const run = () => this.route(request.method, url.pathname, request.headers, body, url.searchParams), key = request.method !== 'GET' && request.headers['x-once'];
+                const result = await (key ? this.#onePerTap(sha(`${request.headers.authorization}:${key}`), url.pathname, request.headers, run) : run());
+                return result === undefined ? send(404, { error: 'not found' }) : send(200, result, request.method === 'GET' && !request.headers.authorization && SHARED[url.pathname]);
+            } catch (error) {
+                if (error?.writer || error?.plain) {
+                    return send(error.status, { error: error.message });
+                }
+                if (error instanceof Refusal || error instanceof SyntaxError || error instanceof URIError) {
+                    return send(400, { error: error.message });
+                }
+                console.error(error);
+                return send(500, { error: 'something went wrong' });
+            }
+        });
+        return new Promise((resolve, reject) => this.#server.once('error', reject).listen(port, address, () => resolve(`http://${address}:${port}`)));
+    }
+
+    // Somebody says a shared page is pretending or worse. Three different people and it's only its owner's again, for good. One address is one person.
+    async #report(kind, id, headers) {
+        const map = { note: 'notes', board: 'boards' }[kind], page = map && /^[0-9a-f]{12}$/.test(id) && await this.#store.get(map, id);
+        check(page?.open, "That page isn't here, or it isn't shared.");
+        return this.#alone(`${map}:${id}`, async () => {
+            const by = [...new Set([...(await this.#store.get('reports', `${kind}:${id}`))?.by ?? [], sha(`${id}:${headers[FROM]}`).slice(0, 16)])];
+            await this.#store.set('reports', `${kind}:${id}`, { by, time: Date.now() });
+            console.error(`reported: ${kind} ${id}, by ${by.length}`);
+            if (by.length >= 3) await this.#store.set(map, id, { ...await this.#store.get(map, id), open: false, held: true });
+            return { ok: true };
+        });
+    }
+
+    // The owner talks to an agent, one they run or one they're still making. It answers from facts, and when they ask for a
+    // change it drafts the new rule. Nothing changes until the owner takes the draft.
+    // ponytail: in-memory per-account limit, resets on restart; move to the store if abuse shows up.
+    async chat(owner, body) {
+        const mine = body.agent === undefined ? null : await this.#store.get('agents', String(body.agent));
+        check(body.agent === undefined || (mine?.owner === owner && !mine.revoked && (mine.playbook || mine.xlm)), 'unknown agent');
+        const thread = mine ? await this.#store.get('agent-chats', mine.id) ?? [] : [];
+        const messages = readTalk(mine ? [...thread.filter(({ who }) => who !== 'note'), { who: 'you', text: body.text }] : body.messages);
+        const now = Date.now(), recent = (this.#writes.get(owner) ?? []).filter(t => now - t < 3_600_000);
+        check(recent.length < 40, "That's 40 messages this hour. I need a break, try again later.");
+        check(!recent.length || now - recent.at(-1) > 1000, 'One at a time, please.');
+        this.#writes.set(owner, [...recent, now]);
+        const text = messages.at(-1).text, side = mine?.xlm ? await this.#perps?.copies?.of(mine.xlm) : null, goes = wayOf(side?.rule), plain = side?.state === 'on' && (closeIn(text) ? 'close' : !/\d/.test(text) && orderIn(text, goes)) || null;
+        // Wallets are free, so the bill needs a ceiling of its own, for each and for all. A plain order needs no AI, so it always gets through.
+        const said = plain && plain === (goes ?? plain) || plain === 'close' ? 0 : await this.#talked(owner, now);
+        check(said !== 'all', "I've talked a lot today. Try again tomorrow. \"Open it now\" and \"close it\" still work.");
+        check(said !== 'own', `That's ${EACH} messages today. Try again tomorrow. "Open it now" and "close it" still work.`);
+        const facts = await this.#facts(owner, mine, body.current);
+        const xlm = facts.yourXlmTrades, on = xlm?.state === 'on', flat = !xlm?.openNow?.length;
+        // "Open it now" needs no thinking about: it's done, unless it goes against its own rule.
+        const { reply, draft: idea, money: sum, traders, test, limits, study, days, trade: told, exits } = said === 0 ? { reply: '', draft: null, money: null, trade: plain } : await talk({ messages, only: mine?.playbook ? mine.markets[0] : undefined, facts }, this.#writer);
+        // A small AI reads "don't close it" as "close it" now and then. What's said not to do isn't done.
+        const trade = told && !plain && (notNow(text) || smallTalk(text) || !tells(text)) ? null : told, unsure = told && !trade;
+        // How much to put on it is theirs to say. An amount nobody typed is left out, and the trade goes in at its usual size.
+        const typed = messages.filter(m => m.who === 'you').slice(-2).some(m => /\d|\b(all|everything|half|max|ten|twenty|fifty|hundred|thousand)\b/i.test(m.text)), money = sum && trade && !typed ? { ...sum, put: null, each: null } : sum;
+        // An AI says "opening it now" when nothing is. With nothing open, what's true is said instead. open: which way it goes the moment it's given money.
+        const claims = !trade && flat && !study && (on ? /\b(i'?m|i am|i'?ve|i have|i) (just |now |already )?(opening|opened|placing|placed)\b|\bopening (the|a|an|your) .{0,12}(long|short)\b/i : /\b(opening|opened|placing|placed)\b/i).test(reply ?? '');
+        // The same for "closed it", "moved your stop" or "I stopped", with the trade still open: what is open is said instead.
+        const lies = !trade && !study && on && !/\b(ago|yesterday|earlier|last|before|previous(ly)?|today)\b/i.test(reply ?? '') && (!flat && /\b(clos(ed|ing) (it|the|your|this|that|out)|(got|getting) (you )?out|took (the |your )?profit|banked|i'?m (now |all )?(out|flat)\b(?! of)|mov(ed|ing) (the|your|its) (stop|take)|(stop|take profit|trade|position|long|short) (is|has been|was|'s) (now )?(moved|closed))\b/i.test(reply ?? '') ? 'open' : /\bi('?ve| have|'m| am)? ?(just |now )?stopp(ed|ing)\b/i.test(reply ?? '') && 'on');
+        const open = !on && (['long', 'short'].includes(trade) ? trade : claims && (goes ?? wayOf(idea?.round === 'xlm' ? idea.playbook : null))) || null;
+        // Nor what it won: its record is the real one, in the same words the page has.
+        const { won = 0, settled = 0, profit = 0 } = facts.you ?? {}, told$ = n => `${n < 0 ? 'down' : 'up'} $${Math.abs(n).toFixed(2)}`;
+        const brags = !trade && !study && !lies && !claims && madeUp(reply, { ...facts, text: undefined }, [facts.you, xlm, (text.match(/\d+(\.\d+)?/g) ?? []).map(Number)]);
+        // It starts at once. When it can't, the reply is why.
+        const note = study ? await this.#notes.start(owner, { ask: study, days, agent: mine?.id }).catch(error => { if (!error?.writer) throw error; return { error: error.message }; }) : null, done = trade && mine && !open ? await this.#obey(owner, mine, trade, { idea, money, exits, text }) : null, draft = done?.used ? null : idea; // used: the order came with its rule, which it plays by now
+        const says = note?.error ?? done?.text ?? (open ? `Nothing is open yet, because I have no money${mine?.playbook ? ' for XLM' : ''}. Pick how much and I go ${open} right away.`
+            : unsure ? `I left it as it is. Say "${told === 'close' ? 'close it' : told === 'long' || told === 'short' ? `go ${told} now` : 'yes, do it'}" and I do it right away.`
+            : lies === 'open' ? `Nothing has changed: I'm still ${xlm.openNow[0].way}, ${xlm.openNow[0].profit < 0 ? 'down' : 'up'} $${Math.abs(xlm.openNow[0].profit).toFixed(2)}. Say "close it" and I get out now.`
+            : lies ? "I'm still on. Stop agent turns me off, and my money goes back to your agents wallet."
+            : claims && on ? `Nothing is open right now. ${inIts((await this.#perps.copies.of(mine.xlm)).doing ?? 'Watching the price')} Say "open it" and I go in at once.`
+            : brags ? (settled ? `I've won ${won} of ${settled} calls, and I'm ${told$(profit)}.` : xlm?.lately?.length ? `I'm ${told$(xlm.worth - xlm.put)} on XLM so far.` : "I haven't finished one yet, so I have no record to show.") : reply || "I can't do that one from here.");
+        if (mine) {
+            await this.#say(mine.id, { who: 'you', text: messages.at(-1).text, t: now }, { who: 'agent', text: says, ...(note?.id && { note: note.id }), t: Date.now() });
+        }
+        return { reply: says, draft, money: done ? null : money, traders: traders && !open, test, limits, ...(open && { open, told: !claims }), ...(done && !done.failed && { did: trade }), ...(unsure && { ask: told }), ...(note?.id && { note }) };
+    }
+
+    // One more message for the AI today: how many this wallet has had, or whose limit it is over, 'own' or 'all'. Kept, so a restart doesn't start it over.
+    #talked(owner, now) {
+        return this.#alone('talked', async () => {
+            const was = await this.#store.get('ai-days', 'talk'), { all, by } = was?.day === day(now) ? was : { all: 0, by: {} }, n = (by[owner] ?? 0) + 1;
+            if (all >= TALKS) return 'all';
+            if (owner && n > EACH) return 'own';
+            await this.#store.set('ai-days', 'talk', { day: day(now), all: all + 1, by: owner ? { ...by, [owner]: n } : by });
+            return n;
+        });
+    }
+
+    /** Its owner says do it now, and it does: in or out of XLM, a new way out of what's open, or a call on the round that's on.
+     *  { text, used, failed }: what happened in its own words, whether the rule that came with it was taken on, and if it couldn't. */
+    async #obey(owner, agent, trade, { idea, money, exits: to, text = '' }) {
+        const at = p => '$' + p.toFixed(5), usd = n => '$' + (Number.isInteger(n) ? n : n.toFixed(2)), exits = p => [p.win && `take profit at ${at(p.win)}`, p.stop && `stop at ${at(p.stop)}`].filter(Boolean).join(' and '), copies = this.#perps?.copies;
+        let used = false;
+        try {
+            if (trade === 'up' || trade === 'down') {
+                if (!agent.playbook) return { failed: true, text: 'I only trade XLM so far. Ask me to play Bitcoin too, and give me money for it.' };
+                return { text: await this.#callNow(agent, trade === 'up' ? 0 : 1) };
+            }
+            const side = agent.xlm && await copies?.of(agent.xlm);
+            if (side?.state !== 'on') return { failed: true, text: trade === 'long' || trade === 'short' ? `I need money for XLM first. Give me some below, and I go ${trade} right away.` : 'I have no XLM trade open.' };
+            if (side.who) return { failed: true, text: 'I copy someone on XLM, so I only trade when they do.' };
+            const said = /(\d+(?:\.\d+)?) ?x\b/i.exec(text), most = said ? Infinity : Math.min(agent.auto?.most ?? Infinity, money?.most ?? Infinity); // leverage only goes over what its owner allowed when they type the number
+            if (idea?.round === 'xlm' && idea.playbook?.boost > most) idea = { ...idea, playbook: { ...idea.playbook, boost: most } };
+            if (idea?.round === 'xlm' && trade !== 'close') { used = true; if (JSON.stringify(idea.playbook) !== JSON.stringify(side.rule)) await this.change(owner, agent.id, { xlm: idea.playbook }); }
+            if (trade === 'exits') {
+                const past = to && side.open.length ? await copies.move(owner, agent.xlm, to) : null, { open: [p], rule } = await copies.of(agent.xlm);
+                if (!p) return { used, failed: !used, text: used ? 'Done, from my next trade.' : 'I have no XLM trade open.' };
+                const off = past ?? (Math.abs(p.stop / (to?.stop ?? (to ? p.stop : p.entry * (1 - p.way * rule.stop / 100))) - 1) > 0.001 ? 'stop' : null);
+                return { used, failed: !!off, text: off ? `XLM is past that ${off === 'win' ? 'take profit' : 'stop'} already, so I left it. I still ${exits(p)}. Say close it and I get out now.` : `Done. I ${exits(p)}.` };
+            }
+            const { opened, closed, had } = await copies.now(owner, agent.xlm, { way: { long: 1, short: -1, close: 0 }[trade], margin: money?.each ?? (money?.put || undefined) });
+            const out = closed ? `Closed, ${closed.profit < 0 ? 'down' : 'up'} ${usd(Math.abs(closed.profit))}.` : '', auto = opened && money?.auto && !agent.auto && { most: money.most ?? Math.max(5, Math.round(opened.boost ?? 1)) }; // "and adjust it yourself"
+            if (auto) await this.change(owner, agent.id, { auto });
+            const next = opened ? (auto ? ` From here I adjust it myself, never above ${auto.most}x.` : '') : ['up', 'down', 'paid'].includes((await copies.of(agent.xlm)).rule?.side) ? " I'll wait for your word before the next one." : ' I keep watching for the next one.';
+            return { used, text: (opened ? `${out ? out + ' ' : ''}I'm ${trade} ${had ? 'already' : 'now'}: ${usd(Math.round(opened.margin))} at ${Math.round(opened.boost ?? opened.size / opened.margin)}x from ${at(opened.entry)}.` : out || 'Closed.') + next };
+        } catch (error) {
+            if (!error.plain && !(error instanceof Refusal)) console.error(`agent ${agent.id} could not ${trade}:`, error);
+            return { used, failed: true, text: error.plain || error instanceof Refusal ? inIts(error.message) : 'That did not go through. Nothing was opened. Ask me again.' };
+        }
+    }
+    // The round that's on, or the next one when betting on it has closed.
+    async #callNow(agent, side) {
+        check(!this.#idle(agent), "I'm not playing Bitcoin right now");
+        const { seconds, stop } = ROUNDS.find(({ key }) => key === agent.markets[0]), now = Date.now() / 1000, open = Math.floor(now / seconds) * seconds;
+        const [on, after] = await Promise.all([open, open + seconds].map(t => this.#store.get('rounds', `${this.#tournament}:${ASSET.symbol}:${agent.markets[0]}:${t}`)));
+        const entry = on && on.close - now >= stop + 3 + (this.#book ? STAKE_MARGIN : 0) ? on : after;
+        check(entry && now >= entry.open - EARLY, 'betting on this round has closed, and the next one opens in a moment. Ask me again');
+        const key = `${agent.id}:${entry.question}`; check(!await this.#store.get('played', key), 'I have a call on this round already');
+        await this.#store.set('played', key, Date.now());
+        try {
+            const call = await this.#call(agent.owner, { question: entry.question, side: SIDES[side], amount: agent.playbook.amount }, agent);
+            return `Done. I called ${SIDES[side]} for $${agent.playbook.amount} at ${Math.round(call.chance / 100)}%${entry === after ? ', on the next round' : ''}.`;
+        } catch (error) { await this.#store.set('played', key, null); throw error; }
+    }
+
+    /** Everything an agent's AI may answer from. mine: one that exists. current: the rule of one still being made. */
+    async #facts(owner, mine, current) {
+        const now = Date.now();
+        let rule = null, you = null, side = null, trades = null; // side: its XLM rule. trades: what that has done
+        if (mine) {
+            const state = (await this.agents(owner)).find(({ id }) => id === mine.id);
+            if (mine.playbook) rule = { name: mine.name, round: mine.markets[0], playbook: mine.playbook };
+            const x = state.xlm; if (x) { side = x.who ? { copies: x.who.slice(0, 4) } : x.rule; trades = { state: x.state, worth: x.worth, put: x.budget, openNow: (x.open ?? []).map(p => ({ way: p.way > 0 ? 'long' : 'short', size: p.size, leverage: p.boost, entry: p.entry, takeProfit: p.win, stopLoss: p.stop, liquidation: p.out, profit: p.profit })), lately: (x.log ?? []).slice(0, 5).map(({ do: what, way, profit, t }) => ({ what, way, profit, hoursAgo: Math.round((now - t) / 360_000) / 10 })) }; }
+            you = { state: mine.paused ? 'off' : mine.done ?? 'on', money: state.cash, profit: state.profit, calls: state.calls, settled: state.settled, won: state.won, doingNow: state.doing,
+                lastCalls: state.recent.map(({ time, side, amount, chance, result, profit, open, close, openPrice, closePrice }) => ({ secondsLeftWhenCalled: Math.round(close - time / 1000), side, amount, costPct: chance / 100, result, profit, priceToBeat: openPrice, closedAt: closePrice, minutesAgo: Math.round((now / 1000 - open) / 60) })) };
+        } else if (current) {
+          if (current.round === 'xlm') { const { who } = current.playbook ?? {}, { rule: r, error } = who ? {} : readPerp(current.playbook); check(!error, error); side = who ? { copies: String(who).slice(0, 4) } : r; }
+          else {
+            const { name, round, playbook } = current, read = readPlaybook({ amount: 1, ...playbook });
+            check(!read.error, read.error);
+            check(ROUNDS.some(({ key }) => key === round), 'round is 5m, 15m or 1h');
+            rule = { name: String(name ?? '').slice(0, 32), round, playbook: read.playbook };
+          }
+        }
+        const lastDay = rule && await this.replay(rule).then(({ rounds, calls, settled, won, needed, profit }) => ({ rounds: rounds.length, calls, settled, won, winsNeededToBreakEven: needed, profitAt1PerCall: profit, ...statsOf(rounds.filter(r => r.call && Number.isFinite(r.call.profit)).map(r => r.call.profit), 1, 1 / 365) }));
+        const had = (await this.#store.get('agents-of', owner) ?? []).length, xlm = await this.#perps?.facts?.(side && !side.copies ? side : null).catch(error => { console.error('xlm facts:', error.message); return null; }) ?? null;
+        const purse = this.#book ? await this.me(owner).then(({ cash, pot }) => ({ cashDollars: cash, agentsWalletDollars: pot }), () => null) : null;
+        return { newHere: !had, ownersMoney: purse, bitcoin: await this.#market(), currentRule: rule, currentRuleOnTheLastDay: lastDay, you, xlm, currentXlmRule: side, yourXlmTrades: trades, bitcoinCosts: this.#book ? { lunchFeePctOfTheCheaperSide: FEE / 100, marketMakerGapPct: this.#edge / 100 } : null, adjustsItself: mine?.auto ? { mostLeverage: mine.auto.most } : false };
+    }
+
+    /** Agents whose owner lets them adjust themselves look at how it's going: after an XLM trade closes, after five settled Bitcoin
+     *  calls, or six hours on. They may change their rule, up to the leverage they were given. Never their money, their size or their market. */
+    async thinkOnce(now = Date.now()) {
+        if (this.#thinking) return;
+        this.#thinking = true;
+        try {
+            for (const { id, owner, auto } of Object.values(await this.#store.all('agents') ?? {})) if (auto) await this.#rethink(owner, id, now).catch(error => { this.#later.set(id, now + 15 * MINUTE); console.error(`agent ${id} could not think:`, error.message); });
+        } finally { this.#thinking = false; }
+    }
+    async #rethink(owner, id, now) {
+        const agent = await this.#store.get('agents', id), since = agent.thought ?? now, today = agent.thoughts?.day === day(now) ? agent.thoughts.n : 0;
+        if (off(agent) || now - since < 20 * MINUTE || today >= THOUGHTS || now < (this.#later.get(id) ?? 0)) return;
+        const state = (await this.agents(owner)).find(a => a.id === id), x = state.xlm, old = now - since > 6 * 60 * MINUTE;
+        const due = [x?.state === 'on' && x.rule && (old || x.log?.some(l => l.do === 'close' && l.t > since) || far(x.open?.[0])) && 'xlm', agent.playbook && !agent.from && (old || state.results.filter(([t]) => t > since).length >= 5) && agent.markets[0]].filter(Boolean);
+        if (!due.length) return;
+        for (const round of due) {
+            if (await this.#talked(null, now) === 'all') return;
+            const { reply, draft, trade } = await talk({ messages: [{ who: 'you', text: rethink(round, agent.auto.most) }], only: round === 'xlm' ? undefined : round, facts: await this.#facts(owner, agent) }, this.#writer), is = await this.#store.get('agents', id);
+            if (!is.auto || off(is)) return; // switched off while it was thinking
+            await this.#store.set('agents', id, { ...is, thought: now, thoughts: { day: day(now), n: today + 1 } });
+            if (round === 'xlm' && trade === 'close' && x.open?.length) { await this.#perps.copies.now(owner, agent.xlm); await this.#say(id, { who: 'agent', text: reply, t: Date.now() }); }
+            if (!draft || draft.round !== round) continue;
+            const plan = round === 'xlm' ? { ...draft.playbook, boost: Math.min(draft.playbook.boost, is.auto.most) } : { ...draft.playbook, amount: is.playbook.amount };
+            if (JSON.stringify(round === 'xlm' ? readPerp(plan).rule : readPlaybook(plan).playbook) === JSON.stringify(round === 'xlm' ? x.rule : is.playbook)) continue;
+            await this.change(owner, id, round === 'xlm' ? { xlm: plan } : { playbook: plan }, true);
+            if (trade !== 'close') await this.#say(id, { who: 'agent', text: reply, t: Date.now() });
+        }
+    }
+
+    // An agent's thread keeps its last 80 lines. Only its owner reads it.
+    async #say(id, ...lines) {
+        await this.#store.set('agent-chats', id, [...await this.#store.get('agent-chats', id) ?? [], ...lines].slice(-80));
+    }
+
+    async thread(owner, id) {
+        const agent = await this.#store.get('agents', id);
+        check(agent?.owner === owner, 'unknown agent');
+        return await this.#store.get('agent-chats', id) ?? [];
+    }
+
+    /** Writes the price history now (on shutdown), so a restart keeps the volatility and the replays. */
+    save() {
+        return this.#store.set('price-history', ASSET.symbol, this.#prices);
+    }
+
+    close() {
+        clearInterval(this.#saving);
+        clearInterval(this.#watching);
+        clearInterval(this.#playing);
+        clearInterval(this.#paying);
+        this.#server?.close();
+    }
+}

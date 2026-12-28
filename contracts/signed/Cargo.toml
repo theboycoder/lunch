@@ -1,0 +1,21 @@
+[package]
+name = "signed"
+version = "0.1.0"
+edition = "2021"
+description = "The outcomes book where a player signs every bet: the worst price, the most shares and the most money"
+publish = false
+autotests = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[[test]]
+name = "test"
+path = "tests/test.rs"
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }

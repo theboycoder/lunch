@@ -1,22 +1,7 @@
-# Dependencies
-node_modules
-
-# Build
-dist
-
-# Environment & secrets
-.env
-.env.*
-
-# OS
+node_modules/
+dist/
+.lunch*/
+target/
 .DS_Store
-Thumbs.db
-
-# IDE / editor
-*.local
-.vscode
-.idea
-
-# Claude Code local config
-.claude/
-.mcp.json
+.env
+test_snapshots/

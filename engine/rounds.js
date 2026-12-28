@@ -1,0 +1,74 @@
+// Opens the rounds: each is a market on the order book, settled on Bitcoin's price at its first and last second (live.js).
+import { FEE } from './book.js';
+
+export const ASSET = { symbol: 'BTC' };
+// Calls on a round open this many seconds before it starts. A 5 minute round is often half decided once it has
+// started: over 5 days of prices half of them began at 80/20 or worse, and none did 5 minutes earlier.
+export const EARLY = 300;
+const LEAD = 45;        // post it this many seconds before that, so it's there when its calls open
+
+export const ROUNDS = [
+    // stop: betting closes this many seconds before the round ends, so nobody bets once the price has nearly decided it.
+    // Every length is a multiple of 5 minutes, the marks prices are kept for. Keep 5m first: a round's
+    // question id is its open * 10 + its place here.
+    { key: '5m', seconds: 300, label: '5 min', stop: 30 },
+    { key: '15m', seconds: 900, label: '15 min', stop: 60 },
+    { key: '1h', seconds: 3600, label: '1 hour', stop: 180 }
+];
+
+const now = () => Math.floor(Date.now() / 1000);
+
+export class Rounds {
+    #store;
+    #name;
+    #timer;
+    #book;
+
+    // name: what this book's rounds are stored under.
+    constructor({ store, name, book }) {
+        this.#book = book;
+        this.#store = store;
+        this.#name = name;
+    }
+
+    start(interval = 5000) {
+        const run = () => this.post().catch(error => console.error(error)).finally(() => {
+            this.#timer = setTimeout(run, interval);
+        });
+        run();
+    }
+
+    stop() {
+        clearTimeout(this.#timer);
+    }
+
+    // Posts the current round if it is missing and still worth trading, and the ones whose calls open soon.
+    async post() {
+        const t = now();
+        for (const round of ROUNDS) {
+            const open = Math.floor(t / round.seconds) * round.seconds;
+            if (open + round.seconds - round.stop - t > 10) {
+                await this.#ensure(round, open);
+            }
+            for (let next = open + round.seconds; next - t <= EARLY + LEAD; next += round.seconds) {
+                await this.#ensure(round, next);
+            }
+        }
+    }
+
+    async #ensure(round, open) {
+        const { key, seconds, label, stop } = round;
+        const name = `${this.#name}:${ASSET.symbol}:${key}:${open}`;
+        if (await this.#store.get('rounds', name)) {
+            return;
+        }
+        const close = open + seconds;
+        const market = await this.#book.openRound({ open, close, stop });
+        // A round's number comes from its opening second, so it never repeats, whatever contract it runs on.
+        const entry = { question: open * 10 + ROUNDS.indexOf(round), key, open, close, book: this.#book.id, market, fee: FEE };
+        const was = await this.#store.get('round-of', entry.question);
+        if (was && was.book !== entry.book) await this.#store.set('round-of', `${entry.question}:${was.book}`, was); // the same round on the book before this one: its bets can still be closed
+        await this.#store.set('round-of', entry.question, entry);
+        await this.#store.set('rounds', name, entry);
+    }
+}

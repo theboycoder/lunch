@@ -1,0 +1,13 @@
+{
+  "name": "lunch-zenex",
+  "private": true,
+  "type": "module",
+  "description": "Zenex's market for lunch's engine. Its own folder because Zenex's SDK needs stellar-sdk 16 and the engine is on 17.",
+  "dependencies": {
+    "@stellar/stellar-sdk": "16.4.1",
+    "@zenex-trade/zenex-sdk": "1.0.0"
+  },
+  "overrides": {
+    "axios": "^1.21.2"
+  }
+}

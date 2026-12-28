@@ -1,0 +1,13 @@
+[package]
+name = "lunch-prices"
+version = "0.1.0"
+edition = "2021"
+description = "Checks lunch's own signed prices, answering the same call as Chainlink's Data Streams verifier"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }

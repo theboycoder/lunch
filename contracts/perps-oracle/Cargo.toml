@@ -1,0 +1,21 @@
+[package]
+name = "perps-oracle"
+version = "0.1.0"
+edition = "2021"
+description = "lunch's signed price for its own testnet copy of the Zenex market"
+publish = false
+autotests = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[[test]]
+name = "test"
+path = "tests/test.rs"
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }

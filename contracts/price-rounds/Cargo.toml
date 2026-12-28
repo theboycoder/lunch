@@ -1,0 +1,23 @@
+[package]
+name = "price-rounds"
+version = "0.1.0"
+edition = "2021"
+description = "Settles an up-or-down market on the outcomes book from two signed prices, in the layout Chainlink uses"
+publish = false
+autotests = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[[test]]
+name = "test"
+path = "tests/test.rs"
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+outcomes = { path = "../outcomes" }
+lunch-prices = { path = "../lunch-prices" }

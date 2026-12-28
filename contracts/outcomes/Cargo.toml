@@ -1,0 +1,21 @@
+[package]
+name = "outcomes"
+version = "0.1.0"
+edition = "2021"
+description = "Order book for anything that settles between 0 and 1: predictions, price rounds, capped options"
+publish = false
+autotests = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[[test]]
+name = "test"
+path = "tests/test.rs"
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
