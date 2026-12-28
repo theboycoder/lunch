@@ -371,7 +371,8 @@ export const changeBoard = change => mine("PATCH", "/me/board", change);
 /** A shared page that pretends to be somebody, or worse. kind: "note" or "board". */
 export const report = (kind, id) => api("POST", "/report", { kind, id }, session()?.token);
 export const readBoard = id => api("GET", "/boards/" + id, undefined, session()?.token);
-export const talkTo = body => mine("POST", "/me/chat", body);
+export const talkTo = body =>
+  mine("POST", "/me/chat", { ...body, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }); // zone: so it knows what time it is for you
 export const getTalk = id => mine("GET", "/me/agents/" + id + "/chat").then(l => (cache.talks[id] = l));
 export const replayRule = (round, playbook) => api("POST", "/replay", { round, playbook });
 /** Many versions of a few rules on the same real rounds: { lines: [{ says, playbook, path, profit, found, kept }], best }. */

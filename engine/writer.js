@@ -338,6 +338,28 @@ export function readTalk(messages) {
 }
 
 /** An answer as the agent, and a checked rule when one was asked for: { reply, draft: null | { name, round, playbook } }. `writer` is injectable for tests. */
+/** What time it is for the owner, like "Monday, December 28, 2:05 PM EST". zone comes from their browser; one that isn't real reads as UTC. */
+export function clockIn(zone, now = Date.now()) {
+    const say = timeZone =>
+        new Intl.DateTimeFormat('en-US', {
+            weekday: 'long',
+            month: 'long',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+            timeZoneName: 'short',
+            timeZone
+        })
+            .format(now)
+            .replaceAll('\u202f', ' ')
+            .replace(' at ', ', ');
+    try {
+        return say(String(zone ?? 'UTC'));
+    } catch {
+        return say('UTC');
+    }
+}
+
 export async function talk({ messages, facts, only }, writer = ask) {
     const out = await writer(facts, messages),
         text = messages.at(-1).text,

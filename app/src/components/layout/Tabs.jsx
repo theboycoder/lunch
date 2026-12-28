@@ -84,10 +84,11 @@ export const UNDER = {
   board: "home",
 }; // whose tab a page belongs to
 
-/** The phone's menu, floating along the bottom. It stays put. Only when something else sits there too (mate: Up and Down, the box
- *  you type to an agent in, or what you have open) does it close to one round button as you scroll down, so both fit in one row: that reads --tab-l and --tab-b, the room the
- *  menu takes beside it and under it. Scroll up, or tap the button, and it opens again. tight: closed from the start, as in a chat. */
-export default function Tabs({ view, onGo, mate, tight }) {
+/** The phone's menu, floating along the bottom. It stays put. Only when something else sits there too (mate: Up and Down, or what
+ *  you have open) does it close to one round button as you scroll down, so both fit in one row: that reads --tab-l and --tab-b, the room the
+ *  menu takes beside it and under it. Scroll up, or tap the button, and it opens again. tight: closed from the start.
+ *  away: not there at all, as in a chat, where the arrow takes you back. It also leaves while you type (hooks/useTyping.js). */
+export default function Tabs({ view, onGo, mate, tight, away }) {
   const [going, setGoing] = useState(null),
     at = going ?? TABS.findIndex(t => t.v === (UNDER[view] ?? view)),
     [low, setLow] = useState(false),
@@ -128,13 +129,13 @@ export default function Tabs({ view, onGo, mate, tight }) {
   }, [view, tight]);
   useLayoutEffect(() => {
     const s = document.documentElement.style;
-    s.setProperty("--tab-l", small ? "66px" : "0px");
-    s.setProperty("--tab-b", small ? "0px" : "66px");
+    s.setProperty("--tab-l", small && !away ? "66px" : "0px");
+    s.setProperty("--tab-b", small || away ? "0px" : "66px");
     return () => {
       s.removeProperty("--tab-l");
       s.removeProperty("--tab-b");
     };
-  }, [small]);
+  }, [small, away]);
   // The highlight answers the tap at once and is on its way before the new page, the heavy part, gets built.
   const go = (v, i) => {
     haptic.select();
@@ -149,8 +150,13 @@ export default function Tabs({ view, onGo, mate, tight }) {
   };
   return (
     <>
-      <div className="tabs-fade" aria-hidden="true" />
-      <div ref={dock} className={"tabs" + (small ? " small" : "")} style={{ "--at": Math.max(at, 0), fontFamily: SF }}>
+      {!away && <div className="tabs-fade" aria-hidden="true" />}
+      <div
+        ref={dock}
+        inert={away ? "" : undefined}
+        className={"tabs" + (small && !away ? " small" : "") + (away ? " away" : "")}
+        style={{ "--at": Math.max(at, 0), fontFamily: SF }}
+      >
         <nav aria-label="Menu">
           <div className="strip" inert={small ? "" : undefined}>
             {at >= 0 && <span className="here" style={{ background: BRAND_TINT }} />}

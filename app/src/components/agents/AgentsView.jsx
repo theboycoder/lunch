@@ -1331,7 +1331,7 @@ function Make({
         thinking={thinking}
         busy={wait}
         onSend={me ? send : null}
-        placeholder={empty ? "Or say it your own way" : "Tell it what to change"}
+        placeholder={empty ? "Or say it your own way" : draft ? "Tell it what to change" : "Ask the orb"}
         action={
           onDelete && (
             <button

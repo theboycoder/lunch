@@ -55,8 +55,10 @@ export const globalStyles = `
   .ways{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
   @container (min-width:600px){.ways{--say:15px;grid-template-columns:repeat(4,minmax(0,1fr))}}
   .tabs{--soft:linear(0,0.051,0.164,0.295,0.424,0.54,0.639,0.721,0.787,0.839,0.88,0.911,0.935,0.953,0.967,0.977,0.985,0.99,0.995,0.998,1);--w:min(100cqw,440px);position:fixed;left:10px;right:10px;bottom:0;height:calc(env(safe-area-inset-bottom, 0px) + 68px);z-index:230;container-type:inline-size;pointer-events:none;view-transition-name:tabs}
-  .tabs nav{--w:min(100cqw,440px);position:absolute;left:calc((100cqw - var(--w)) / 2);bottom:calc(env(safe-area-inset-bottom, 0px) + 12px);width:var(--w);height:56px;border-radius:28px;overflow:hidden;pointer-events:auto;background:#fff;box-shadow:0 0 0 1px rgba(28,33,31,.07),0 6px 24px rgba(28,33,31,.13);transition:width .55s var(--soft),left .55s var(--soft)}
+  .tabs nav{--w:min(100cqw,440px);position:absolute;left:calc((100cqw - var(--w)) / 2);bottom:calc(env(safe-area-inset-bottom, 0px) + 12px);width:var(--w);height:56px;border-radius:28px;overflow:hidden;pointer-events:auto;background:#fff;box-shadow:0 0 0 1px rgba(28,33,31,.07),0 6px 24px rgba(28,33,31,.13)}
   .tabs.small nav{left:0;width:56px}
+  .tabs nav{translate:0 0;transition:width .55s var(--soft),left .55s var(--soft),translate .4s cubic-bezier(.32,.72,0,1)}.tabs.away nav,[data-typing] .tabs nav{translate:0 calc(100% + env(safe-area-inset-bottom, 0px) + 40px)}
+  [data-typing]{--tab-l:0px!important;--tab-b:0px!important}[data-typing] .tabs-fade{display:none}
   .tabs .strip{position:relative;width:var(--w);height:100%;display:flex;transition:transform .55s var(--soft)}
   .tabs.small .strip{transform:translateX(calc(28px - (var(--at) + .5) * var(--w) / 5))}
   .tabs .strip>button{position:relative;flex:1;height:100%;padding:0;border:none;background:none;font-family:inherit;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:color .15s}
@@ -68,6 +70,7 @@ export const globalStyles = `
   .tabs .cut{transition:stroke .15s}.tabs [aria-current] .cut{stroke:#e5efe8}.tabs.small [aria-current] .cut{stroke:#fff}
   .tabs-fade{position:fixed;left:0;right:0;bottom:0;height:88px;z-index:15;pointer-events:none;background:linear-gradient(to top,#fdfdfd 68%,rgba(253,253,253,0))} /* the page melts away under the menu instead of showing around it */
   /* What shares its row */
+  .dock{--under:calc(env(safe-area-inset-bottom, 0px) + 12px)}[data-typing] .dock{--under:8px}
   .tab-row{--soft:linear(0,0.051,0.164,0.295,0.424,0.54,0.639,0.721,0.787,0.839,0.88,0.911,0.935,0.953,0.967,0.977,0.985,0.99,0.995,0.998,1);margin-left:var(--tab-l,0px);margin-bottom:var(--tab-b,0px);transition:margin .55s var(--soft)}
   @media(prefers-reduced-motion:reduce){.tabs,.tabs *,.tab-row{transition:none!important}}
   @keyframes modalIn{from{opacity:0;transform:scale(0.93) translateY(12px)}to{opacity:1;transform:none}}
@@ -128,7 +131,7 @@ export const globalStyles = `
   .afloat.still{display:grid;animation:none}
   .gleam{background:linear-gradient(100deg,#7b7b86 38%,#17181a 50%,#7b7b86 62%) 100% 0/280% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:gleam 1.7s linear infinite}@keyframes gleam{to{background-position:-40% 0}}
   .word{display:inline-block;animation:word .3s cubic-bezier(.2,.7,.2,1) both}@keyframes word{from{opacity:0;transform:translateY(7px)}}
-  .say{background:#f4f4f6}@media(min-width:768px){.say{background:#fff;box-shadow:0 0 0 1px #e2e2e8,0 8px 28px -8px rgba(20,40,30,.16);transition:box-shadow .2s}.say:focus-within{box-shadow:0 0 0 1.5px #8fb8a0,0 10px 32px -8px rgba(20,60,38,.24)}}
+  .say{background:#fff;box-shadow:0 0 0 1px #e2e2e8,0 8px 28px -8px rgba(20,40,30,.16);transition:box-shadow .2s}.say:focus-within{box-shadow:0 0 0 1.5px #8fb8a0,0 10px 32px -8px rgba(20,60,38,.24)}
   .build>*{animation:lay .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(.28s + var(--n,9)*.085s)}@keyframes lay{from{opacity:0;transform:translateY(16px)}}
   .build>:nth-child(1){--n:0}.build>:nth-child(2){--n:1}.build>:nth-child(3){--n:2}.build>:nth-child(4){--n:3}.build>:nth-child(5){--n:4}.build>:nth-child(6){--n:5}.build>:nth-child(7){--n:6}.build>:nth-child(8){--n:7}.build>:nth-child(9){--n:8}
   .reach{transform-origin:0 50%}.build .reach{animation:reach .7s cubic-bezier(.3,.8,.2,1) both;animation-delay:calc(.42s + var(--n,9)*.085s)}@keyframes reach{from{transform:scaleX(0)}}

@@ -199,8 +199,8 @@ export function Line({ who, text, t, alive }) {
   );
 }
 
-/** The one place you type. Enter sends, Shift and Enter starts a new line. */
-function Say({ onSend, busy, placeholder, focus }) {
+/** The one place you type, with the orb you're talking to in it. Enter sends, Shift and Enter starts a new line. */
+function Say({ onSend, busy, placeholder, focus, face, pace }) {
   const [text, setText] = useState(""),
     box = useRef(null),
     ready = text.trim() && !busy;
@@ -220,6 +220,8 @@ function Say({ onSend, busy, placeholder, focus }) {
     if (!ready) return;
     setText("");
     onSend(text.trim());
+    if (matchMedia("(pointer:coarse)").matches)
+      box.current.blur(); /* the keyboard goes, so there is room for the answer */
   };
   return (
     <form
@@ -232,12 +234,17 @@ function Say({ onSend, busy, placeholder, focus }) {
       style={{
         display: "flex",
         alignItems: "flex-end",
-        gap: 8,
-        padding: "5px 5px 5px 20px",
+        gap: 10,
+        padding: face ? "6px 6px 6px 12px" : "6px 6px 6px 20px",
         borderRadius: 28,
         cursor: "text",
       }}
     >
+      {face && (
+        <span style={{ height: 44, display: "grid", placeItems: "center", flexShrink: 0 }}>
+          <Face name={face} size={28} pace={pace} />
+        </span>
+      )}
       <textarea
         ref={box}
         className="say-box"
@@ -245,6 +252,7 @@ function Say({ onSend, busy, placeholder, focus }) {
         maxLength={400}
         value={text}
         autoFocus={focus}
+        enterKeyHint="send"
         placeholder={placeholder}
         aria-label={placeholder}
         onChange={e => setText(e.target.value)}
@@ -357,6 +365,8 @@ export function Taps({ items, onTap, mobile, centre, label, busy }) {
 /** On a phone the box to type in shares its row with the menu (layout/Tabs.jsx). Its height in the page stays the same when the menu opens, so what you read never moves. */
 const beside = { marginTop: "calc(0px - var(--tab-b, 0px))", transition: "margin .55s var(--soft, ease)" };
 
+const TOP = "max(52px, var(--vt, 0px))"; // under the top bar, or at the top of what an iPhone's keyboard leaves (hooks/useTyping.js)
+
 /** One screen for every talk with an agent: who it is on top, the talk, and where you type, always in the same place. face: a name, or a picture. No onSend: nothing to type. foot: a button there instead. room: leaves space at the end for the open menu. tabs: a row that stays under the name. stage: its orb is on the page at full size, so nothing divides the two until it has scrolled away. alone: nothing else is on the page yet, so it thinks at full size. back: where the arrow goes. It says so, with the name in the middle, or it reads as "go back to" whoever this is. An agent's bar never changes as you scroll. */
 export default function Screen({
   mobile,
@@ -433,10 +443,13 @@ export default function Screen({
     };
     o.observe(talk.current);
     window.addEventListener("scroll", moved, { passive: true });
+    const fit = () => stick.current && down();
+    window.addEventListener("resize", fit); // a keyboard that takes room from the page
     return () => {
       o.disconnect();
       run.current?.stop();
       window.removeEventListener("scroll", moved);
+      window.removeEventListener("resize", fit);
     };
   }, [down]);
   const [past, setPast] = useState(!stage);
@@ -468,7 +481,7 @@ export default function Screen({
       <header
         style={{
           position: "sticky",
-          top: 52,
+          top: TOP,
           zIndex: 30,
           ...(onBack
             ? {
@@ -592,7 +605,15 @@ export default function Screen({
         )}
       </header>
       {tabs && (
-        <div style={{ position: "sticky", top: 120, zIndex: 29, padding: `10px ${edge()}`, background: BG }}>
+        <div
+          style={{
+            position: "sticky",
+            top: `calc(${TOP} + 68px)`,
+            zIndex: 29,
+            padding: `10px ${edge()}`,
+            background: BG,
+          }}
+        >
           {tabs}
         </div>
       )}
@@ -623,21 +644,22 @@ export default function Screen({
 
       {(onSend || foot) && (
         <Dock
+          className={mobile ? "dock" : undefined}
           style={{
             position: "sticky",
-            bottom: 0,
+            bottom: "var(--vb, 0px)",
             zIndex: 20,
             ...(mobile && beside),
-            padding: `12px ${edge(12)} calc(env(safe-area-inset-bottom, 0px) + 12px)`,
+            padding: `4px ${edge(12)} ${mobile ? "var(--under)" : "20px"}`,
             background: BG,
-            ...(mobile
-              ? { borderTop: "1px solid " + BORDER }
-              : { padding: `4px ${edge(12)} 20px`, boxShadow: `0 -18px 18px -6px ${BG}` }),
+            boxShadow: `0 -18px 18px -6px ${BG}`,
           }}
         >
           <div className="tab-row">
             {foot ?? (
               <Say
+                face={den && face}
+                pace={pace}
                 placeholder={placeholder}
                 busy={!!thinking || busy}
                 focus={!mobile}

@@ -42,6 +42,7 @@ import Drawer from "./components/layout/Drawer";
 import NavBar from "./components/layout/NavBar";
 import MobileTradeBar from "./components/layout/MobileTradeBar";
 import Tabs from "./components/layout/Tabs";
+import useTyping from "./hooks/useTyping";
 import { priceIs } from "./components/agents/plays";
 import PositionsPanel from "./components/market/PositionsPanel";
 import BetWithMe, { send } from "./components/market/BetWithMe";
@@ -79,6 +80,7 @@ export default function App() {
   // ── Responsive state ──
   const [mobile, setMobile] = useState(() => window.innerWidth < 768),
     phone = usePhone(); // mobile: a narrow page, a small desktop window too. phone: the menu sits at the bottom
+  useTyping(phone);
   const roomyBar = useWide(960); // the top bar needs more width than the pages under it
   const full = useWide(1000); // room for a desktop page: rows side by side, big pictures
   const [narrow, setNarrow] = useState(() => window.innerWidth < 860);
@@ -961,7 +963,8 @@ export default function App() {
       {phone && (
         <Tabs
           view={activeView}
-          mate={dock || activeView === "market" || activeView === "agents"}
+          mate={dock || activeView === "market"}
+          away={inChat && activeView === "agents"}
           tight={
             inChat ||
             (activeView === "market" &&

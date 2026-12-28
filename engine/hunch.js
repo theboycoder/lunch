@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import { extname, join } from 'path';
 import * as S from '@stellar/stellar-sdk';
 import { Refusal } from './refusal.js';
-import { claude, fail, readTalk, rethink, talk } from './writer.js';
+import { claude, clockIn, fail, readTalk, rethink, talk } from './writer.js';
 import { lookOf, refuse, offensive, reservedText } from './names.js';
 import { buyback, EVEN, fairChance, FULL, gapOf, opening, sigmaOf } from './fair.js';
 
@@ -4647,7 +4647,7 @@ export class Hunch {
             said !== 'own',
             `That's ${EACH} messages today. Try again tomorrow. "Open it now" and "close it" still work.`
         );
-        const facts = await this.#facts(owner, mine, body.current);
+        const facts = { ownersTime: clockIn(body.zone), ...(await this.#facts(owner, mine, body.current)) };
         const xlm = facts.yourXlmTrades,
             on = xlm?.state === 'on',
             flat = !xlm?.openNow?.length;
