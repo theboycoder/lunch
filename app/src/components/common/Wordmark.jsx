@@ -28,7 +28,14 @@ export const GLYPHS = {
 };
 
 // bounce: letters drop in one by one, then keep a slow wave.
-export default function Wordmark({ text = "lunch", color = "currentColor", height = 28, title = "lunch", bounce = false, delay = 0.12 }) {
+export default function Wordmark({
+  text = "lunch",
+  color = "currentColor",
+  height = 28,
+  title = "lunch",
+  bounce = false,
+  delay = 0.12,
+}) {
   const reduce = useReducedMotion();
   const play = bounce && !reduce;
   let x = 4;
@@ -37,34 +44,70 @@ export default function Wordmark({ text = "lunch", color = "currentColor", heigh
     const g = d && (
       <g key={i} transform={`translate(${x} ${lift}) rotate(${tilt} ${adv / 2} 42)`}>
         {play ? (
-          <motion.path d={d} style={{ transformBox: "fill-box", transformOrigin: "50% 100%" }}
+          <motion.path
+            d={d}
+            style={{ transformBox: "fill-box", transformOrigin: "50% 100%" }}
             initial={{ y: -46, opacity: 0, rotate: tilt * 4, scaleY: 1 }}
             animate={{ y: [-46, 0, -3, 0], opacity: 1, rotate: 0, scaleY: [1, 0.82, 1.06, 1] }}
-            transition={{ delay: delay + i * 0.08, duration: 0.7, times: [0, 0.45, 0.75, 1], ease: "easeOut" }} />
-        ) : <path d={d} />}
+            transition={{ delay: delay + i * 0.08, duration: 0.7, times: [0, 0.45, 0.75, 1], ease: "easeOut" }}
+          />
+        ) : (
+          <path d={d} />
+        )}
       </g>
     );
     x += adv;
     return g;
   });
   return (
-    <svg role="img" aria-label={title} height={height} viewBox={`0 0 ${x + 8} 72`} style={{ display: "block", overflow: "visible" }}>
-      <g fill="none" stroke={color} strokeWidth="15" strokeLinecap="round" strokeLinejoin="round">{parts}</g>
+    <svg
+      role="img"
+      aria-label={title}
+      height={height}
+      viewBox={`0 0 ${x + 8} 72`}
+      style={{ display: "block", overflow: "visible" }}
+    >
+      <g fill="none" stroke={color} strokeWidth="15" strokeLinecap="round" strokeLinejoin="round">
+        {parts}
+      </g>
     </svg>
   );
 }
 
 /** The name on a canvas, `height` tall with its top left at x, y. */
 export function drawName(ctx, x, y, height, color, text = "lunch") {
-  ctx.save(); ctx.translate(x, y); ctx.scale(height / 72, height / 72); ctx.strokeStyle = color; ctx.lineWidth = 15; ctx.lineCap = ctx.lineJoin = "round";
-  let at = 0; for (const ch of text) { const [adv, d, tilt, lift] = GLYPHS[ch]; ctx.save(); ctx.translate(at + adv / 2, lift + 42); ctx.rotate(tilt * Math.PI / 180); ctx.translate(-adv / 2, -42); ctx.stroke(new Path2D(d)); ctx.restore(); at += adv; }
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(height / 72, height / 72);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 15;
+  ctx.lineCap = ctx.lineJoin = "round";
+  let at = 0;
+  for (const ch of text) {
+    const [adv, d, tilt, lift] = GLYPHS[ch];
+    ctx.save();
+    ctx.translate(at + adv / 2, lift + 42);
+    ctx.rotate((tilt * Math.PI) / 180);
+    ctx.translate(-adv / 2, -42);
+    ctx.stroke(new Path2D(d));
+    ctx.restore();
+    at += adv;
+  }
   ctx.restore();
 }
 
 // The app logo: the white wordmark on a green rounded rectangle.
 export function Logo({ height = 20 }) {
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", background: BRAND, borderRadius: height * 0.55, padding: `${height * 0.32}px ${height * 0.6}px` }}>
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        background: BRAND,
+        borderRadius: height * 0.55,
+        padding: `${height * 0.32}px ${height * 0.6}px`,
+      }}
+    >
       <Wordmark color="#fff" height={height} />
     </span>
   );

@@ -5,15 +5,24 @@ import { readPerp } from './perps.js';
 
 const LENGTHS = { '5m': 300, '15m': 900, '1h': 3600 };
 
-export const linkOf = (round, { amount, ...rule }) => `/#/agents/try/${btoa(JSON.stringify([round, rule])).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')}`;
+export const linkOf = (round, { amount, ...rule }) =>
+    `/#/agents/try/${btoa(JSON.stringify([round, rule]))
+        .replaceAll('+', '-')
+        .replaceAll('/', '_')
+        .replaceAll('=', '')}`;
 
 /** { round, playbook } from a link's code, or null when it isn't a rule lunch can play. round is 'xlm' for perps. */
 export function readLink(code) {
     try {
         if (code.length > 1200) return null;
         const [round, plan] = JSON.parse(atob(code.replaceAll('-', '+').replaceAll('_', '/')));
-        if (round === 'xlm') { const { rule } = readPerp(plan); return rule ? { round, playbook: rule } : null; }
+        if (round === 'xlm') {
+            const { rule } = readPerp(plan);
+            return rule ? { round, playbook: rule } : null;
+        }
         const { playbook } = Object.hasOwn(LENGTHS, round) ? readPlaybook({ ...plan, amount: BET_LEAST }) : {};
         return playbook && playbook.to <= LENGTHS[round] ? { round, playbook } : null;
-    } catch { return null; }
+    } catch {
+        return null;
+    }
 }

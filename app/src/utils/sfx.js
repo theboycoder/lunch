@@ -10,14 +10,31 @@ function getCtx() {
 }
 
 // Starting the sound system holds the page still for about 0.2 s, so it's done early, while nothing is moving, not on the first tap.
-if (typeof window !== "undefined") setTimeout(() => (window.requestIdleCallback ?? setTimeout)(() => { try { if (!isMuted()) getCtx(); } catch { /* no Web Audio */ } }), 1500);
+if (typeof window !== "undefined")
+  setTimeout(
+    () =>
+      (window.requestIdleCallback ?? setTimeout)(() => {
+        try {
+          if (!isMuted()) getCtx();
+        } catch {
+          /* no Web Audio */
+        }
+      }),
+    1500,
+  );
 
 export function isMuted() {
-  try { return localStorage.getItem(STORAGE_KEY) === "1"; } catch { return false; }
+  try {
+    return localStorage.getItem(STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 export function setMuted(muted) {
-  try { localStorage.setItem(STORAGE_KEY, muted ? "1" : "0"); } catch {}
+  try {
+    localStorage.setItem(STORAGE_KEY, muted ? "1" : "0");
+  } catch {}
 }
 
 function play(fn) {
@@ -28,12 +45,16 @@ function play(fn) {
     const c = getCtx();
     if (c.state === "suspended") c.resume();
     fn(c);
-  } catch (e) { /* silent fail on browsers without Web Audio */ }
+  } catch (e) {
+    /* silent fail on browsers without Web Audio */
+  }
 }
 
 // One soft note: from one pitch to another, with a quick start and a fading end.
 function note(c, from, to, at, length, gain) {
-  const t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
+  const t = c.currentTime + at,
+    o = c.createOscillator(),
+    g = c.createGain();
   o.frequency.setValueAtTime(from, t);
   o.frequency.exponentialRampToValueAtTime(to, t + length);
   g.gain.setValueAtTime(0.0001, t);
@@ -45,10 +66,15 @@ function note(c, from, to, at, length, gain) {
 }
 
 /** Picking a side: the note goes the way you're calling. */
-export const sfxPick = side => play(c => (side === "up" ? note(c, 520, 780, 0, 0.09, 0.07) : note(c, 520, 350, 0, 0.09, 0.07)));
+export const sfxPick = side =>
+  play(c => (side === "up" ? note(c, 520, 780, 0, 0.09, 0.07) : note(c, 520, 350, 0, 0.09, 0.07)));
 
 /** The price to beat is in and the round is open for calls: two quiet notes, like a small bell. */
-export const sfxOpen = () => play(c => { note(c, 880, 880, 0, 0.16, 0.045); note(c, 1175, 1175, 0.09, 0.28, 0.045); });
+export const sfxOpen = () =>
+  play(c => {
+    note(c, 880, 880, 0, 0.16, 0.045);
+    note(c, 1175, 1175, 0.09, 0.28, 0.045);
+  });
 
 /** Success / win chime — ascending two-note arpeggio */
 export function sfxWin() {
@@ -125,14 +151,40 @@ export function sfxTrade() {
 
 // A breath of noise through a band, for paper and foil.
 function rasp(c, at, length, gain, from, to) {
-  const t = c.currentTime + at, b = c.createBuffer(1, Math.ceil(c.sampleRate * length), c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (Math.random() < 0.25 ? 1 : 0.45);
-  const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = b; f.type = "bandpass"; f.Q.value = 0.8; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + length); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + length); s.connect(f).connect(g).connect(c.destination); s.start(t);
+  const t = c.currentTime + at,
+    b = c.createBuffer(1, Math.ceil(c.sampleRate * length), c.sampleRate),
+    d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (Math.random() < 0.25 ? 1 : 0.45);
+  const s = c.createBufferSource(),
+    f = c.createBiquadFilter(),
+    g = c.createGain();
+  s.buffer = b;
+  f.type = "bandpass";
+  f.Q.value = 0.8;
+  f.frequency.setValueAtTime(from, t);
+  f.frequency.exponentialRampToValueAtTime(to, t + length);
+  g.gain.setValueAtTime(gain, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+  s.connect(f).connect(g).connect(c.destination);
+  s.start(t);
 }
 /** One tooth of a tear. p: how far along it is. */
-export const sfxRip = p => play(c => rasp(c, 0, 0.055 + Math.random() * 0.03, 0.09, 2400 + p * 1800, 5200 + Math.random() * 1500));
+export const sfxRip = p =>
+  play(c => rasp(c, 0, 0.055 + Math.random() * 0.03, 0.09, 2400 + p * 1800, 5200 + Math.random() * 1500));
 /** The strip comes off. */
-export const sfxOff = () => play(c => { rasp(c, 0, 0.2, 0.13, 3200, 900); note(c, 240, 130, 0.02, 0.16, 0.12); });
+export const sfxOff = () =>
+  play(c => {
+    rasp(c, 0, 0.2, 0.13, 3200, 900);
+    note(c, 240, 130, 0.02, 0.16, 0.12);
+  });
 /** Something hops out: a little higher each time. The last one gets a chord. */
-export const sfxOut = (n, best) => play(c => { note(c, 420 + n * 90, 760 + n * 130, 0, 0.12, 0.06); if (best) [660, 880, 1320].forEach((f, i) => note(c, f, f, 0.1 + i * 0.07, 0.5, 0.05)); });
+export const sfxOut = (n, best) =>
+  play(c => {
+    note(c, 420 + n * 90, 760 + n * 130, 0, 0.12, 0.06);
+    if (best) [660, 880, 1320].forEach((f, i) => note(c, f, f, 0.1 + i * 0.07, 0.5, 0.05));
+  });
 /** Before the best one: a low roll. */
-export const sfxRoll = () => play(c => { for (let i = 0; i < 9; i++) note(c, 70 + i * 6, 58, i * 0.115, 0.13, 0.05 + i * 0.012); });
+export const sfxRoll = () =>
+  play(c => {
+    for (let i = 0; i < 9; i++) note(c, 70 + i * 6, 58, i * 0.115, 0.13, 0.05 + i * 0.012);
+  });

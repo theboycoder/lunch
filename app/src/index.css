@@ -1,6 +1,4 @@
 @import "tailwindcss";
-@import "tw-animate-css";
-@import "./shadcn.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -164,7 +162,7 @@
     }
 }
 
-/* Intern: a fully rounded Inter, the same face as Stellar Wrapped. Open font licence beside the file. */
+/* Intern: a fully rounded Inter. Open font licence beside the file. */
 @font-face {
   font-family: Intern;
   src: url("/fonts/Intern-var.woff2") format("woff2");

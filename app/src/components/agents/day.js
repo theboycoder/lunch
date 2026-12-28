@@ -6,13 +6,25 @@ const cents = n => Math.round(n * 100) / 100;
  *  { kind: "smaller", size, half, then } after a loss, `then` being the same bets at half the size, or { kind: "take", put } after a win. */
 export function checkOf(a, free = 0, now = Date.now()) {
   if (a.practice || a.revoked) return null;
-  const dawn = new Date(now).setHours(0, 0, 0, 0), list = (a.results ?? []).filter(([t]) => t >= dawn && t <= now);
+  const dawn = new Date(now).setHours(0, 0, 0, 0),
+    list = (a.results ?? []).filter(([t]) => t >= dawn && t <= now);
   if (list.length < DAY_SHARE) return null;
-  const today = list.map(([, p]) => p), made = cents(today.reduce((s, p) => s + p, 0)), size = a.playbook?.amount, half = Math.max(1, Math.round(size / 2));
-  const ask = made < 0 && size >= 2 && list.every(([, , put]) => put > 0) ? { kind: "smaller", size, half, then: list.map(([, p, put]) => (p * half) / put) }
-    : Math.floor(made) >= 1 && Math.floor(made) <= free ? { kind: "take", put: Math.floor(made) } : null;
+  const today = list.map(([, p]) => p),
+    made = cents(today.reduce((s, p) => s + p, 0)),
+    size = a.playbook?.amount,
+    half = Math.max(1, Math.round(size / 2));
+  const ask =
+    made < 0 && size >= 2 && list.every(([, , put]) => put > 0)
+      ? { kind: "smaller", size, half, then: list.map(([, p, put]) => (p * half) / put) }
+      : Math.floor(made) >= 1 && Math.floor(made) <= free
+        ? { kind: "take", put: Math.floor(made) }
+        : null;
   return { n: list.length, won: today.filter(p => p > 0).length, made, today, ask };
 }
 
 /** The one to talk about first: whichever moved the most today, up or down. */
-export const leadOf = (list, free = () => 0, now) => list.map(a => ({ a, day: checkOf(a, free(a), now) })).filter(x => x.day).sort((x, y) => Math.abs(y.day.made) - Math.abs(x.day.made))[0] ?? null;
+export const leadOf = (list, free = () => 0, now) =>
+  list
+    .map(a => ({ a, day: checkOf(a, free(a), now) }))
+    .filter(x => x.day)
+    .sort((x, y) => Math.abs(y.day.made) - Math.abs(x.day.made))[0] ?? null;

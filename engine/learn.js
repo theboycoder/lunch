@@ -10,7 +10,9 @@
 
 import { BET_LEAST } from './playbook.js';
 
-const RUN = 0.1, LUCK = 0.005, ENOUGH = 8;
+const RUN = 0.1,
+    LUCK = 0.005,
+    ENOUGH = 8;
 const usd = n => '$' + Math.abs(n).toFixed(Number.isInteger(n) ? 0 : 2);
 
 /** The chance of `wins` or fewer, when each call had its own chance to win. */
@@ -30,13 +32,22 @@ function badPrice({ min = 0, odds }, calls) {
             if (dear ? at - min < 10 || at > odds : odds - at < 10 || at <= min) {
                 continue; // nothing to cut, or it would leave less than 10 points of prices to play
             }
-            const cut = calls.filter(call => (call.chance >= at * 100) === dear);
+            const cut = calls.filter(call => call.chance >= at * 100 === dear);
             if (cut.length < ENOUGH || cut.length === calls.length) {
                 continue;
             }
-            const won = cut.filter(call => call.profit > 0).length, chances = cut.map(call => call.chance / 10_000), luck = atMost(won, chances);
+            const won = cut.filter(call => call.profit > 0).length,
+                chances = cut.map(call => call.chance / 10_000),
+                luck = atMost(won, chances);
             if (luck < LUCK && luck < (worst?.luck ?? 1)) {
-                worst = { luck, at, dear, won, of: cut.length, need: Math.ceil(chances.reduce((sum, p) => sum + p, 0)) };
+                worst = {
+                    luck,
+                    at,
+                    dear,
+                    won,
+                    of: cut.length,
+                    need: Math.ceil(chances.reduce((sum, p) => sum + p, 0))
+                };
             }
         }
     }
@@ -49,22 +60,33 @@ function badPrice({ min = 0, odds }, calls) {
  * Returns { rule, rest: { [round]: the time before which it sits rounds out }, log: [{ close, round, result, text, tag, change }] }, newest first.
  */
 export function study(playbook, calls, learns = true) {
-    const rule = { min: 0, ...playbook }, rest = {}, log = [];
-    let run = [], seen = [];
+    const rule = { min: 0, ...playbook },
+        rest = {},
+        log = [];
+    let run = [],
+        seen = [];
     for (const call of [...calls].sort((a, b) => a.close - b.close)) {
         const result = call.tied ? 'tied' : call.profit > 0 ? 'won' : 'lost';
         const gap = call.closePrice && call.openPrice ? call.closePrice - call.openPrice : null;
-        const text = `${result === 'tied' ? 'Tied' : (result === 'won' ? 'Won ' : 'Lost ') + usd(call.profit)} on ${call.side} at ${Math.round(call.chance / 100)}%.`
-            + (gap ? ` BTC ended ${usd(Math.round(gap * 100) / 100)} ${gap > 0 ? 'above' : 'below'} the price to beat.` : '');
-        let tag = null, change = null;
+        const text =
+            `${result === 'tied' ? 'Tied' : (result === 'won' ? 'Won ' : 'Lost ') + usd(call.profit)} on ${call.side} at ${Math.round(call.chance / 100)}%.` +
+            (gap
+                ? ` BTC ended ${usd(Math.round(gap * 100) / 100)} ${gap > 0 ? 'above' : 'below'} the price to beat.`
+                : '');
+        let tag = null,
+            change = null;
         if (learns && result !== 'tied') {
             seen.push(call);
-            const bad = badPrice(rule, seen.filter(({ chance }) => chance <= rule.odds * 100 && chance >= rule.min * 100));
+            const bad = badPrice(
+                rule,
+                seen.filter(({ chance }) => chance <= rule.odds * 100 && chance >= rule.min * 100)
+            );
             run = result === 'lost' ? [...run, call] : [];
             const luck = run.reduce((product, { chance }) => product * (1 - chance / 10_000), 1);
             const streak = `${run.length} losses in a row, about 1 in ${Math.round(1 / luck)} at these odds.`;
             if (bad) {
-                if (bad.dear) rule.odds = bad.at - 1; else rule.min = bad.at;
+                if (bad.dear) rule.odds = bad.at - 1;
+                else rule.min = bad.at;
                 tag = 'Learned';
                 change = `Calls ${bad.dear ? `at ${bad.at}% or more` : `under ${bad.at}%`} won ${bad.won} of ${bad.of} and needed ${bad.need}. Now it only pays ${bad.dear ? `under ${bad.at}%` : `${bad.at}% or more`}.`;
             } else if (run.length > 1 && luck <= RUN && rule.amount >= 2 * BET_LEAST) {

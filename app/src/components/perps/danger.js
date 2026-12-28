@@ -8,6 +8,7 @@ export function danger(look, way, price, boost, margin = 5) {
 }
 /** The side it's worse for, since a leverage is picked before a side. */
 export const worst = (look, boost) => Math.max(danger(look, 1, look.price, boost), danger(look, -1, look.price, boost));
-export const riskOf = share => (share === null ? "" : share < 0.04 ? "Low risk" : share < 0.2 ? "Medium risk" : "High risk");
+export const riskOf = share =>
+  share === null ? "" : share < 0.04 ? "Low risk" : share < 0.2 ? "Medium risk" : "High risk";
 /** 0.366 is "37% of weeks". */
 export const often = share => (share < 0.005 ? "Never" : `${Math.round(share * 100)}% of weeks`);

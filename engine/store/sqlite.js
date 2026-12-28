@@ -22,7 +22,9 @@ export class SqliteStore extends Store {
             name TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (name, key)
         ) WITHOUT ROWID`);
         this.#get = database.prepare('SELECT value FROM entries WHERE name = ? AND key = ?');
-        this.#set = database.prepare('INSERT INTO entries (name, key, value) VALUES (?, ?, ?) ON CONFLICT (name, key) DO UPDATE SET value = excluded.value');
+        this.#set = database.prepare(
+            'INSERT INTO entries (name, key, value) VALUES (?, ?, ?) ON CONFLICT (name, key) DO UPDATE SET value = excluded.value'
+        );
         this.#all = database.prepare('SELECT key, value FROM entries WHERE name = ?');
     }
 

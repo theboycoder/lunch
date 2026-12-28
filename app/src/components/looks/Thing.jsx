@@ -9,5 +9,15 @@ export default function Thing({ kind, it, w, most = 28, still }) {
   if (kind === "pic") return <Pic id={it.id} size={w} still={still} />;
   if (kind === "line") return <Line id={it.id} h={tall(it.text, w, most)} />;
   if (kind === "sticker") return <Sticker day skin={it.look} lines={it.lines} width={w} high={w * 0.78} tilt={-3} />;
-  return <img src={`/looks/${it.id}.webp`} alt="" draggable={false} style={{ display: "block", ...(HIGH[kind] ? { width: w, height: w * HIGH[kind] } : { height: w * 1.4, width: "auto", margin: -w * 0.18 }) }} />;
+  return (
+    <img
+      src={`/looks/${it.id}.webp`}
+      alt=""
+      draggable={false}
+      style={{
+        display: "block",
+        ...(HIGH[kind] ? { width: w, height: w * HIGH[kind] } : { height: w * 1.4, width: "auto", margin: -w * 0.18 }),
+      }}
+    />
+  );
 }

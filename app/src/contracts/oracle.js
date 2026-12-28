@@ -16,7 +16,8 @@ export async function fetchHistory(sinceMs) {
 /** Calls onPrice(price, timeMs) for every new price. */
 export function subscribeToPriceFeed(onPrice, { pollMs = 500 } = {}) {
   let dead = false;
-  let last = 0, asking = false;
+  let last = 0,
+    asking = false;
   const tick = async () => {
     if (asking) return; // one at a time: asking again while it's slow only makes it slower
     asking = true;
@@ -28,21 +29,18 @@ export function subscribeToPriceFeed(onPrice, { pollMs = 500 } = {}) {
         last = timestamp;
         onPrice(price, timestamp);
       }
-    } catch { /* the next tick tries again */ } finally { asking = false; }
+    } catch {
+      /* the next tick tries again */
+    } finally {
+      asking = false;
+    }
   };
   const id = setInterval(tick, pollMs);
   tick();
-  return { unsubscribe: () => { dead = true; clearInterval(id); } };
-}
-
-/**
- * Get the on-chain oracle price for settlement verification.
- * @param {string} pair - e.g. "XLM/USD"
- * @param {number} timestamp - Unix ms of the settlement moment
- * @returns {Promise<{ price: number, source: string }>}
- */
-export async function getOraclePrice(pair, timestamp) {
-  // --- MOCK ---
-  // Replace: read from Chainlink / Band Protocol oracle contract on Soroban
-  return { price: INIT_PRICE, source: "mock" };
+  return {
+    unsubscribe: () => {
+      dead = true;
+      clearInterval(id);
+    },
+  };
 }

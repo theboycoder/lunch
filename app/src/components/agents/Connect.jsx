@@ -11,7 +11,17 @@ import { money } from "../social/CallRow";
 import Segmented from "../common/Segmented";
 import { solid, quiet } from "./AgentCard";
 
-const field = { width: "100%", padding: "12px 14px", borderRadius: 12, border: "1px solid " + BORDER, background: CARD, fontFamily: SF, fontSize: 16, color: TEXT, outline: "none" };
+const field = {
+  width: "100%",
+  padding: "12px 14px",
+  borderRadius: 12,
+  border: "1px solid " + BORDER,
+  background: CARD,
+  fontFamily: SF,
+  fontSize: 16,
+  color: TEXT,
+  outline: "none",
+};
 const label = { fontSize: 13, fontWeight: 600, color: DIM, margin: "16px 0 8px", display: "block" };
 const STAKES = [1, 5, 10]; // USDC a call
 const ROUND_OPTIONS = ROUNDS.map(r => [r.key, r.label]);
@@ -19,7 +29,8 @@ const CODE_SHARE = 100;
 const date = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 /** What you paste into your own AI so it can design a strategy: how to test one, and that the person starts it. No key, no money. */
-const planner = base => `Help me find a trading strategy on lunch, a testnet app (no real money). lunch runs the strategy for me. You only design it and test it, so you need no key, no wallet and no account.
+const planner =
+  base => `Help me find a trading strategy on lunch, a testnet app (no real money). lunch runs the strategy for me. You only design it and test it, so you need no key, no wallet and no account.
 
 You test by running the commands below. If you can't run commands here, stop and tell me to paste this into Claude Code, Codex or Antigravity instead. Never guess or make up a result.
 
@@ -83,7 +94,8 @@ Be straight with me: you see the same prices and odds as everyone, and every cal
 
 /** Your own AI or bot: it gets a key that can only make calls, and its own money. */
 export default function Connect({ mobile, onDone, onDocs, me, onMe, onLogin }) {
-  const [mode, setMode] = useState("ai"), [code, setCode] = useState(false); // code: your own code places the bets, instead of an AI that only designs a strategy
+  const [mode, setMode] = useState("ai"),
+    [code, setCode] = useState(false); // code: your own code places the bets, instead of an AI that only designs a strategy
   const ai = mode === "ai";
   const [name, setName] = useState("");
   const [plan, setPlan] = useState("");
@@ -97,75 +109,286 @@ export default function Connect({ mobile, onDone, onDocs, me, onMe, onLogin }) {
   async function make() {
     setBusy(true);
     try {
-      setMade(await makeAgent({ name: name.trim() || (ai ? "My AI" : "My bot"), perRound: stake, budget: CODE_SHARE, markets: [round], days: 30, lane: ai ? "ai" : "bot" }));
+      setMade(
+        await makeAgent({
+          name: name.trim() || (ai ? "My AI" : "My bot"),
+          perRound: stake,
+          budget: CODE_SHARE,
+          markets: [round],
+          days: 30,
+          lane: ai ? "ai" : "bot",
+        }),
+      );
       getMe().then(onMe, () => {});
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusy(false);
     }
-    catch (e) { toast.error(e.message); } finally { setBusy(false); }
   }
 
   const design = (
     <div>
-      <h2 style={{ margin: "4px 48px 18px 0", fontSize: 24, fontWeight: 800, color: TEXT, letterSpacing: "-0.03em" }}>Use your own AI</h2>
+      <h2 style={{ margin: "4px 48px 18px 0", fontSize: 24, fontWeight: 800, color: TEXT, letterSpacing: "-0.03em" }}>
+        Use your own AI
+      </h2>
       <ol style={{ listStyle: "none", margin: "0 0 22px", padding: 0, display: "grid", gap: 14 }}>
-        {[["Copy the message"], ["Paste it with your idea", "Claude Code, Codex or Antigravity"], ["Open the link it gives you", "Your strategy, tested on past prices"]].map(([step, more], i) => (
+        {[
+          ["Copy the message"],
+          ["Paste it with your idea", "Claude Code, Codex or Antigravity"],
+          ["Open the link it gives you", "Your strategy, tested on past prices"],
+        ].map(([step, more], i) => (
           <li key={step} style={{ display: "flex", alignItems: "center", gap: 14, minHeight: 44 }}>
-            <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: "50%", background: BRAND_TINT, color: BRAND, display: "grid", placeItems: "center", fontSize: 16, fontWeight: 800, flexShrink: 0 }}>{i + 1}</span>
-            <span><b style={{ display: "block", fontSize: 16.5, fontWeight: 650, letterSpacing: "-0.015em", color: TEXT }}>{step}</b>{more && <span style={{ display: "block", marginTop: 2, fontSize: 14, color: DIM }}>{more}</span>}</span>
+            <span
+              aria-hidden="true"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: "50%",
+                background: BRAND_TINT,
+                color: BRAND,
+                display: "grid",
+                placeItems: "center",
+                fontSize: 16,
+                fontWeight: 800,
+                flexShrink: 0,
+              }}
+            >
+              {i + 1}
+            </span>
+            <span>
+              <b style={{ display: "block", fontSize: 16.5, fontWeight: 650, letterSpacing: "-0.015em", color: TEXT }}>
+                {step}
+              </b>
+              {more && <span style={{ display: "block", marginTop: 2, fontSize: 14, color: DIM }}>{more}</span>}
+            </span>
           </li>
         ))}
       </ol>
-      <CopyBtn text={planner(window.location.origin)} label="Copy the message" style={{ "--tick": "#8fe3b0", ...solid, display: "flex", width: "100%", minHeight: 56, borderRadius: 999, fontSize: 17, background: BRAND }} />
-      <div style={{ fontSize: 14, color: DIM, textAlign: "center", margin: "12px 0 4px" }}>It never touches your money.</div>
-      <button className="nav-item" style={{ display: "block", minHeight: 44, margin: "0 auto", padding: "0 18px", border: "none", borderRadius: 999, background: "none", fontFamily: SF, fontSize: 15, fontWeight: 650, color: BRAND, cursor: "pointer" }} onClick={() => (me ? setCode(true) : onLogin())}>Run your own code</button>
+      <CopyBtn
+        text={planner(window.location.origin)}
+        label="Copy the message"
+        style={{
+          "--tick": "#8fe3b0",
+          ...solid,
+          display: "flex",
+          width: "100%",
+          minHeight: 56,
+          borderRadius: 999,
+          fontSize: 17,
+          background: BRAND,
+        }}
+      />
+      <div style={{ fontSize: 14, color: DIM, textAlign: "center", margin: "12px 0 4px" }}>
+        It never touches your money.
+      </div>
+      <button
+        className="nav-item"
+        style={{
+          display: "block",
+          minHeight: 44,
+          margin: "0 auto",
+          padding: "0 18px",
+          border: "none",
+          borderRadius: 999,
+          background: "none",
+          fontFamily: SF,
+          fontSize: 15,
+          fontWeight: 650,
+          color: BRAND,
+          cursor: "pointer",
+        }}
+        onClick={() => (me ? setCode(true) : onLogin())}
+      >
+        Run your own code
+      </button>
     </div>
   );
 
   const form = !made && (
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: 4, margin: "-6px 0 8px -10px" }}>
-        <button className="soft" aria-label="Back" onClick={() => setCode(false)} style={{ display: "grid", placeItems: "center", width: 40, height: 40, border: "none", borderRadius: 999, background: "none", color: TEXT, cursor: "pointer" }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
-        <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: TEXT, letterSpacing: "-0.02em" }}>Run your own code</h2>
+        <button
+          className="soft"
+          aria-label="Back"
+          onClick={() => setCode(false)}
+          style={{
+            display: "grid",
+            placeItems: "center",
+            width: 40,
+            height: 40,
+            border: "none",
+            borderRadius: 999,
+            background: "none",
+            color: TEXT,
+            cursor: "pointer",
+          }}
+        >
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M15 5l-7 7 7 7" />
+          </svg>
+        </button>
+        <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: TEXT, letterSpacing: "-0.02em" }}>
+          Run your own code
+        </h2>
       </div>
-      <Segmented options={[["ai", "My AI"], ["bot", "My bot"]]} value={mode} onChange={setMode} size={14} />
+      <Segmented
+        options={[
+          ["ai", "My AI"],
+          ["bot", "My bot"],
+        ]}
+        value={mode}
+        onChange={setMode}
+        size={14}
+      />
       <div style={{ fontSize: 14, color: DIM, marginTop: 12, lineHeight: 1.45 }}>
-        {ai ? "Works with Claude Code, Codex and Gemini CLI."
-            : "Your code, lunch's API."}
+        {ai ? "Works with Claude Code, Codex and Gemini CLI." : "Your code, lunch's API."}
       </div>
       <Reveal show={ai}>
-        <label style={label} htmlFor="agent-plan">Your strategy</label>
-        <textarea id="agent-plan" rows={3} maxLength={600} value={plan} onChange={e => setPlan(e.target.value)} placeholder="Say how you'd trade BTC rounds"
-          style={{ ...field, resize: "vertical", lineHeight: 1.45, fontFamily: SF }} />
+        <label style={label} htmlFor="agent-plan">
+          Your strategy
+        </label>
+        <textarea
+          id="agent-plan"
+          rows={3}
+          maxLength={600}
+          value={plan}
+          onChange={e => setPlan(e.target.value)}
+          placeholder="Say how you'd trade BTC rounds"
+          style={{ ...field, resize: "vertical", lineHeight: 1.45, fontFamily: SF }}
+        />
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-          {IDEAS.map(t => <button key={t} onClick={() => setPlan(t)} style={{ ...quiet, padding: "6px 10px", fontSize: 12.5, fontWeight: 550, textAlign: "left" }}>{t}</button>)}
+          {IDEAS.map(t => (
+            <button
+              key={t}
+              onClick={() => setPlan(t)}
+              style={{ ...quiet, padding: "6px 10px", fontSize: 12.5, fontWeight: 550, textAlign: "left" }}
+            >
+              {t}
+            </button>
+          ))}
         </div>
       </Reveal>
-      <label style={label} htmlFor="agent-name">Name</label>
-      <input id="agent-name" maxLength={32} value={name} placeholder={ai ? "My AI" : "My bot"} onChange={e => setName(e.target.value)} style={field} />
+      <label style={label} htmlFor="agent-name">
+        Name
+      </label>
+      <input
+        id="agent-name"
+        maxLength={32}
+        value={name}
+        placeholder={ai ? "My AI" : "My bot"}
+        onChange={e => setName(e.target.value)}
+        style={field}
+      />
       <span style={label}>Which round</span>
       <Segmented options={ROUND_OPTIONS} value={round} onChange={setRound} size={13.5} />
       <span style={label}>USDC a call</span>
       <Segmented options={STAKES.map(s => [s, "$" + s])} value={stake} onChange={setStake} size={13.5} />
-      <div style={{ fontSize: 13, color: MUTED, margin: "16px 0 14px", lineHeight: 1.5 }}>It gets {money(CODE_SHARE)}, the most it can lose. It can't take money out.</div>
-      <button style={{ ...solid, width: "100%", opacity: !busy && ai && !plan.trim() ? 0.6 : 1 }} disabled={busy || (ai && !plan.trim())} onClick={make}>{busy ? <Busy>Making it</Busy> : ai ? "Make my prompt" : "Get my key"}</button>
-      <button style={{ ...quiet, marginTop: 10, width: "100%" }} onClick={onDocs}>Read the docs</button>
+      <div style={{ fontSize: 13, color: MUTED, margin: "16px 0 14px", lineHeight: 1.5 }}>
+        It gets {money(CODE_SHARE)}, the most it can lose. It can't take money out.
+      </div>
+      <button
+        style={{ ...solid, width: "100%", opacity: !busy && ai && !plan.trim() ? 0.6 : 1 }}
+        disabled={busy || (ai && !plan.trim())}
+        onClick={make}
+      >
+        {busy ? <Busy>Making it</Busy> : ai ? "Make my prompt" : "Get my key"}
+      </button>
+      <button style={{ ...quiet, marginTop: 10, width: "100%" }} onClick={onDocs}>
+        Read the docs
+      </button>
     </div>
   );
 
   return (
-    <Slide at={made ? "made" : code ? "form" : "design"} back={!made && !code} style={{ margin: "0 -18px" }}><div style={{ padding: "0 18px" }}>{(code ? form : design) || <>
-      <div style={{ width: 52, height: 52, borderRadius: 16, background: "#dcfce7", display: "grid", placeItems: "center" }}>
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke={GREEN} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+    <Slide at={made ? "made" : code ? "form" : "design"} back={!made && !code} style={{ margin: "0 -18px" }}>
+      <div style={{ padding: "0 18px" }}>
+        {(code ? form : design) || (
+          <>
+            <div
+              style={{
+                width: 52,
+                height: 52,
+                borderRadius: 16,
+                background: "#dcfce7",
+                display: "grid",
+                placeItems: "center",
+              }}
+            >
+              <svg
+                width="26"
+                height="26"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke={GREEN}
+                strokeWidth="2.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M5 12.5l4.5 4.5L19 7.5" />
+              </svg>
+            </div>
+            <div style={{ fontSize: 19, fontWeight: 750, color: TEXT, marginTop: 12 }}>{made.name} is ready</div>
+            <div style={{ fontSize: 14, color: MUTED, marginTop: 4, lineHeight: 1.5 }}>
+              {ai
+                ? "Paste this into your AI. It explains its rule to you before it plays."
+                : "The key and everything your bot needs."}
+            </div>
+            <CopyBtn
+              text={text}
+              label={ai ? "Copy for your AI" : "Copy the key and API notes"}
+              done={ai ? "Now paste it into your AI" : "Copied"}
+              style={{
+                "--tick": "#8fe3b0",
+                ...solid,
+                display: "flex",
+                width: "100%",
+                marginTop: 16,
+                background: BRAND,
+              }}
+            />
+            <button style={{ ...quiet, marginTop: 10 }} onClick={() => setPeek(v => !v)}>
+              {peek ? "Hide the message" : "See the message"}
+            </button>
+            <Reveal show={peek}>
+              <pre
+                style={{
+                  margin: "10px 0 0",
+                  padding: 12,
+                  borderRadius: 12,
+                  background: CARD2,
+                  fontSize: 11.5,
+                  lineHeight: 1.5,
+                  color: TEXT,
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-all",
+                  maxHeight: 220,
+                  overflowY: "auto",
+                  userSelect: "all",
+                }}
+              >
+                {text}
+              </pre>
+            </Reveal>
+            <div style={{ fontSize: 12.5, color: MUTED, marginTop: 12, lineHeight: 1.5 }}>
+              The key shows only this once. Anyone who has it can make calls, so keep it private.
+            </div>
+            <button style={{ ...quiet, marginTop: 12 }} onClick={onDone}>
+              Done
+            </button>
+          </>
+        )}
       </div>
-      <div style={{ fontSize: 19, fontWeight: 750, color: TEXT, marginTop: 12 }}>{made.name} is ready</div>
-      <div style={{ fontSize: 14, color: MUTED, marginTop: 4, lineHeight: 1.5 }}>
-        {ai ? "Paste this into your AI. It explains its rule to you before it plays."
-            : "The key and everything your bot needs."}
-      </div>
-      <CopyBtn text={text} label={ai ? "Copy for your AI" : "Copy the key and API notes"} done={ai ? "Now paste it into your AI" : "Copied"} style={{ "--tick": "#8fe3b0", ...solid, display: "flex", width: "100%", marginTop: 16, background: BRAND }} />
-      <button style={{ ...quiet, marginTop: 10 }} onClick={() => setPeek(v => !v)}>{peek ? "Hide the message" : "See the message"}</button>
-      <Reveal show={peek}><pre style={{ margin: "10px 0 0", padding: 12, borderRadius: 12, background: CARD2, fontSize: 11.5, lineHeight: 1.5, color: TEXT, whiteSpace: "pre-wrap", wordBreak: "break-all", maxHeight: 220, overflowY: "auto", userSelect: "all" }}>{text}</pre></Reveal>
-      <div style={{ fontSize: 12.5, color: MUTED, marginTop: 12, lineHeight: 1.5 }}>The key shows only this once. Anyone who has it can make calls, so keep it private.</div>
-      <button style={{ ...quiet, marginTop: 12 }} onClick={onDone}>Done</button>
-    </>}</div></Slide>
+    </Slide>
   );
 }

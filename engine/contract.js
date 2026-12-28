@@ -12,11 +12,28 @@ import { word } from './word.js';
 const { Address, contract, Operation, rpc, scValToNative, TransactionBuilder, xdr } = S;
 
 /** Ledgers one of lunch's own signatures is good for, about 15 seconds. A transaction that fails is public, signatures and all, so nobody gets to use one later. */
+/** A rehearsal with room to spare. Somebody else's bet can land between it and the real thing and leave more to read and write; without room Stellar
+ *  refuses the whole bet. The extra is a fraction of a cent, and what isn't used of the refundable part comes back. */
+export function roomier(said) {
+    const { instructions, diskReadBytes, writeBytes } = said.transactionData.build().resources;
+    said.transactionData.setResources(Math.ceil(instructions * 1.25), diskReadBytes + 2048, writeBytes + 2048);
+    const fee = BigInt(said.minResourceFee) + 100_000n; // 0.01 XLM
+    said.transactionData.setResourceFee(fee);
+    said.minResourceFee = String(fee);
+    return said;
+}
+
 export const QUICK = 3;
 
 /** Asks Stellar to rehearse something, and again when its queue is full (-32004): nothing has been sent yet, so asking twice does nothing twice. */
 export async function patient(ask, tries = 8, gap = 900) {
-    for (;;) try { return await ask(); } catch (error) { if (error?.code !== -32004 || !--tries) throw error; await new Promise(resolve => setTimeout(resolve, gap)); }
+    for (;;)
+        try {
+            return await ask();
+        } catch (error) {
+            if (error?.code !== -32004 || !--tries) throw error;
+            await new Promise(resolve => setTimeout(resolve, gap));
+        }
 }
 
 export class Contract {
@@ -38,22 +55,33 @@ export class Contract {
     }
 
     static async connect(id, keypair, network) {
-        return new this(id, keypair.publicKey(), await contract.Client.from({
-            contractId: id,
-            rpcUrl: network.rpc,
-            networkPassphrase: network.passphrase,
-            publicKey: keypair.publicKey(),
-            // One hung request must not freeze every later stake, price and payout.
-            server: new rpc.Server(network.rpc, { timeout: 15_000 }),
-            ...contract.basicNodeSigner(keypair, network.passphrase)
-        }), network.fee, keypair);
+        return new this(
+            id,
+            keypair.publicKey(),
+            await contract.Client.from({
+                contractId: id,
+                rpcUrl: network.rpc,
+                networkPassphrase: network.passphrase,
+                publicKey: keypair.publicKey(),
+                // One hung request must not freeze every later stake, price and payout.
+                server: new rpc.Server(network.rpc, { timeout: 15_000 }),
+                ...contract.basicNodeSigner(keypair, network.passphrase)
+            }),
+            network.fee,
+            keypair
+        );
     }
 
     /** sending: told the transaction's hash just before it goes, and waited for, so it can be written down first.
      *  also: another key that has to agree, when the contract asks for its word too. */
     send(method, params = {}, sending = null, also = null) {
-        const sent = (Contract.#pending.get(this.account) ?? Promise.resolve()).then(() => this.#send(method, params, sending, also));
-        Contract.#pending.set(this.account, sent.catch(() => {}));
+        const sent = (Contract.#pending.get(this.account) ?? Promise.resolve()).then(() =>
+            this.#send(method, params, sending, also)
+        );
+        Contract.#pending.set(
+            this.account,
+            sent.catch(() => {})
+        );
         return sent;
     }
 
@@ -68,12 +96,21 @@ export class Contract {
         const by = this.#couriers.toSorted((a, b) => a.waiting - b.waiting)[0]; // whoever has the least to do
         if (by) {
             by.waiting++;
-            const sent = by.line.then(() => this.#send(method, args, sending, null, true, { given: auth, named, by: by.keypair })).finally(() => { by.waiting--; });
+            const sent = by.line
+                .then(() => this.#send(method, args, sending, null, true, { given: auth, named, by: by.keypair }))
+                .finally(() => {
+                    by.waiting--;
+                });
             by.line = sent.catch(() => {});
             return sent;
         }
-        const sent = (Contract.#pending.get(this.account) ?? Promise.resolve()).then(() => this.#send(method, args, sending, null, true, { given: auth, named }));
-        Contract.#pending.set(this.account, sent.catch(() => {}));
+        const sent = (Contract.#pending.get(this.account) ?? Promise.resolve()).then(() =>
+            this.#send(method, args, sending, null, true, { given: auth, named })
+        );
+        Contract.#pending.set(
+            this.account,
+            sent.catch(() => {})
+        );
         return sent;
     }
 
@@ -84,7 +121,11 @@ export class Contract {
 
     /** A read-only call, answered by simulation: nothing is signed or sent. */
     async view(method, params = {}) {
-        const { result } = await patient(() => contract.Client.invoke(this.#client, method, params, { fee: this.#fee }), 5, 600);
+        const { result } = await patient(
+            () => contract.Client.invoke(this.#client, method, params, { fee: this.#fee }),
+            5,
+            600
+        );
         return result?.unwrap ? result.unwrap() : result;
     }
 
@@ -94,23 +135,59 @@ export class Contract {
 
     // Made here, not by the SDK's client, which would ask for signatures of its own. Stellar checks the ones that came with it in its rehearsal.
     async #delivery(method, params, { given, named, by }) {
-        const args = typeof params === 'function' ? await params() : params, auth = [...typeof given === 'function' ? await given(args) : given];
-        if (named && by) auth.push(await word(S, { key: this.#keypair, contract: this.id, fn: method, args, until: await this.ledger() + QUICK }));
-        else if (named) auth.push(new xdr.SorobanAuthorizationEntry({ credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(), rootInvocation: new xdr.SorobanAuthorizedInvocation({ function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-            new xdr.InvokeContractArgs({ contractAddress: Address.fromString(this.id).toScAddress(), functionName: method, args })), subInvocations: [] }) }));
-        const plain = new TransactionBuilder(await this.#server.getAccount(by?.publicKey() ?? this.account), { fee: this.#fee, networkPassphrase: this.#client.options.networkPassphrase })
-            .addOperation(Operation.invokeContractFunction({ contract: this.id, function: method, args, auth })).setTimeout(30).build(), said = await patient(() => this.#server.simulateTransaction(plain), 3); // no longer: the signatures in it are only good for a few seconds
+        const args = typeof params === 'function' ? await params() : params,
+            auth = [...(typeof given === 'function' ? await given(args) : given)];
+        if (named && by)
+            auth.push(
+                await word(S, {
+                    key: this.#keypair,
+                    contract: this.id,
+                    fn: method,
+                    args,
+                    until: (await this.ledger()) + QUICK
+                })
+            );
+        else if (named)
+            auth.push(
+                new xdr.SorobanAuthorizationEntry({
+                    credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+                    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+                        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+                            new xdr.InvokeContractArgs({
+                                contractAddress: Address.fromString(this.id).toScAddress(),
+                                functionName: method,
+                                args
+                            })
+                        ),
+                        subInvocations: []
+                    })
+                })
+            );
+        const plain = new TransactionBuilder(await this.#server.getAccount(by?.publicKey() ?? this.account), {
+                fee: this.#fee,
+                networkPassphrase: this.#client.options.networkPassphrase
+            })
+                .addOperation(Operation.invokeContractFunction({ contract: this.id, function: method, args, auth }))
+                .setTimeout(30)
+                .build(),
+            said = await patient(() => this.#server.simulateTransaction(plain), 3); // no longer: the signatures in it are only good for a few seconds
         if (rpc.Api.isSimulationError(said)) throw Object.assign(new Error(said.error), { never: true });
-        const signed = rpc.assembleTransaction(plain, said).build();
+        const signed = rpc.assembleTransaction(plain, roomier(said)).build();
         signed.sign(by ?? this.#keypair);
         return { signed, options: { parseResultXdr: value => scValToNative(value) } };
     }
 
     async #send(method, params, sending, also, retry = true, auth = null) {
         // 30 s time bounds: after that a transaction can no longer land, so "not found" means it never will.
-        const transaction = auth ? await this.#delivery(method, params, auth) : await contract.Client.invoke(this.#client, method, params, { fee: this.#fee, timeoutInSeconds: 30 });
+        const transaction = auth
+            ? await this.#delivery(method, params, auth)
+            : await contract.Client.invoke(this.#client, method, params, { fee: this.#fee, timeoutInSeconds: 30 });
         if (also && transaction.needsNonInvokerSigningBy().includes(also.publicKey())) {
-            await transaction.signAuthEntries({ address: also.publicKey(), expiration: await this.ledger() + QUICK, signAuthEntry: contract.basicNodeSigner(also, this.#client.options.networkPassphrase).signAuthEntry });
+            await transaction.signAuthEntries({
+                address: also.publicKey(),
+                expiration: (await this.ledger()) + QUICK,
+                signAuthEntry: contract.basicNodeSigner(also, this.#client.options.networkPassphrase).signAuthEntry
+            });
         }
         // force: rent top-ups and settling a round twice change nothing the SDK can see, and must still go out.
         if (!auth) await transaction.sign({ force: true });
@@ -129,15 +206,20 @@ export class Contract {
         }
         const { returnValue, events } = await this.#landed(hash, method);
         const result = returnValue && transaction.options.parseResultXdr(returnValue);
-        return { result: result?.unwrap ? result.unwrap() : result, hash, events: events?.contractEventsXdr?.flat() ?? [] }; // events: what it announced, still as XDR
+        return {
+            result: result?.unwrap ? result.unwrap() : result,
+            hash,
+            events: events?.contractEventsXdr?.flat() ?? []
+        }; // events: what it announced, still as XDR
     }
 
     /** A transaction once it is on the ledger. Throws when it failed, or can no longer land. */
     async #landed(hash, method) {
-        for (const until = Date.now() + 45_000; Date.now() < until;) {
+        for (const until = Date.now() + 45_000; Date.now() < until; ) {
             const tx = await this.#server.getTransaction(hash).catch(() => null);
             if (tx?.status === rpc.Api.GetTransactionStatus.SUCCESS) return tx;
-            if (tx?.status === rpc.Api.GetTransactionStatus.FAILED) throw Object.assign(new Error(`${method} failed on Stellar (${hash})`), { never: true });
+            if (tx?.status === rpc.Api.GetTransactionStatus.FAILED)
+                throw Object.assign(new Error(`${method} failed on Stellar (${hash})`), { never: true });
             await new Promise(resolve => setTimeout(resolve, 500));
         }
         throw new Error(`${method} never landed (${hash})`);
@@ -150,7 +232,9 @@ export class Contract {
         if (tx?.status === rpc.Api.GetTransactionStatus.SUCCESS) return tx;
         if (tx?.status === rpc.Api.GetTransactionStatus.FAILED) return false;
         // Never seen, and past its time by Stellar's own clock: it can't happen any more. Unless it's from before this server's memory starts.
-        return tx && Number(tx.latestLedgerCloseTime) * 1000 > at + life && Number(tx.oldestLedgerCloseTime) * 1000 < at ? false : null;
+        return tx && Number(tx.latestLedgerCloseTime) * 1000 > at + life && Number(tx.oldestLedgerCloseTime) * 1000 < at
+            ? false
+            : null;
     }
 
     async read(name, ...ids) {

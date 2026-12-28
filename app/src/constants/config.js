@@ -10,13 +10,9 @@ export const ROUNDS = [
 export const SOON = {};
 
 // The traded asset. The engine serves its live price at /api/price and its price at each 5-minute mark at /api/marks.
-export const ASSET = { symbol: "BTC", name: "Bitcoin" };
 export const ASSET_LOGO = "/logos/btc.png";
 export const ASSET_INIT = 0;
-export const MAX_AMT = 1000000;
 
 // Static logo paths — served from /public/logos/
-export const XLM_LOGO  = "/logos/xlm.png";
-export const BTC_LOGO  = "/logos/btc.png";
+export const XLM_LOGO = "/logos/xlm.png";
 export const USDC_LOGO = "/logos/usdc.png";
-export const AQUA_LOGO = "/logos/aqua.png";

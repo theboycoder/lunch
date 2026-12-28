@@ -1,11 +1,12 @@
 // Opens the rounds: each is a market on the order book, settled on Bitcoin's price at its first and last second (live.js).
 import { FEE } from './book.js';
+import { within } from './spot.js';
 
 export const ASSET = { symbol: 'BTC' };
 // Calls on a round open this many seconds before it starts. A 5 minute round is often half decided once it has
 // started: over 5 days of prices half of them began at 80/20 or worse, and none did 5 minutes earlier.
 export const EARLY = 300;
-const LEAD = 45;        // post it this many seconds before that, so it's there when its calls open
+const LEAD = 45; // post it this many seconds before that, so it's there when its calls open
 
 export const ROUNDS = [
     // stop: betting closes this many seconds before the round ends, so nobody bets once the price has nearly decided it.
@@ -32,9 +33,12 @@ export class Rounds {
     }
 
     start(interval = 5000) {
-        const run = () => this.post().catch(error => console.error(error)).finally(() => {
-            this.#timer = setTimeout(run, interval);
-        });
+        const run = () =>
+            within(60_000, () => this.post())
+                .catch(error => console.error(error))
+                .finally(() => {
+                    this.#timer = setTimeout(run, interval);
+                });
         run();
     }
 
@@ -65,7 +69,15 @@ export class Rounds {
         const close = open + seconds;
         const market = await this.#book.openRound({ open, close, stop });
         // A round's number comes from its opening second, so it never repeats, whatever contract it runs on.
-        const entry = { question: open * 10 + ROUNDS.indexOf(round), key, open, close, book: this.#book.id, market, fee: FEE };
+        const entry = {
+            question: open * 10 + ROUNDS.indexOf(round),
+            key,
+            open,
+            close,
+            book: this.#book.id,
+            market,
+            fee: FEE
+        };
         const was = await this.#store.get('round-of', entry.question);
         if (was && was.book !== entry.book) await this.#store.set('round-of', `${entry.question}:${was.book}`, was); // the same round on the book before this one: its bets can still be closed
         await this.#store.set('round-of', entry.question, entry);

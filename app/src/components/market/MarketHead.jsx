@@ -9,8 +9,19 @@ export function Gap({ diff }) {
   if (diff == null) return null;
   const flat = Math.abs(diff) < 0.005;
   return (
-    <span style={{ alignSelf: "center", padding: "3px 9px", borderRadius: 999, fontSize: 12.5, fontWeight: 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums",
-      background: flat ? "#f1f1f4" : diff > 0 ? GREENL : REDL, color: flat ? TEXT : diff > 0 ? GREEN : RED }}>
+    <span
+      style={{
+        alignSelf: "center",
+        padding: "3px 9px",
+        borderRadius: 999,
+        fontSize: 12.5,
+        fontWeight: 700,
+        whiteSpace: "nowrap",
+        fontVariantNumeric: "tabular-nums",
+        background: flat ? "#f1f1f4" : diff > 0 ? GREENL : REDL,
+        color: flat ? TEXT : diff > 0 ? GREEN : RED,
+      }}
+    >
       {flat ? "on the line" : (diff > 0 ? "\u25B2 " : "\u25BC ") + fmtUSD(Math.abs(diff))}
     </span>
   );
@@ -30,26 +41,69 @@ const Figure = ({ name, value, mobile, children }) => (
 export default function MarketHead({ logo, r, price, mobile }) {
   return (
     <div style={{ fontFamily: SF }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <img src={logo} alt="" style={{ width: mobile ? 36 : 40, height: mobile ? 36 : 40, borderRadius: "50%", flexShrink: 0 }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: mobile ? 16 : 17, fontWeight: 750, color: TEXT, letterSpacing: "-0.01em" }}>Bitcoin, {r.label} round</div>
-            <div style={{ fontSize: 13, fontWeight: 550, color: MUTED, marginTop: 1, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {r.early ? "Starts at " + fmtT(new Date(r.start)) : times(r)}
-            </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <img
+          src={logo}
+          alt=""
+          style={{ width: mobile ? 36 : 40, height: mobile ? 36 : 40, borderRadius: "50%", flexShrink: 0 }}
+        />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: mobile ? 16 : 17, fontWeight: 750, color: TEXT, letterSpacing: "-0.01em" }}>
+            Bitcoin, {r.label} round
           </div>
-          <Dial r={r} size={mobile ? 60 : 72} />
+          <div
+            style={{
+              fontSize: 13,
+              fontWeight: 550,
+              color: MUTED,
+              marginTop: 1,
+              fontVariantNumeric: "tabular-nums",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {r.early ? "Starts at " + fmtT(new Date(r.start)) : times(r)}
+          </div>
         </div>
-        <h1 style={{ margin: mobile ? "12px 0 0" : "20px 0 0", fontSize: "clamp(19px, 6.5cqi, 32px)", fontWeight: 750, color: TEXT, letterSpacing: "-0.03em", lineHeight: 1.25, fontVariantNumeric: "tabular-nums" }}>
-          {r.early ? <>Will BTC go up from <span style={{ whiteSpace: "nowrap" }}>{times(r)}?</span></> : r.open ? <>Will it end above <span style={{ whiteSpace: "nowrap" }}>{fmtUSD(r.open)}</span>?</> : r.pending ? <Busy dots>Waiting for the price to beat</Busy> : "Up or down?"}
-        </h1>
-        <div style={{ display: "flex", alignItems: "baseline", marginTop: 8, fontVariantNumeric: "tabular-nums" }}>
-          {/* BTC now, the same price the end of the line shows. */}
-          <Figure name="Now" value={price} mobile={mobile}>
-            <Gap diff={r.open && price ? price - r.open : null} />
-            {r.early && <span style={{ alignSelf: "center" }}><InfoTip text={`The price to beat is BTC's price at ${fmtT(new Date(r.start))}.`} /></span>}
-          </Figure>
-        </div>
+        <Dial r={r} size={mobile ? 60 : 72} />
+      </div>
+      <h1
+        style={{
+          margin: mobile ? "12px 0 0" : "20px 0 0",
+          fontSize: "clamp(19px, 6.5cqi, 32px)",
+          fontWeight: 750,
+          color: TEXT,
+          letterSpacing: "-0.03em",
+          lineHeight: 1.25,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {r.early ? (
+          <>
+            Will BTC go up from <span style={{ whiteSpace: "nowrap" }}>{times(r)}?</span>
+          </>
+        ) : r.open ? (
+          <>
+            Will it end above <span style={{ whiteSpace: "nowrap" }}>{fmtUSD(r.open)}</span>?
+          </>
+        ) : r.pending ? (
+          <Busy dots>Waiting for the price to beat</Busy>
+        ) : (
+          "Up or down?"
+        )}
+      </h1>
+      <div style={{ display: "flex", alignItems: "baseline", marginTop: 8, fontVariantNumeric: "tabular-nums" }}>
+        {/* BTC now, the same price the end of the line shows. */}
+        <Figure name="Now" value={price} mobile={mobile}>
+          <Gap diff={r.open && price ? price - r.open : null} />
+          {r.early && (
+            <span style={{ alignSelf: "center" }}>
+              <InfoTip text={`The price to beat is BTC's price at ${fmtT(new Date(r.start))}.`} />
+            </span>
+          )}
+        </Figure>
+      </div>
     </div>
   );
 }

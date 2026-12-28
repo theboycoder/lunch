@@ -83,87 +83,209 @@ change: true when this reply comes with a new or changed rule, false when it is 
 reply: one to three short, plain sentences, under 45 words. If you wrote a rule, say what you'll do now. Your owner sees a picture of it, so don't list every number. No dashes, no jargon, no lists.
 name: a short, fun name for yourself that fits the idea, at most three words, letters and spaces only. Keep the current name unless they ask for another.`;
 
-const maybe = properties => ({ anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: Object.keys(properties), properties }] });
-const way = { type: 'string', enum: ['with', 'against'] }, int = { type: 'integer' }, num = { type: 'number' };
+const maybe = properties => ({
+    anyOf: [
+        { type: 'null' },
+        { type: 'object', additionalProperties: false, required: Object.keys(properties), properties }
+    ]
+});
+const way = { type: 'string', enum: ['with', 'against'] },
+    int = { type: 'integer' },
+    num = { type: 'number' };
 export const RULE = {
     round: { type: 'string', enum: [...ROUNDS.map(r => r.key), 'xlm'] },
     play: { type: 'string', enum: ['follow', 'fade', 'up', 'down', 'last', 'flip'] },
-    move: int, from: int, to: int, min: int, odds: int,
+    move: int,
+    from: int,
+    to: int,
+    min: int,
+    odds: int,
     trend: maybe({ secs: int, bps: int, way }),
     streak: maybe({ n: int, way }),
     swing: { anyOf: [{ type: 'null' }, { type: 'string', enum: ['calm', 'wild'] }] },
     rest: maybe({ after: int, skip: int }),
-    xlm: maybe({ side: { type: 'string', enum: ['trend', 'dip', 'break', 'up', 'down', 'paid'] }, look: int, move: num, boost: int, win: num, stop: num, hold: int, only: { type: 'string', enum: ['any', 'long', 'short'] } }),
+    xlm: maybe({
+        side: { type: 'string', enum: ['trend', 'dip', 'break', 'up', 'down', 'paid'] },
+        look: int,
+        move: num,
+        boost: int,
+        win: num,
+        stop: num,
+        hold: int,
+        only: { type: 'string', enum: ['any', 'long', 'short'] }
+    })
 };
-const PROPERTIES = { reply: { type: 'string' }, change: { type: 'boolean' }, name: { type: 'string' }, put: int, take: int, each: int, goal: int, loss: int, most: int, sizePct: int, upPct: int, downPct: int, capX: int, auto: { type: 'boolean' }, study: { type: 'string' }, days: int, trade: { type: 'string', enum: ['none', 'long', 'short', 'close', 'exits', 'up', 'down'] }, winAt: num, stopAt: num, stop: { type: 'boolean' }, traders: { type: 'boolean' }, test: { type: 'boolean' }, ...RULE };
-const SCHEMA = { type: 'object', additionalProperties: false, required: Object.keys(PROPERTIES), properties: PROPERTIES };
+const PROPERTIES = {
+    reply: { type: 'string' },
+    change: { type: 'boolean' },
+    name: { type: 'string' },
+    put: int,
+    take: int,
+    each: int,
+    goal: int,
+    loss: int,
+    most: int,
+    sizePct: int,
+    upPct: int,
+    downPct: int,
+    capX: int,
+    auto: { type: 'boolean' },
+    study: { type: 'string' },
+    days: int,
+    trade: { type: 'string', enum: ['none', 'long', 'short', 'close', 'exits', 'up', 'down'] },
+    winAt: num,
+    stopAt: num,
+    stop: { type: 'boolean' },
+    traders: { type: 'boolean' },
+    test: { type: 'boolean' },
+    ...RULE
+};
+const SCHEMA = {
+    type: 'object',
+    additionalProperties: false,
+    required: Object.keys(PROPERTIES),
+    properties: PROPERTIES
+};
 
 // An error the server sends back as is, with its status.
 export const fail = (status, message) => Object.assign(new Error(message), { status, writer: true });
 
-export const say = text => String(text ?? '').replace(/\s*[–—]\s*/g, ', ').trim().slice(0, 500);
+export const say = text =>
+    String(text ?? '')
+        .replace(/\s*[–—]\s*/g, ', ')
+        .trim()
+        .slice(0, 500);
 const clamp = (v, low, high) => Math.min(high, Math.max(low, Math.round(Number(v) || 0)));
 
-const nameOf = draft => { const name = String(draft.name ?? '').replace(/[^\w .-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28); return name.length > 1 ? name : 'My agent'; };
+const nameOf = draft => {
+    const name = String(draft.name ?? '')
+        .replace(/[^\w .-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 28);
+    return name.length > 1 ? name : 'My agent';
+};
 /** Pulls a draft into the rules: a window inside the round's open betting time, numbers in range. */
 // `only` holds a running agent to the round length it was started on, whatever the draft says.
 export function settle(draft, only) {
     if (draft?.round === 'xlm') {
-        const x = draft.xlm ?? WAYS[1].rule, held = (v, low, high) => Math.min(high, Math.max(low, Math.round((Number(v) || 0) * 100) / 100));
-        const { rule, error } = readPerp({ side: x.side, look: clamp(x.look, 1, 168), move: ['trend', 'dip'].includes(x.side) ? held(x.move, 0.5, 20) : x.side === 'paid' ? held(x.move || 0.15, 0.05, 5) : 0, boost: clamp(x.boost, 1, 19), win: held(x.win, 0.2, 50), stop: held(x.stop, 0.2, 50), hold: clamp(x.hold, 1, 336), ...(['long', 'short'].includes(x.only) && { only: x.only }) });
+        const x = draft.xlm ?? WAYS[1].rule,
+            held = (v, low, high) => Math.min(high, Math.max(low, Math.round((Number(v) || 0) * 100) / 100));
+        const { rule, error } = readPerp({
+            side: x.side,
+            look: clamp(x.look, 1, 168),
+            move: ['trend', 'dip'].includes(x.side)
+                ? held(x.move, 0.5, 20)
+                : x.side === 'paid'
+                  ? held(x.move || 0.15, 0.05, 5)
+                  : 0,
+            boost: clamp(x.boost, 1, 19),
+            win: held(x.win, 0.2, 50),
+            stop: held(x.stop, 0.2, 50),
+            hold: clamp(x.hold, 1, 336),
+            ...(['long', 'short'].includes(x.only) && { only: x.only })
+        });
         return error ? { error } : { name: nameOf(draft), round: 'xlm', playbook: rule };
     }
     const round = ROUNDS.find(r => r.key === (only ?? draft?.round)) ?? ROUNDS[0];
     // Seconds LEFT count down, so the AI sometimes gives the two the other way round. The smaller one is always the last chance.
-    const ends = [Number(draft.from) || 0, Number(draft.to) || 0], from = clamp(Math.min(...ends), round.stop + 15, round.seconds - 60), to = clamp(Math.max(...ends), from + 15, round.seconds);
-    const odds = clamp(draft.odds, 5, 95), { trend, streak, swing, rest } = draft;
+    const ends = [Number(draft.from) || 0, Number(draft.to) || 0],
+        from = clamp(Math.min(...ends), round.stop + 15, round.seconds - 60),
+        to = clamp(Math.max(...ends), from + 15, round.seconds);
+    const odds = clamp(draft.odds, 5, 95),
+        { trend, streak, swing, rest } = draft;
     const when = [
         trend && { k: 'trend', secs: clamp(trend.secs, 30, 900), bps: clamp(trend.bps, 1, 500), way: trend.way },
         streak && { k: 'streak', n: clamp(streak.n, 2, 6), way: streak.way },
         swing && { k: 'swing', is: swing },
-        rest && { k: 'rest', after: clamp(rest.after, 1, 6), skip: clamp(rest.skip, 1, 12) },
+        rest && { k: 'rest', after: clamp(rest.after, 1, 6), skip: clamp(rest.skip, 1, 12) }
     ].filter(Boolean);
-    const { playbook, error } = readPlaybook({ play: draft.play, move: clamp(draft.move, 0, 500), from, to, odds, min: clamp(draft.min, 0, odds - 1), amount: 1, when });
+    const { playbook, error } = readPlaybook({
+        play: draft.play,
+        move: clamp(draft.move, 0, 500),
+        from,
+        to,
+        odds,
+        min: clamp(draft.min, 0, odds - 1),
+        amount: 1,
+        when
+    });
     if (error) return { error };
     return { name: nameOf(draft), round: round.key, playbook };
 }
 
-const STOPPING = "Tap Stop below and I'm done. I keep playing until you do.", CLOSING = "Tap Stop below and I'll close the trade and give you everything back. It stays open until you do.";
+const STOPPING = "Tap Stop below and I'm done. I keep playing until you do.",
+    CLOSING = "Tap Stop below and I'll close the trade and give you everything back. It stays open until you do.";
 /** What the owner said about money, as amounts for the app's buttons, or null. The AI only reads them: nothing moves until the owner taps. */
 /** Amounts it gave that nobody said are dropped: "my win rate is 62%" once came back as $1 a trade. */
 export function meant(money, text) {
     if (!money) return null;
-    const t = String(text).toLowerCase().replace(/(\d),(?=\d{3})/g, '$1').replace(/\d+(\.\d+)? ?(%|x\b|percent|cents?\b|c\b|am\b|pm\b|m\b|min|h\b|hours?|days?|sec)/g, ' '), said = [...t.matchAll(/(\d+(?:\.\d+)?) ?(k\b)?/g)].map(m => Number(m[1]) * (m[2] ? 1000 : 1));
-    const yours = /\b(you|u|ur|agent|it) (?:can |should |to )?(decide|pick|choose|set|figure)|\b(your|ur) call\b|\bup to (you|u)\b/.test(t); // the limits are left to it
-    const words = /\b(one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|fifty|hundred|thousand|grand|half|double|triple|couple|few|buck)\b/.test(t), near = (n, low, high) => words || said.some(s => Math.round(s) === n || (s < low && n === low) || (s > high && n === high)) || said.some(a => said.some(b => b - a === n));
-    const kept = Object.fromEntries(Object.entries(money).filter(([k, n]) => typeof n !== 'number' || (k === 'goal' || k === 'loss') && yours || k === 'put' && n === 10 && /\b(other|another|different) (one|agents?|bots?)\b/.test(t) || (k === 'most' ? /\b(max\w*|most|up to|no more|not over|over|under|limit|cap|above|below|tops|ceiling|higher)\b/.test(t) : near(n, ['each', 'goal', 'loss'].includes(k) ? 1 : 10, k === 'goal' ? 1e6 : 1000))));
+    const t = String(text)
+            .toLowerCase()
+            .replace(/(\d),(?=\d{3})/g, '$1')
+            .replace(/\d+(\.\d+)? ?(%|x\b|percent|cents?\b|c\b|am\b|pm\b|m\b|min|h\b|hours?|days?|sec)/g, ' '),
+        said = [...t.matchAll(/(\d+(?:\.\d+)?) ?(k\b)?/g)].map(m => Number(m[1]) * (m[2] ? 1000 : 1));
+    const yours =
+        /\b(you|u|ur|agent|it) (?:can |should |to )?(decide|pick|choose|set|figure)|\b(your|ur) call\b|\bup to (you|u)\b/.test(
+            t
+        ); // the limits are left to it
+    const words =
+            /\b(one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|fifty|hundred|thousand|grand|half|double|triple|couple|few|buck)\b/.test(
+                t
+            ),
+        near = (n, low, high) =>
+            words ||
+            said.some(s => Math.round(s) === n || (s < low && n === low) || (s > high && n === high)) ||
+            said.some(a => said.some(b => b - a === n));
+    const kept = Object.fromEntries(
+        Object.entries(money).filter(
+            ([k, n]) =>
+                typeof n !== 'number' ||
+                ((k === 'goal' || k === 'loss') && yours) ||
+                (k === 'put' && n === 10 && /\b(other|another|different) (one|agents?|bots?)\b/.test(t)) ||
+                (k === 'most'
+                    ? /\b(max\w*|most|up to|no more|not over|over|under|limit|cap|above|below|tops|ceiling|higher)\b/.test(
+                          t
+                      )
+                    : near(n, ['each', 'goal', 'loss'].includes(k) ? 1 : 10, k === 'goal' ? 1e6 : 1000))
+        )
+    );
     return Object.keys(kept).length ? kept : null;
 }
 export function moneyOf(out) {
-    const said = Object.entries({ put: 1000, take: 1000, each: 1000, goal: 1e6, loss: 1000 }).map(([k, most]) => [k, clamp(out?.[k], 0, most)]).filter(([, n]) => n);
+    const said = Object.entries({ put: 1000, take: 1000, each: 1000, goal: 1e6, loss: 1000 })
+        .map(([k, most]) => [k, clamp(out?.[k], 0, most)])
+        .filter(([, n]) => n);
     if (out?.stop === true) return { stop: true };
-    const most = clamp(out?.most, 0, 19), more = { ...(out?.auto === true && { auto: true }), ...(most && { most }) };
+    const most = clamp(out?.most, 0, 19),
+        more = { ...(out?.auto === true && { auto: true }), ...(most && { most }) };
     return said.length || Object.keys(more).length ? { ...Object.fromEntries(said), ...more } : null;
 }
 
 /** What an agent that adjusts itself is asked, instead of a message from its owner. */
-export const rethink = (round, most) => `I let you adjust yourself, and I'm away. Look at how your own trades went and at the market now, then decide: keep your ${round === 'xlm' ? 'XLM' : 'Bitcoin'} rule, or change it. Stay on ${round === 'xlm' ? `XLM, at ${most}x or less` : 'the same rounds'}. Change it when something is clearly not working: three or more losses in a row, being down a tenth or more of what you were given, or the market moving hard against the way you trade. Then really adjust: turn around, wait for a moment, or use less leverage.${round === 'xlm' ? ` When a trade is open you can manage it too: trade "exits" with a new win or stop in the rule moves them on it now, and your stop can only move nearer; trade "close" gets out now.` : ''} Keep it when it's working, or when it's only had a loss or two. Keeping it: change false. Changing it: say in one or two sentences what you changed and why. I read it when I'm back, so no questions and no buttons.`;
+export const rethink = (round, most) =>
+    `I let you adjust yourself, and I'm away. Look at how your own trades went and at the market now, then decide: keep your ${round === 'xlm' ? 'XLM' : 'Bitcoin'} rule, or change it. Stay on ${round === 'xlm' ? `XLM, at ${most}x or less` : 'the same rounds'}. Change it when something is clearly not working: three or more losses in a row, being down a tenth or more of what you were given, or the market moving hard against the way you trade. Then really adjust: turn around, wait for a moment, or use less leverage.${round === 'xlm' ? ` When a trade is open you can manage it too: trade "exits" with a new win or stop in the rule moves them on it now, and your stop can only move nearer; trade "close" gets out now.` : ''} Keep it when it's working, or when it's only had a loss or two. Keeping it: change false. Changing it: say in one or two sentences what you changed and why. I read it when I'm back, so no questions and no buttons.`;
 
 let client;
 // One request to Claude. Throws { status: 503 } when this server has no way to reach it.
 const OFF = "I can't read typed ideas on this server yet. Tap one of the ideas below and we'll build from there.";
 export async function claude(params) {
     // One for everybody, also when several ask at once: two signing in at the same moment turn each other away.
-    const own = client ??= import('@anthropic-ai/sdk').then(({ default: Anthropic }) => new Anthropic());
+    const own = (client ??= import('@anthropic-ai/sdk').then(({ default: Anthropic }) => new Anthropic()));
     let response;
     try {
-        // The owner's pick, 26 Dec: Haiku, for the bill. It has no server-side fallback, so a refusal is answered below. Its thinking counts towards max_tokens.
+        // Haiku: quick, and cheap enough to talk to all day. It has no server-side fallback, so a refusal is answered below. Its thinking counts towards max_tokens.
         response = await (await own).messages.create({ model: 'claude-haiku-5-5', max_tokens: 4000, ...params });
     } catch (error) {
         // No status at all is the SDK finding no sign-in, before anything was sent. Out of credit is the same to a player: the app reads them itself.
-        if (error?.status === 401 || error?.status === 403 || /credit balance/i.test(error?.message ?? '') || /auth|credential|api.?key/i.test(error?.status ? '' : error?.message ?? '')) {
+        if (
+            error?.status === 401 ||
+            error?.status === 403 ||
+            /credit balance/i.test(error?.message ?? '') ||
+            /auth|credential|api.?key/i.test(error?.status ? '' : (error?.message ?? ''))
+        ) {
             if (client === own) client = null;
-            throw fail(503, OFF);
+            throw Object.assign(fail(503, OFF), { noAI: true });
         }
         if (error?.status === 429) throw fail(429, "I'm getting a lot of questions. Try again in a minute.");
         console.error('agent chat:', error?.status ?? '', error?.message ?? error);
@@ -180,39 +302,84 @@ export const jsonOf = response => {
     try {
         return JSON.parse(response.content.find(b => b.type === 'text').text);
     } catch {
-        throw fail(502, "I lost my words there. Try again.");
+        throw fail(502, 'I lost my words there. Try again.');
     }
 };
-const ask = async (facts, messages) => jsonOf(await claude({
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } }, system: SYSTEM,
-    messages: [{ role: 'user', content: `Facts:\n${JSON.stringify(facts)}\n\nThe talk so far:\n${messages.map(m => `${m.who === 'you' ? 'Owner' : 'You'}: ${m.text}`).join('\n')}\n\nAnswer the owner's last message.` }],
-}));
+const ask = async (facts, messages) =>
+    jsonOf(
+        await claude({
+            output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
+            system: SYSTEM,
+            messages: [
+                {
+                    role: 'user',
+                    content: `Facts:\n${JSON.stringify(facts)}\n\nThe talk so far:\n${messages.map(m => `${m.who === 'you' ? 'Owner' : 'You'}: ${m.text}`).join('\n')}\n\nAnswer the owner's last message.`
+                }
+            ]
+        })
+    );
 
 /** What the owner said, cleaned: the last 12 messages, each { who: 'you' | 'agent', text }, the last one theirs. */
 export function readTalk(messages) {
-    const ok = Array.isArray(messages) && messages.length <= 80 && messages.every(m => m && ['you', 'agent'].includes(m.who) && typeof m.text === 'string' && m.text.trim() && m.text.length <= 500);
-    if (!ok || messages.at(-1)?.who !== 'you' || messages.at(-1).text.length > 400) throw fail(400, 'Say it in up to 400 characters.');
+    const ok =
+        Array.isArray(messages) &&
+        messages.length <= 80 &&
+        messages.every(
+            m =>
+                m &&
+                ['you', 'agent'].includes(m.who) &&
+                typeof m.text === 'string' &&
+                m.text.trim() &&
+                m.text.length <= 500
+        );
+    if (!ok || messages.at(-1)?.who !== 'you' || messages.at(-1).text.length > 400)
+        throw fail(400, 'Say it in up to 400 characters.');
     return messages.slice(-12).map(({ who, text }) => ({ who, text: text.trim() }));
 }
 
 /** An answer as the agent, and a checked rule when one was asked for: { reply, draft: null | { name, round, playbook } }. `writer` is injectable for tests. */
 export async function talk({ messages, facts, only }, writer = ask) {
-    const out = await writer(facts, messages), text = messages.at(-1).text, asks = /^\W*(should|shall|would|what if|do you think|you think|did|have|are you|is it)\b/i.test(text); // asked, not told: nothing trades on it
-    const reply = say(out?.reply), mine = facts?.yourXlmTrades, rule = out?.round === 'xlm' && out.change !== false && out.xlm ? out.xlm : facts?.currentXlmRule, about = rule || mine || /\b(xlm|perps?|long|short)\b/i.test(text);
+    const out = await writer(facts, messages),
+        text = messages.at(-1).text,
+        asks = /^\W*(should|shall|would|what if|do you think|you think|did|have|are you|is it)\b/i.test(text); // asked, not told: nothing trades on it
+    const reply = say(out?.reply),
+        mine = facts?.yourXlmTrades,
+        rule = out?.round === 'xlm' && out.change !== false && out.xlm ? out.xlm : facts?.currentXlmRule,
+        about = rule || mine || /\b(xlm|perps?|long|short)\b/i.test(text);
     // Which way, when they only say "open it": the way its rule goes, the last one said, or the way the price has been going.
-    const lean = wayOf(rule?.only === 'any' ? { ...rule, only: undefined } : rule) ?? messages.toReversed().map(m => m.text.toLowerCase().match(/\b(long|short)\b/)?.[1]).find(Boolean) ?? (facts?.xlm?.movedPct?.['24h'] < 0 ? 'short' : 'long'), told = asks || !about ? null : orderIn(text, lean);
-    const said = ['long', 'short', 'close', 'exits', 'up', 'down'].includes(out?.trade) && !asks ? out.trade : null, trade = told && ['close', 'exits', null].includes(said) && !mine?.openNow?.length ? told : said ?? told; // "take profit and open": with nothing open there's nothing to close
-    const exits = trade === 'exits' && (out.winAt > 0 || out.stopAt > 0) ? { ...(out.winAt > 0 && { win: out.winAt }), ...(out.stopAt > 0 && { stop: out.stopAt }) } : null;
-    if (!reply && !trade) throw fail(502, "I lost my words there. Try again.");
+    const lean =
+            wayOf(rule?.only === 'any' ? { ...rule, only: undefined } : rule) ??
+            messages
+                .toReversed()
+                .map(m => m.text.toLowerCase().match(/\b(long|short)\b/)?.[1])
+                .find(Boolean) ??
+            (facts?.xlm?.movedPct?.['24h'] < 0 ? 'short' : 'long'),
+        told = asks || !about ? null : orderIn(text, lean);
+    const said = ['long', 'short', 'close', 'exits', 'up', 'down'].includes(out?.trade) && !asks ? out.trade : null,
+        trade = told && ['close', 'exits', null].includes(said) && !mine?.openNow?.length ? told : (said ?? told); // "take profit and open": with nothing open there's nothing to close
+    const exits =
+        trade === 'exits' && (out.winAt > 0 || out.stopAt > 0)
+            ? { ...(out.winAt > 0 && { win: out.winAt }), ...(out.stopAt > 0 && { stop: out.stopAt }) }
+            : null;
+    if (!reply && !trade) throw fail(502, 'I lost my words there. Try again.');
     const money = meant(moneyOf(out), messages.at(-1).text);
     if (money?.stop) return { reply: facts?.yourXlmTrades?.openNow?.length ? CLOSING : STOPPING, draft: null, money }; // never the AI's own words: it said "I'll stop" while it played on
-    const traders = out.traders === true, test = out.test === true;
-    const study = String(out.study ?? '').trim().slice(0, 300);
+    const traders = out.traders === true,
+        test = out.test === true;
+    const study = String(out.study ?? '')
+        .trim()
+        .slice(0, 300);
     if (study) return { reply, draft: null, money, traders: false, test: false, study, days: clamp(out.days, 0, 7) };
     if (out.change === false) return { reply, draft: null, money, traders, test, trade, exits };
     const { error, ...draft } = settle(out, only);
     if (error) throw fail(502, "I couldn't turn that into a rule. Try saying it another way.");
     if (draft.round === 'xlm' && money?.most) draft.playbook.boost = Math.min(draft.playbook.boost, money.most);
-    const boost = draft.playbook.boost ?? 1, limits = { size: clamp(out.sizePct || 10, 5, 25), up: clamp(out.upPct || 50, 20, 200), down: clamp(out.downPct || 25, 10, 50), most: Math.max(boost, Math.min(clamp(out.capX || 5, 1, 19), money?.most ?? 19)) }; // how it runs itself, in percent of what it's given
+    const boost = draft.playbook.boost ?? 1,
+        limits = {
+            size: clamp(out.sizePct || 10, 5, 25),
+            up: clamp(out.upPct || 50, 20, 200),
+            down: clamp(out.downPct || 25, 10, 50),
+            most: Math.max(boost, Math.min(clamp(out.capX || 5, 1, 19), money?.most ?? 19))
+        }; // how it runs itself, in percent of what it's given
     return { reply, draft, money, traders, test, limits, trade, exits };
 }

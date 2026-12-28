@@ -1,5 +1,5 @@
 #!/bin/bash
-# Draws every avatar into app/public/looks: <name>.webp is one picture, <name>-loop.webp is its loop as a strip of frames (reflx/engine/looks.js says how many).
+# Draws every avatar into app/public/looks: <name>.webp is one picture, <name>-loop.webp is its loop as a strip of frames (engine/looks.js says how many).
 cd "$(dirname "$0")"; O=${1:-../../app/public/looks}; mkdir -p "$O"; export WEBP=1 LABEL=labels/bill.png
 . ./pics.sh
 O=$(cd "$O" && pwd)

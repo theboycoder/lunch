@@ -2,7 +2,7 @@
   "name": "lunch",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "engines": { "node": ">=22.13" },
   "scripts": {
     "demo": "node demo.mjs",

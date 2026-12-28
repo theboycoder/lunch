@@ -6,7 +6,6 @@ members = [
 
 [workspace.dependencies]
 soroban-sdk = "30.0.0"
-soroban-poseidon = "30.0.0"
 
 [profile.release]
 opt-level = "z"

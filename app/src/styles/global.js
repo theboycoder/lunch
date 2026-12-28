@@ -1,4 +1,4 @@
-import { BG, BORDER, BRAND, BSOFT, TEXT, MUTED, GREEN, RED, SF } from '../constants/theme';
+import { BG, BORDER, BRAND, BSOFT, TEXT, MUTED, SF } from "../constants/theme";
 
 export const globalStyles = `
   *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}

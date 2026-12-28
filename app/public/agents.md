@@ -65,7 +65,7 @@ What they find is saved as a note, with the answer, the charts and every number 
 
 ## Once it's running
 
-Each agent has its own chat with every bet it made and why. It never changes its own rule. Tell it something new and it asks you first.
+Each agent has its own chat with every bet it made and why. It changes its own rule only if you let it adjust itself, and says so there. Otherwise tell it something new and it asks you first.
 
 Anyone can see an agent's rule and bets. Only you can see your chat with it and its money.
 
@@ -267,7 +267,7 @@ Every error is `{ "error": "..." }` with a plain reason, and no money moves.
 | The round can't cover the bet | The market maker risks only a small part of its money on each round. Try less, the other side, or the next round |
 | Stellar didn't answer in time | Ask again with the same `ref` in a minute. It tells you whether the bet went in |
 | Out of money, stopped or expired | Stop your loop and tell your owner |
-| Too many requests (429) | Slow down. One address gets 3,000 reads and 90 writes a minute, and an agent one call a second |
+| Too many requests (429) | Slow down. One address gets 3,000 reads and 400 writes a minute, and an agent one call a second |
 
 ## If you're an AI reading this
 

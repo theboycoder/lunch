@@ -19,7 +19,10 @@ export function useLanding(start, open) {
     if (!first) return;
     setLanded(true);
     const id = setTimeout(() => setLanded(false), 5000);
-    return () => { clearTimeout(id); setLanded(false); };
+    return () => {
+      clearTimeout(id);
+      setLanded(false);
+    };
   }, [start, open]);
   return landed;
 }
@@ -42,13 +45,22 @@ function useSecondsLeft(endsAt) {
 
 const Clock = ({ time }) => (
   <span style={{ display: "inline-flex", lineHeight: 1.4 }}>
-    {[...time].map((ch, i) => ch === ":" ? <span key=":" style={{ width: "0.32em", textAlign: "center" }}>:</span> : <Digit key={time.length - i} ch={ch} />)}
+    {[...time].map((ch, i) =>
+      ch === ":" ? (
+        <span key=":" style={{ width: "0.32em", textAlign: "center" }}>
+          :
+        </span>
+      ) : (
+        <Digit key={time.length - i} ch={ch} />
+      ),
+    )}
   </span>
 );
 
 const at = (c, r, deg) => [c + r * Math.sin((deg * Math.PI) / 180), c - r * Math.cos((deg * Math.PI) / 180)];
 const arc = (c, r, from, to) => {
-  const [x1, y1] = at(c, r, from), [x2, y2] = at(c, r, to);
+  const [x1, y1] = at(c, r, from),
+    [x2, y2] = at(c, r, to);
   return `M${x1},${y1}A${r},${r} 0 ${Math.abs(to - from) > 180 ? 1 : 0} ${to > from ? 1 : 0} ${x2},${y2}`;
 };
 
@@ -60,21 +72,55 @@ export default function RoundDial({ endsAt, up, of, early = false, size = 52 }) 
   const still = useReducedMotion();
   const left = useSecondsLeft(endsAt);
   const time = Math.floor(left / 60) + ":" + pad(left % 60);
-  const c = size / 2, stroke = Math.max(3.5, size * 0.055), r = c - stroke / 2;
+  const c = size / 2,
+    stroke = Math.max(3.5, size * 0.055),
+    r = c - stroke / 2;
 
-  const end = REACH * (2 * Math.min(1, left * 1000 / of) - 1), turn = useSpring(end, { stiffness: 40, damping: 16 }); // settles without a bounce
-  useEffect(() => { still ? turn.jump(end) : turn.set(end); }, [end, still, turn]);
+  const end = REACH * (2 * Math.min(1, (left * 1000) / of) - 1),
+    turn = useSpring(end, { stiffness: 40, damping: 16 }); // settles without a bounce
+  useEffect(() => {
+    still ? turn.jump(end) : turn.set(end);
+  }, [end, still, turn]);
   const d = useTransform(turn, v => arc(c, r, -REACH, Math.max(0.5 - REACH, v)));
   const color = early || up == null ? MUTED : up >= 50 ? GREEN : RED;
 
   return (
-    <div role="img" aria-label={`${time} ${early ? "until it starts" : "left"}${up == null ? "" : up >= 50 ? `, Up ${up}%` : `, Down ${100 - up}%`}`}
-      style={{ position: "relative", width: size, height: size, flexShrink: 0, fontFamily: SF, fontVariantNumeric: "tabular-nums" }}>
+    <div
+      role="img"
+      aria-label={`${time} ${early ? "until it starts" : "left"}${up == null ? "" : up >= 50 ? `, Up ${up}%` : `, Down ${100 - up}%`}`}
+      style={{
+        position: "relative",
+        width: size,
+        height: size,
+        flexShrink: 0,
+        fontFamily: SF,
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
       <svg width={size} height={size} aria-hidden="true" style={{ display: "block" }}>
         <path d={arc(c, r, -REACH, REACH)} fill="none" stroke="#eeeef1" strokeWidth={stroke} strokeLinecap="round" />
-        <motion.path d={d} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" style={{ transition: "stroke .4s" }} />
+        <motion.path
+          d={d}
+          fill="none"
+          stroke={color}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          style={{ transition: "stroke .4s" }}
+        />
       </svg>
-      <div aria-hidden="true" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", fontSize: Math.round(size * (left >= 600 ? 0.21 : 0.24)), fontWeight: 700, lineHeight: 1, color: TEXT }}>
+      <div
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          display: "grid",
+          placeItems: "center",
+          fontSize: Math.round(size * (left >= 600 ? 0.21 : 0.24)),
+          fontWeight: 700,
+          lineHeight: 1,
+          color: TEXT,
+        }}
+      >
         <Clock time={time} />
       </div>
     </div>

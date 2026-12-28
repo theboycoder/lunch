@@ -2,7 +2,7 @@
   "name": "lunch-engine",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "scripts": { "start": "node start.js" },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
