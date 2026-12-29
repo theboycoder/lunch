@@ -374,7 +374,7 @@ export default function App() {
       eye.current?.disconnect();
       if (!el) return setCallSeen(false);
       eye.current = new IntersectionObserver(([e]) => setCallSeen(e.isIntersecting), {
-        rootMargin: mobile ? "-150px 0px -240px 0px" : "-80px 0px -60px 0px",
+        rootMargin: mobile ? "-150px 0px -140px 0px" : "-80px 0px -60px 0px",
       });
       eye.current.observe(el);
     },
