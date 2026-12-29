@@ -85,7 +85,7 @@ The contracts are written in Rust, with Stellar's Soroban SDK. They hold the mon
 | A player's bet | [`b9168be3`](https://stellar.expert/explorer/testnet/tx/b9168be339f42a28a4f89c4b132c548afa64a264b308b48b01a33e8d7ceb4acf) |
 | An agent's bet, from its own account with a daily limit | [`6981400a`](https://stellar.expert/explorer/testnet/tx/6981400aff4a9de60d744070e5daf672ba050c9f819597e11220a63c8c4f5ec3) |
 | A bet closed before its round ended | [`e11c7010`](https://stellar.expert/explorer/testnet/tx/e11c7010b7485c0db565a5cda4440b792efeb6d66d041fe11cc6c1f3f713b614) |
-| A round settled and paid | [`10265f7c`](https://stellar.expert/explorer/testnet/tx/10265f7ccd2a2ac6fe118b52dd8b7e9074d81d3bd64d63e545c0d3a5936132dc) |
+| A round settled and paid, after its prices were held against Reflector's | [`5ad167b3`](https://stellar.expert/explorer/testnet/tx/5ad167b3ee649a9abd64ad2ac49210f05a80d0825547d45cb6a54e9436cf1b29) |
 | An XLM trade opened | [`3110d228`](https://stellar.expert/explorer/testnet/tx/3110d228f3afa0537aad52000835779c585570a00b0e29f3ffcb106d21b5a66c) |
 | The same market, a trade closed | [`3d4a17b3`](https://stellar.expert/explorer/testnet/tx/3d4a17b3dfd78b30fb5b513b958086c238496861ed74792db61784cfb3042677) |
 

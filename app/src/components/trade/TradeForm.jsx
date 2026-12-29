@@ -240,9 +240,7 @@ export default function TradeForm({
           display: "flex",
           flexDirection: stack ? "column" : "row",
           justifyContent: stack ? "center" : "space-between",
-          alignItems: stack ? "center" : "flex-start",
-          textAlign: stack ? "center" : "left",
-          paddingBottom: 20,
+          alignItems: "center",
           gap: stack ? 4 : 8,
         }}
       >
@@ -262,14 +260,6 @@ export default function TradeForm({
             Payout
             <InfoTip text="What this call pays if you're right. The odds can move a little while it's being placed. If they move more than 5 points against you, nothing is spent." />
           </div>
-          <div style={{ fontSize: 13, fontWeight: 500, color: MUTED, marginTop: 3 }}>
-            {isLimit ? "At least, if it fills" : `Fee ${money(fee?.(side, Math.floor(amt)) ?? 0)}`}
-            {raise && (
-              <>
-                . Raises your daily limit to <b style={{ color: TEXT }}>${raise.toLocaleString("en-US")}</b>
-              </>
-            )}
-          </div>
         </div>
         <div
           style={{
@@ -281,15 +271,27 @@ export default function TradeForm({
             transition: "color 0.2s",
             fontFamily: SF,
             textAlign: stack ? "center" : "right",
-            flexShrink: 1,
-            minWidth: 0,
-            overflowWrap: "break-word",
-            wordBreak: "break-word",
-            maxWidth: stack ? "100%" : "160px",
+            whiteSpace: "nowrap",
           }}
         >
           {money(isLimit ? atMost?.(limitPx, Math.floor(amt)) || toWin : toWin)}
         </div>
+      </div>
+      <div
+        style={{
+          fontSize: 13,
+          fontWeight: 500,
+          color: MUTED,
+          padding: "5px 0 20px",
+          textAlign: stack ? "center" : "left",
+        }}
+      >
+        {isLimit ? "At least, if it fills" : `Fee ${money(fee?.(side, Math.floor(amt)) ?? 0)}`}
+        {raise && (
+          <>
+            . Raises your daily limit to <b style={{ color: TEXT }}>${raise.toLocaleString("en-US")}</b>
+          </>
+        )}
       </div>
 
       {/* ── CTA ── messages stay above this part of the drawer (common/Toast.jsx) */}

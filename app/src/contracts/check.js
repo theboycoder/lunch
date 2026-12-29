@@ -6,7 +6,6 @@ const PASSPHRASE = "Test SDF Network ; September 2015";
 const ISSUER = deployment.issuer; // lunch's testnet USDC (engine/usdc.js)
 export const USDC = deployment.usdc; // its contract
 export const JUDGE = deployment.judge; // decides rounds, on two signed prices that Reflector agrees with (contracts/price-rounds)
-export const OLD_JUDGE = "CDT2HUTATKFCQKKEXE5UKCJJ7PN2COLT72SRZVH6TPOJRHXEW74JVO56"; // the one before 28 Dec 2026, 21:00: for the rounds that were open then
 export const BOOK = deployment.book; // the order book (contracts/signed)
 const AGENTS = deployment.agents; // the key agents bet with, each from its own account and inside its own daily limit
 const MARKET = deployment.market; // lunch's own copy of Zenex's XLM market, on testnet
