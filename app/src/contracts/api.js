@@ -7,6 +7,7 @@ import { betArgs, cancelArgs, orderArgs, saleSpend } from "../../../engine/word.
 import { dayLimit } from "../../../engine/playbook.js";
 import { closesAt, signsFor, waitsFor } from "../utils/quote";
 import { betKey, GUEST_WALLET, ready, savedWallet, signMessage, signTransaction, signWord } from "./wallet";
+import { together } from "./many";
 export { signing } from "./wallet";
 
 const KEY = "hunch.session";
@@ -28,6 +29,8 @@ export function endSession() {
 /** A change that loses its connection is asked for again for a while, under the same key: the engine does each key once, so nothing is
  *  bought twice. A read tries for a few seconds, long enough for lunch to restart. patient: a read that a trade is waiting on. */
 async function api(method, path, body, token, patient = method !== "GET") {
+  const had = method === "GET" && !patient ? await together(path, token) : undefined;
+  if (had !== undefined) return had;
   const once = method === "GET" ? {} : { "X-Once": crypto.randomUUID() },
     end = Date.now() + (patient ? 45_000 : 6_000),
     GONE = {};
@@ -197,6 +200,7 @@ export const nameCheck = name => api("GET", "/names/" + encodeURIComponent(name)
 export const getDuel = code => api("GET", "/duels/" + code),
   makeDuel = (question, after) => mine("POST", "/me/duels", { question, after }),
   joinDuel = code => mine("POST", "/me/duels/join", { code });
+export const getPrice = () => api("GET", "/price");
 export const getRounds = () => api("GET", "/rounds");
 /** Looks a round up on Stellar before you need it, so a bet doesn't wait for that. */
 export const checkRound = round => {

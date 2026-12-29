@@ -26,6 +26,7 @@ export default function useWallet() {
   const [me, setMe] = useState(null);
   const [signingIn, setSigningIn] = useState(false);
   const [step, setStep] = useState(""); // what logging in without a wallet is doing now
+  const [made, setMade] = useState(null); // the account that made, to show once
 
   useEffect(() => {
     const s = session();
@@ -97,21 +98,23 @@ export default function useWallet() {
 
   async function pick(w) {
     try {
-      if (w.id === GUEST_WALLET.id) {
+      if (w.id === GUEST_WALLET.id && !w.passkey) {
         setPickerOpen(false);
         setStep("Making your account");
       }
       const next = await connectWallet(w);
+      if (w.passkey) setStep(w.make ? "Making your account" : "Logging in");
       setSaved(next);
       setPickerOpen(false);
       if (session()?.address !== next.address) await hunchSignIn(next.address);
       if (w.id !== GUEST_WALLET.id) return toast.success(next.name + " connected");
       if ((await getMe()).cash >= 1) return toast.success("Welcome back"); // they've played before
       setStep("Adding 1,000 testnet USDC"); // the top bar says so
-      await getTestUsdc();
-      const mine = await getMe();
+      const { amount, txHash } = await getTestUsdc(),
+        mine = await getMe();
       setMe(mine);
-      cashIn(1000);
+      if (document.querySelector('[role=dialog]:not([aria-label="How it works"])')) cashIn(amount);
+      else setMade({ address: next.address, amount, tx: txHash, passkey: !!w.passkey }); // never over something they've opened meanwhile
       forCalls(mine, 450, 0).then(setMe, () => {}); // some goes to where calls are paid from now, so the first one is quick
     } catch (err) {
       toast.error(walletError(err));
@@ -132,6 +135,8 @@ export default function useWallet() {
   return {
     wallet: saved ? (me?.name ? "@" + me.name : short(saved.address)) : null,
     walletInfo: saved,
+    made,
+    setMade,
     me,
     setMe,
     signingIn: signingIn || !!step,

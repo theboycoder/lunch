@@ -16,8 +16,8 @@ export class Store {
         throw new Error('not implemented');
     }
 
-    // Every entry of a map, as an object.
-    async all(name) {
+    // Every entry of a map, as an object. With keep, only the ones it says yes to.
+    async all(name, keep) {
         throw new Error('not implemented');
     }
 }

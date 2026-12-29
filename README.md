@@ -45,7 +45,7 @@ The first run takes about two minutes. It installs, puts its own copy of every c
 
 **See it work in about two minutes**
 
-1. **Log in**, then **Play with 1,000 testnet USDC**. The money is there in about ten seconds. **See it on Stellar** in Settings opens your account.
+1. **Log in**, then **Create a passkey** (Face ID, Touch ID or your screen lock), or **Play without a passkey**. The money is there in about ten seconds, and lunch shows you the Stellar account it made. **See transaction** opens the payment on Stellar.
 2. In **Markets**, pick a Bitcoin round, tap **Up** or **Down** and bet $10. A round that's nearly decided takes no more bets: pick another.
 3. Close that bet, then tap it under Activity in **Profile**. **See transaction** opens it on Stellar.
 4. In **Agents**, tap **Start an agent**, pick "Bet on whoever is ahead" and give it $10.
@@ -55,7 +55,7 @@ The first run takes about two minutes. It installs, puts its own copy of every c
 
 ## How a bet works
 
-1. You get a real Stellar testnet account. Your browser makes its key, which lunch never sees. Friendbot opens the account, and one transaction adds USDC to it with the first 1,000. Your key is its only signer. It then opens an account on the order book in your name.
+1. You get a real Stellar testnet account. With a passkey, the account's key comes from the passkey, so the same passkey opens the same account again, also on another device it's synced to. Your browser signs with that key while you're logged in, can't show it to anyone, and forgets it when you log out. Without a passkey, your browser makes the key and keeps it. Lunch never sees either one. Friendbot opens the account, and one transaction adds USDC to it with the first 1,000. Your key is its only signer. It then opens an account on the order book in your name.
 2. You tap Up. Your browser signs the bet: which side, the worst price you'd take, the most you'd spend, and who may deliver it.
 3. lunch waits two seconds, the same for everyone, finds who takes the other side, and delivers the signed bet.
 4. The contract checks your signature and terms, moves the USDC and records it. lunch can't bet for you, change your bet or use it twice.

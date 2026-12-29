@@ -3,6 +3,7 @@
 // Testnet only: whoever runs this sets the price.
 import { Networks, TransactionBuilder, rpc, xdr } from '@stellar/stellar-sdk';
 import { MarketContract, MarketUser, OrderKind } from '@zenex-trade/zenex-sdk';
+import { paced } from '../engine/quiet.js';
 
 const i128 = n => {
     const b = Buffer.alloc(16);
@@ -261,17 +262,20 @@ export class Filler {
     }
     /** Every 4 seconds against what it already knows, and a fresh look at each player once a minute. */
     start() {
-        this.#timer = setInterval(async () => {
-            if (this.#busy > Date.now() - 90_000) return;
-            this.#busy = Date.now();
-            try {
-                await this.pass();
-            } catch (e) {
-                console.error('perps filler:', e.message);
-            } finally {
-                this.#busy = 0;
-            }
-        }, 4_000);
+        this.#timer = setInterval(
+            paced(4, async () => {
+                if (this.#busy > Date.now() - 90_000) return;
+                this.#busy = Date.now();
+                try {
+                    await this.pass();
+                } catch (e) {
+                    console.error('perps filler:', e.message);
+                } finally {
+                    this.#busy = 0;
+                }
+            }),
+            4_000
+        );
     }
     stop() {
         clearInterval(this.#timer);

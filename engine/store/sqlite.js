@@ -13,6 +13,7 @@ export class SqliteStore extends Store {
     #get;
     #set;
     #all;
+    #kept = new Map(); // what all() has read, already parsed: the engine asks for every bet many times a minute
 
     // path: a file, or ':memory:'.
     constructor(path) {
@@ -34,10 +35,19 @@ export class SqliteStore extends Store {
     }
 
     async set(name, key, value) {
-        this.#set.run(name, String(key), JSON.stringify(value));
+        const text = JSON.stringify(value);
+        this.#set.run(name, String(key), text);
+        this.#kept.get(name)?.set(String(key), JSON.parse(text));
     }
 
-    async all(name) {
-        return Object.fromEntries(this.#all.all(name).map(({ key, value }) => [key, JSON.parse(value)]));
+    async all(name, keep = () => true) {
+        if (!this.#kept.has(name))
+            this.#kept.set(name, new Map(this.#all.all(name).map(({ key, value }) => [key, JSON.parse(value)])));
+        // A copy of each row, so changing one changes nothing here. What's nested inside is shared: never change that in place.
+        const rows = {};
+        for (const [key, value] of this.#kept.get(name))
+            if (keep(value))
+                rows[key] = value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : value;
+        return rows;
     }
 }

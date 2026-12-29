@@ -35,7 +35,6 @@ import LiveChart from "./components/charts/LiveChart";
 import TradeForm from "./components/trade/TradeForm";
 import Feed from "./components/perps/Feed";
 import OnboardingModal from "./components/common/OnboardingModal";
-import { GUEST_WALLET } from "./contracts/wallet";
 import Segmented from "./components/common/Segmented";
 import Result from "./components/common/Result";
 import { atMost, costOf, feeOf, pathOf } from "./utils/quote.js";
@@ -71,6 +70,7 @@ import SettingsView from "./components/settings/SettingsView";
 import AccountPanel from "./components/social/AccountPanel";
 import RoundCard, { callsOn, lineOf, sinceOf, liveRound, roundNow, shutWords } from "./components/markets/RoundCard";
 import WalletPicker from "./components/wallet/WalletPicker";
+import Ready from "./components/wallet/Ready";
 import { AnimatePresence } from "motion/react";
 import Oops from "./components/common/Oops";
 import { back } from "./utils/route";
@@ -238,7 +238,9 @@ export default function App() {
     }, 900);
     return () => clearTimeout(t);
   }, [inside, activeView]);
-  // On a phone today's pack comes up by itself too: once a day, on Home, and never over anything. After that it waits in Profile.
+  // On a phone today's pack comes up by itself too: once a day, on Home, and never over anything. After that it waits in Profile. later: they've just been shown their new account, so it waits until they're back on Home.
+  const [later, setLater] = useState(false);
+  useEffect(() => setLater(false), [activeView]);
   useEffect(() => {
     const today = `${mine?.of} ${new Date().toDateString()}`;
     if (
@@ -246,6 +248,9 @@ export default function App() {
       !mine?.ready ||
       activeView !== "home" ||
       onboardingOpen ||
+      walletState.signingIn ||
+      walletState.made ||
+      later ||
       looks ||
       localStorage.getItem("lunch.pack") === today
     )
@@ -256,7 +261,7 @@ export default function App() {
       setLooks("ready");
     }, 1400);
     return () => clearTimeout(t);
-  }, [phone, mine?.ready, mine?.of, activeView, onboardingOpen, looks]);
+  }, [phone, mine?.ready, mine?.of, activeView, onboardingOpen, walletState.signingIn, walletState.made, later, looks]);
   const [chartRange, setChartRange] = useState("window");
   const [rules, setRules] = useState(false);
   const chartCut =
@@ -1052,12 +1057,18 @@ export default function App() {
         {onboardingOpen && (
           <OnboardingModal
             key="how"
-            onPlay={
-              walletState.me || walletState.signingIn
-                ? undefined
-                : () => walletState.pick({ ...GUEST_WALLET, ready: true })
-            }
+            onPlay={walletState.me || walletState.signingIn ? undefined : connect}
             onClose={() => setOnboardingOpen(false)}
+          />
+        )}
+        {walletState.made && !onboardingOpen && (
+          <Ready
+            key="made"
+            {...walletState.made}
+            onClose={() => {
+              walletState.setMade(null);
+              setLater(true);
+            }}
           />
         )}
         {walletState.pickerOpen && (

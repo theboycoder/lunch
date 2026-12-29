@@ -299,6 +299,7 @@ export async function claude(params) {
             /auth|credential|api.?key/i.test(error?.status ? '' : (error?.message ?? ''))
         ) {
             if (client === own) client = null;
+            console.error('no AI:', error?.status ?? 'no key', String(error?.message ?? '').slice(0, 160));
             throw Object.assign(fail(503, OFF), { noAI: true });
         }
         if (error?.status === 429) throw fail(429, "I'm getting a lot of questions. Try again in a minute.");

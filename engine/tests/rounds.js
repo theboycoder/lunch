@@ -12,7 +12,8 @@ const maps = new Map(),
         set: async (n, k, v) => {
             maps.set(n, { ...maps.get(n), [k]: structuredClone(v) });
         },
-        all: async n => structuredClone(maps.get(n) ?? {})
+        all: async (n, keep = () => true) =>
+            Object.fromEntries(Object.entries(structuredClone(maps.get(n) ?? {})).filter(([, v]) => keep(v)))
     },
     opened = [];
 let line = Promise.resolve(),

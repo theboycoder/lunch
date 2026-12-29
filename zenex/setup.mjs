@@ -1,5 +1,6 @@
 // The XLM market, after engine/setup.mjs: a testnet copy of Zenex's market, made from Zenex's own contract code (already on testnet), with
 // this copy's USDC, a price signed by this copy, and testnet money behind it. If it can't be made, lunch runs with Bitcoin rounds only.
+import '../engine/again.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

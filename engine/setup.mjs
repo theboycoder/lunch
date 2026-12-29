@@ -1,6 +1,7 @@
 // Once per machine: gives this copy of lunch a testnet of its own. It makes the keys, a testnet USDC to play with, the order book, the contract
 // that settles rounds, the one that checks prices, and a market maker's account with money in it. Keys stay in .lunch/, which git ignores.
 // Everything is on Stellar testnet and free. Run by demo.mjs, or: node engine/setup.mjs
+import './again.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {

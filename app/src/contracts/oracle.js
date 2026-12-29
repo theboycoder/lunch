@@ -3,6 +3,8 @@
  * the same line. Rounds start and end on the same exchange's trades (getMarks in api.js).
  */
 
+import { getPrice } from "./api";
+
 /** The engine's recent prices, oldest first: [{ t: ms, v: price }]. Empty if the engine has none yet. */
 export async function fetchHistory(sinceMs) {
   try {
@@ -22,9 +24,7 @@ export function subscribeToPriceFeed(onPrice, { pollMs = 500 } = {}) {
     if (asking) return; // one at a time: asking again while it's slow only makes it slower
     asking = true;
     try {
-      const r = await fetch("/api/price", { signal: AbortSignal.timeout(8000) });
-      if (!r.ok) return;
-      const { price, timestamp } = await r.json();
+      const { price, timestamp } = await getPrice();
       if (!dead && timestamp > last) {
         last = timestamp;
         onPrice(price, timestamp);

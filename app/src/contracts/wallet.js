@@ -7,6 +7,7 @@
 import { LASTS, word } from "../../../engine/word.js";
 import { onStellar } from "./chain";
 import { BOOK, check } from "./check";
+import { passkeySecret } from "./passkey";
 const PASSPHRASE = "Test SDF Network ; September 2015";
 const SAVED = "lunch.wallet";
 
@@ -14,6 +15,8 @@ const SAVED = "lunch.wallet";
 // it must never be offered on mainnet. Logging out keeps it, or their testnet USDC would be gone. Like the one for bets below, nobody can copy it out.
 const GUEST = "lunch.guest";
 export const GUEST_WALLET = { id: "guest", name: "Testnet", icon: "" };
+/** The same, with a key that comes from a passkey (passkey.js). Logging out forgets it here: the passkey brings it back. */
+export const PASSKEY_WALLET = { ...GUEST_WALLET, name: "Passkey", passkey: true };
 const sdk = () => import("@stellar/stellar-sdk");
 
 // The key that signs your bets. Playing without a wallet it's the one above. With a wallet, this browser makes one of its own: it bets from your account on
@@ -30,46 +33,56 @@ const kept = (mode, ask) =>
       got.onerror = () => no(got.error);
     };
   });
+const ED = { name: "Ed25519" };
+const look = async name => {
+  const k = await kept("readonly", s => s.get(name));
+  return (
+    k && {
+      id:
+        k.id ??
+        (await sdk()).StrKey.encodeEd25519PublicKey(new Uint8Array(await crypto.subtle.exportKey("raw", k.publicKey))),
+      key: k.privateKey,
+    }
+  );
+};
+const sign = async (k, bytes) => new Uint8Array(await crypto.subtle.sign(ED, k.key, bytes));
+/** Puts a key where it signs and can't be read again. */
+const lock = async (name, pair) => {
+  const privateKey = await crypto.subtle.importKey(
+    "pkcs8",
+    new Uint8Array([48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32, ...pair.rawSecretKey()]),
+    ED,
+    false,
+    ["sign"],
+  );
+  await kept("readwrite", s => s.put({ id: pair.publicKey(), privateKey }, name));
+};
+const signer = k => ({
+  publicKey: () => k.id,
+  browser: async bytes => ({ signature: await sign(k, bytes), publicKey: k.id }),
+});
 /** This browser's own key under `name`, which signs here and can't be read, by lunch either. One it had in plain text (`plain`, in localStorage) moves in
  *  first and is only forgotten once the moved one has signed for it. Browsers without Ed25519, and private windows, keep the plain one. */
 async function ownKey(name, plain) {
-  const { Keypair, StrKey } = await sdk(),
+  const { Keypair } = await sdk(),
     had = localStorage.getItem(plain),
-    old = had?.startsWith("S") ? Keypair.fromSecret(had) : null,
-    ed = { name: "Ed25519" };
-  const look = async () => {
-    const k = await kept("readonly", s => s.get(name));
-    return (
-      k && {
-        id: k.id ?? StrKey.encodeEd25519PublicKey(new Uint8Array(await crypto.subtle.exportKey("raw", k.publicKey))),
-        key: k.privateKey,
-      }
-    );
-  };
-  const sign = async (k, bytes) => new Uint8Array(await crypto.subtle.sign(ed, k.key, bytes));
+    old = had?.startsWith("S") ? Keypair.fromSecret(had) : null;
   try {
-    let k = await look();
+    let k = await look(name);
     if (old && k?.id !== old.publicKey()) {
-      const key = await crypto.subtle.importKey(
-        "pkcs8",
-        new Uint8Array([48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32, ...old.rawSecretKey()]),
-        ed,
-        false,
-        ["sign"],
-      );
-      await kept("readwrite", s => s.put({ id: old.publicKey(), privateKey: key }, name));
-      k = await look();
+      await lock(name, old);
+      k = await look(name);
     } else if (!k) {
-      const made = await crypto.subtle.generateKey(ed, false, ["sign", "verify"]);
+      const made = await crypto.subtle.generateKey(ED, false, ["sign", "verify"]);
       await kept("readwrite", s => s.add(made, name)).catch(() => {});
-      k = await look(); // another tab may have been first
+      k = await look(name); // another tab may have been first
     }
     if (old) {
       const test = crypto.getRandomValues(new Uint8Array(32));
       if (k.id !== old.publicKey() || !old.verify(test, await sign(k, test))) throw new Error("it didn't move");
     }
     if (had !== k.id) localStorage.setItem(plain, k.id); // only its address stays in the open
-    return { publicKey: () => k.id, browser: async bytes => ({ signature: await sign(k, bytes), publicKey: k.id }) };
+    return signer(k);
   } catch (e) {
     if (had && !old) throw new Error("Your browser didn't open your wallet. Reload the page."); // it's in there: never make another in its place
     const key = old ?? Keypair.random();
@@ -83,7 +96,18 @@ const own = (name, plain) =>
     delete once[name];
     throw e;
   }));
-const guestKey = () => own("guest", GUEST);
+const passName = address => "pass:" + address;
+const passKey = name =>
+  (once[name] ??= look(name)
+    .then(k => {
+      if (!k) throw new Error("Log out, then log in with your passkey again.");
+      return signer(k);
+    })
+    .catch(e => {
+      delete once[name];
+      throw e;
+    }));
+const guestKey = (saved = savedWallet()) => (saved?.passkey ? passKey(passName(saved.address)) : own("guest", GUEST));
 export const betKey = () => (savedWallet()?.id === GUEST_WALLET.id ? guestKey() : own("bets", BETS));
 /** The SDK and the newest ledger, once Stellar says the round is the one on screen (chain.js). */
 export const ready = async round => {
@@ -152,7 +176,7 @@ export function savedWallet() {
     return !saved || CANT_LOG_IN.has(saved.id)
       ? null
       : saved.id === GUEST_WALLET.id
-        ? { ...saved, name: GUEST_WALLET.name }
+        ? { ...saved, name: (saved.passkey ? PASSKEY_WALLET : GUEST_WALLET).name }
         : saved;
   } catch {
     return null;
@@ -162,20 +186,41 @@ export function savedWallet() {
 /** @returns {Promise<{address:string,name:string,icon:string}>} */
 export async function connectWallet(wallet) {
   let address;
-  if (wallet.id === GUEST_WALLET.id) address = (await guestKey()).publicKey();
+  if (wallet.passkey) {
+    // make: a new one, instead of one they have
+    const secret = await passkeySecret(wallet.make),
+      { Keypair, StrKey } = await sdk(),
+      pair = Keypair.fromSecret(StrKey.encodeEd25519SecretSeed(secret));
+    address = pair.publicKey();
+    await lock(passName(address), pair).catch(() => {
+      throw new Error("This browser can't keep your key safe. You can play without a passkey.");
+    });
+  } else if (wallet.id === GUEST_WALLET.id) address = (await guestKey(null)).publicKey();
   else {
     const { kit } = await getKit();
     kit.setWallet(wallet.id);
     ({ address } = await kit.fetchAddress());
   }
   if (!address) throw new Error("The wallet returned no address.");
-  const saved = { id: wallet.id, name: wallet.name, icon: wallet.icon, address };
+  const saved = {
+    id: wallet.id,
+    name: wallet.name,
+    icon: wallet.icon,
+    address,
+    ...(wallet.passkey && { passkey: true }),
+  };
   localStorage.setItem(SAVED, JSON.stringify(saved));
   return saved;
 }
 
 export async function disconnectWallet() {
+  const saved = savedWallet();
   localStorage.removeItem(SAVED);
+  if (saved?.passkey) {
+    const name = passName(saved.address);
+    delete once[name];
+    await kept("readwrite", s => s.delete(name)).catch(() => {});
+  }
   try {
     if (kitPromise) await (await getKit()).kit.disconnect();
   } catch {

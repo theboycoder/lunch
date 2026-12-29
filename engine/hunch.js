@@ -32,6 +32,7 @@ const decidedWords = side => `this round is all but decided, so ${side} can't be
 import { closeIn, notNow, orderIn, readPerp, smallTalk, tells, wayOf } from './perps.js';
 import { madeUp, statsOf } from './stats.js';
 import { BET_LEAST, dayLimit, describe, HALF_LEAST, look, PURSE_LEAST, readPlaybook, restLeft } from './playbook.js';
+import { paced, seen } from './quiet.js';
 import { linkOf } from './link.js';
 import { BARS, barsFrom, barsOf, callsOf, DAY, DAYS, lineOf, replay, scenes, simulate, swingNow } from './replay.js';
 import { Boards } from './boards.js';
@@ -58,6 +59,7 @@ const LIMIT = 16 * 1024;
 // Answers that are the same for everyone, and for how many seconds the public site may hand out one copy: a crowd costs what one visitor does.
 const SHARED = {
     '/api/price': 1,
+    '/api/many': 1,
     '/api/perps/price': 1,
     '/api/rounds': 1,
     '/api/marks': 1,
@@ -69,10 +71,13 @@ const SHARED = {
     '/api/candles': 5,
     '/api/perps/candles': 5
 };
+// What an open page may ask about in one go (app/src/contracts/many.js): only what's quick to answer.
+const LIGHT =
+    /^\/(price|perps|perps\/(price|feed|traders)|rounds|marks|runs|explore|people\/[\w%.-]+|agents\/[0-9a-f]{12}|me|me\/(agents|alerts|copies|crew|orders|perps))$/;
 const READS = 3000,
     WRITES = 400,
     SIMS = 60,
-    TALKS = 2000,
+    TALKS = 500,
     EACH = 150; // TALKS: typed messages a day, for everyone together, and EACH: for one wallet
 // Whoever holds one IPv6 address usually holds the 2^64 around it, so those count as one.
 export const netOf = ip => {
@@ -2650,21 +2655,27 @@ export class Hunch {
                 )
                 .catch(console.error);
             setTimeout(() => this.#notes.resume().catch(error => console.error(error)), 45_000).unref(); // once the past prices are read again
-            this.#playing = setInterval(() => {
-                this.#playOnce().catch(error => console.error(error));
-                this.#races.tick().catch(error => console.error(error));
-                this.#alerts.look().catch(error => console.error('alerts:', error.message));
-                if (Date.now() - this.#thoughtAt > MINUTE) {
-                    this.#thoughtAt = Date.now();
-                    this.thinkOnce().catch(error => console.error(error));
-                    this.#notes.checkOnce().catch(error => console.error(error));
-                }
-            }, every);
+            this.#playing = setInterval(
+                paced(5, () => {
+                    this.#playOnce().catch(error => console.error(error));
+                    this.#races.tick().catch(error => console.error(error));
+                    this.#alerts.look().catch(error => console.error('alerts:', error.message));
+                    if (Date.now() - this.#thoughtAt > MINUTE) {
+                        this.#thoughtAt = Date.now();
+                        this.thinkOnce().catch(error => console.error(error));
+                        this.#notes.checkOnce().catch(error => console.error(error));
+                    }
+                }),
+                every
+            );
             if (this.#book) {
-                this.#paying = setInterval(() => {
-                    this.payOnce().catch(error => console.error(error));
-                    this.limitsOnce().catch(error => console.error('limits:', error.message));
-                }, 5_000);
+                this.#paying = setInterval(
+                    paced(3, () => {
+                        this.payOnce().catch(error => console.error(error));
+                        this.limitsOnce().catch(error => console.error('limits:', error.message));
+                    }),
+                    5_000
+                );
             }
         }
     }
@@ -3773,11 +3784,9 @@ export class Hunch {
     // map: 'practice' for the ones agents only pretended to make. They're kept apart, so nothing that counts money, records or rankings ever sees them.
     async #calls(keep = () => true, map = 'calls') {
         // With real USDC on, the old points calls stay stored but never mix into USDC records, stats or limits.
-        return Object.values((await this.#store.all(map)) ?? {})
-            .filter(Boolean)
-            .filter(call => !this.#book || call.usdc)
-            .filter(keep)
-            .sort((a, b) => b.time - a.time);
+        return Object.values(await this.#store.all(map, call => call && (!this.#book || call.usdc) && keep(call))).sort(
+            (a, b) => b.time - a.time
+        );
     }
 
     /** Everything this agent has bet, or pretended to since it began to practice. */
@@ -4193,6 +4202,8 @@ export class Hunch {
                 return this.rounds();
             case 'GET /api/price':
                 return this.price();
+            case 'GET /api/many':
+                return this.#many([...new Set(query.getAll('ask'))], headers);
             case 'GET /api/prices':
                 return this.prices(query.get('since'));
             case 'GET /api/candles':
@@ -4522,6 +4533,41 @@ export class Hunch {
         return job;
     }
 
+    #ready = new Map(); // the answers that are the same for everybody, for as long as the public site would have kept them
+    /** Several reads as one request. One that isn't ready in a moment, or fails, is left out: the page then asks for it by itself. */
+    async #many(asks, headers) {
+        check(asks.length <= 20 && asks.every(ask => LIGHT.test(ask)), 'only light reads, up to 20');
+        const hit = this.#hits.get(headers[FROM]);
+        if (hit) hit.reads += asks.length - 1; // each still counts
+        const got = {},
+            one = async ask => {
+                const path = '/api' + ask,
+                    keep = SHARED[path] * 1000,
+                    had = this.#ready.get(path);
+                if (had && Date.now() - had.at < keep) return had.is;
+                const is = this.route('GET', path, headers, {}, new URLSearchParams());
+                if (keep) {
+                    this.#ready.set(path, { at: Date.now(), is });
+                    is.catch(() => this.#ready.delete(path));
+                }
+                return is;
+            };
+        await Promise.race([
+            Promise.all(
+                asks.map(ask =>
+                    one(ask).then(
+                        is => {
+                            got[ask] = is;
+                        },
+                        () => {}
+                    )
+                )
+            ),
+            new Promise(done => setTimeout(done, 500))
+        ]);
+        return { ...got };
+    }
+
     // Too many requests from one address this minute?
     #flooding(request) {
         const from = request.headers[FROM];
@@ -4582,6 +4628,7 @@ export class Hunch {
             const door = this.#door && `/${this.#door}`,
                 known = !door || request.url.startsWith(door + '/');
             if (door && known) request.url = request.url.slice(door.length);
+            if (request.url.startsWith('/api/')) seen();
             request.headers[FROM] = netOf(
                 (known && this.#ipHeader && request.headers[this.#ipHeader]) ||
                     request.headers['cf-connecting-ip'] ||
@@ -4651,6 +4698,7 @@ export class Hunch {
                 return send(500, { error: 'something went wrong' });
             }
         });
+        this.#server.keepAliveTimeout = 120_000; // the tunnel keeps a quiet connection for 90 seconds: hanging up first loses whatever it sends just then
         return new Promise((resolve, reject) =>
             this.#server.once('error', reject).listen(port, address, () => resolve(`http://${address}:${port}`))
         );

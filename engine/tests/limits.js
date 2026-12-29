@@ -7,7 +7,8 @@ const maps = {},
         set: async (m, k, v) => {
             (maps[m] ??= {})[k] = structuredClone(v);
         },
-        all: async m => structuredClone(maps[m] ?? {})
+        all: async (m, keep = () => true) =>
+            Object.fromEntries(Object.entries(structuredClone(maps[m] ?? {})).filter(([, v]) => keep(v)))
     };
 const HOUR = 3_600_000,
     now = Date.now(),

@@ -5,6 +5,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { Keypair } from '@stellar/stellar-sdk';
 import { describePerp, position, readPerp, step as next, waiting } from '../engine/perps.js';
 import { BET_LEAST, HALF_LEAST, PURSE_LEAST } from '../engine/playbook.js';
+import { paced } from '../engine/quiet.js';
 import { within } from '../engine/spot.js';
 
 const LATE = 60_000,
@@ -84,10 +85,11 @@ export class Copier {
     }
 
     start(every = 5_000) {
-        const again = () =>
-            within(180_000, () => this.tick())
-                .catch(e => console.error('copies:', e.message))
-                .finally(() => setTimeout(again, every).unref());
+        const look = paced(6, () => within(180_000, () => this.tick())),
+            again = () =>
+                Promise.resolve(look())
+                    .catch(e => console.error('copies:', e.message))
+                    .finally(() => setTimeout(again, every).unref());
         again();
     }
 
