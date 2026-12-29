@@ -36,10 +36,11 @@ Object.assign(rpc.Server.prototype, {
         status: failed.has(h) ? 'FAILED' : !net.silent && landed.has(h) ? 'SUCCESS' : 'NOT_FOUND'
     })
 });
-globalThis.fetch = async url => {
-    if (/friendbot/.test(String(url))) return { ok: true, json: async () => ({}) };
-    throw new Error('offline: ' + url);
-};
+const online = globalThis.fetch,
+    offline = (globalThis.fetch = async url => {
+        if (/friendbot/.test(String(url))) return { ok: true, json: async () => ({}) };
+        throw new Error('offline: ' + url);
+    });
 const { Zenex, holds } = await import('../zenex.js'),
     { Copier } = await import('../copy.js');
 
@@ -98,6 +99,19 @@ function world() {
         return made.id;
     };
     return w;
+}
+{
+    // Switched off: nothing opens, whoever asks.
+    const z = new Zenex({
+        price: async () => {
+            throw new Error('never asked');
+        },
+        market: TEST,
+        issuer: Keypair.random().publicKey(),
+        store: {},
+        held: () => 'no new bets right now'
+    });
+    await assert.rejects(z.open('G', { way: 1, margin: 10, boost: 2 }), /no new bets/);
 }
 {
     // One payment starts one agent, once, and can't stand in for another.
@@ -292,7 +306,11 @@ console.error = heard;
                 flags: 1,
                 ext: new xdr.TrustLineEntryExt(0)
             }),
-        from = get => ({ getTrustline: async () => get() });
+        from = get => ({
+            getLedgerEntries: async () => ({
+                entries: [].concat(get() ?? []).map(line => ({ val: { trustLine: () => line } }))
+            })
+        });
     assert.equal(
         await holds(
             from(() => entry('399500000')),
@@ -311,9 +329,7 @@ console.error = heard;
     );
     assert.equal(
         await holds(
-            from(() => {
-                throw new Error('Trustline for USDC not found');
-            }),
+            from(() => []),
             me.publicKey(),
             usd
         ),
@@ -323,11 +339,72 @@ console.error = heard;
         () => {
             throw new Error('504');
         },
+        () => {
+            throw new Error('Trustline for USDC not found');
+        },
         () => ({ balance: () => undefined }),
-        () => ({ balance: 5n }),
-        () => undefined
+        () => ({ balance: 5n })
     ])
         await assert.rejects(holds(from(bad), me.publicKey(), usd), /didn't answer/);
+}
+{
+    // Money out whose answer never came isn't a loss: Stellar knows it left, and until then nothing trades and no more can be taken.
+    const made = c => c.worth + (c.taken ?? 0) - c.budget;
+    {
+        const w = world(),
+            id = await w.on(200);
+        net.silent = true;
+        await assert.rejects(w.copier.take(w.id, id, 100));
+        await assert.rejects(w.copier.take(w.id, id, 50), /still on its way/);
+        net.silent = false;
+        await w.copier.tick();
+        const c = w.all()[id];
+        assert.deepEqual([c.state, c.worth, c.taken, made(c), c.going, usdc.get(w.id)], ['on', 100, 100, 0, null, 900]);
+    }
+    {
+        const w = world(),
+            id = await w.on(200);
+        await w.copier.stop(w.id, id);
+        net.silent = true;
+        await w.copier.tick();
+        net.silent = false;
+        w.later(3_600_000);
+        await w.copier.tick();
+        const c = w.all()[id];
+        assert.deepEqual([c.state, made(c), usdc.get(w.id)], ['done', 0, 1000]);
+    }
+}
+{
+    // Several things asked at once: each payment counts once, none is forgotten, and only one agent is set up at a time.
+    const w = world(),
+        a = await w.copier.make(w.id, { rule, budget: 100 }),
+        paid = sign(a, w.key),
+        told = [];
+    w.copier.paid = (_, by) => told.push(by);
+    await Promise.allSettled([w.copier.fund(w.id, a.id, paid), w.copier.fund(w.id, a.id, paid)]);
+    assert.deepEqual([told, usdc.get(w.id)], [[-100], 900]);
+    const more = sign(await w.copier.more(w.id, a.id, 20), w.key);
+    await Promise.all([w.copier.take(w.id, a.id, 50), w.copier.fund(w.id, a.id, more)]);
+    const c = w.all()[a.id];
+    assert.deepEqual([c.budget, c.taken, c.worth, usdc.get(c.wallet)], [120, 50, 70, 70]);
+    const v = world(),
+        got = await Promise.allSettled(Array.from({ length: 12 }, () => v.copier.make(v.id, { rule, budget: 20 })));
+    assert.equal(got.filter(g => g.status === 'fulfilled').length, 1);
+}
+{
+    // A server that takes the request and never answers: every request gives up by itself, or one would hold up every stop loss behind it.
+    globalThis.fetch = online;
+    const { createServer } = await import('node:http'),
+        quiet = createServer(() => {}).listen(0, '127.0.0.1');
+    await new Promise(done => quiet.once('listening', done));
+    const s = new rpc.Server(`http://127.0.0.1:${quiet.address().port}`, { allowHttp: true });
+    await Promise.race([s.getLatestLedger().catch(() => {}), pause(50)]);
+    assert.equal(s.httpClient.defaults.timeout, 15_000);
+    s.httpClient.defaults.timeout = 200;
+    await assert.rejects(s.getLatestLedger(), /timeout/);
+    quiet.closeAllConnections();
+    quiet.close();
+    globalThis.fetch = offline;
 }
 {
     // An agent whose balance reads as nonsense does nothing with it, and one that ended like that pays back after all.

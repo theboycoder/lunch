@@ -318,8 +318,10 @@ const hunch = new Hunch({
     old: [book0],
     makers,
     perps,
-    ipHeader: 'x-from'
+    ipHeader: 'x-from',
+    held: () => paused && 'no new bets right now'
 });
+let paused = false; // lunch's off switch
 let asked = 0; // more requests than one address may make in a minute
 hunch.watch();
 await new Promise(resolve => setTimeout(resolve, 50));
@@ -1657,6 +1659,24 @@ try {
         assert.ok(Math.abs((await lunch()) - (had - up.amount + back.sold.back)) < 0.02, 'and that is what came in');
         await heard(46000);
         await store.set('round-of', hour.question, kept);
+    }
+    // Switched off: nobody's bet goes in, and what's open still closes.
+    {
+        const bet = () =>
+                quiet(() => call('POST', '/api/calls', { question: hour.question, side: 'Up', amount: 3 }, a)),
+            open = await bet(),
+            sent = bets.length;
+        assert.equal(open.status, 200, open.error);
+        paused = true;
+        assert.equal((await bet()).error, 'no new bets right now');
+        assert.equal(bets.length, sent);
+        assert.equal(
+            (await quiet(() => call('POST', `/api/calls/${encodeURIComponent(open.id)}/close`, {}, a))).status,
+            200,
+            'closing goes on'
+        );
+        paused = false;
+        assert.equal((await bet()).status, 200);
     }
     // One answer that can't be written is one error, and lunch goes on.
     const { route } = hunch;

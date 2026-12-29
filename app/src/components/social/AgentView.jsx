@@ -62,7 +62,8 @@ import Stage, { Did } from "../agents/Stage";
 import { OpenTrade, XlmRecord } from "../agents/XlmSide";
 import { Watching } from "../agents/Plan";
 import Strategy, { prepare, Tested, topOf } from "../agents/Strategy";
-import Screen, { Divide, Enter, Line, newDay, Ready, Taps } from "../agents/Talk";
+import Screen, { Care, Divide, Enter, Line, newDay, Ready, Taps } from "../agents/Talk";
+import { HELP, hurts } from "../../../../engine/scope.js";
 import Sheet from "../layout/Sheet";
 import CallRow, { money } from "./CallRow";
 import Skeleton from "../common/Skeleton";
@@ -574,6 +575,14 @@ function Record({ calls, record, rich, mobile }) {
   );
 }
 
+// The change you turned down last, so it isn't offered again after a reload.
+const kept = t => {
+  try {
+    return t ? localStorage.setItem("lunch.kept", t) : Number(localStorage.getItem("lunch.kept"));
+  } catch {
+    return null; /* private window */
+  }
+};
 /** One of yours: how it's doing and everything it did, and your talk with it beside that. It looks for a better rule by itself, and a change waits for your tap. */
 function Chat({
   onNote,
@@ -616,9 +625,31 @@ function Chat({
   useEffect(() => {
     const first = cache.order?.id === agent.id ? cache.order.way : null;
     if (first) cache.order = null;
-    getTalk(agent.id)
-      .then(setSaid, () => {})
-      .then(() => first && send(`Go ${first} now`));
+    const read = () =>
+        getTalk(agent.id).then(
+          l => {
+            setSaid(l);
+            const c = l.at(-1);
+            if (
+              c?.draft &&
+              Date.now() - c.t < 86_400_000 &&
+              kept() !== c.t &&
+              !sameRule(c.draft, isXlm(c.draft) ? side : btc)
+            )
+              setDraft({ from: c.draft, pick: c.draft, t: c.t });
+          },
+          () => {},
+        ),
+      on = cache.asking?.id === agent.id ? cache.asking : null;
+    if (on) {
+      say(line("you", on.text));
+      setThinking(true);
+      on.answer
+        .catch(() => {})
+        .then(read)
+        .then(() => setThinking(false));
+    } // you left while it was answering
+    else read().then(() => first && send(`Go ${first} now`));
   }, [agent.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const air = onAir([agent]);
   const closes = (x?.log ?? [])
@@ -767,6 +798,7 @@ function Chat({
   const send = async text => {
     setTalk(true);
     say(line("you", text));
+    if (hurts(text)) return say({ ...line("agent", HELP), care: true });
     const asked = pinsIn(text, { k: "agent", id: agent.id });
     if (asked) {
       for (const p of asked.pins) await pin(p.k, p.id, { off: asked.off, quiet: true });
@@ -861,7 +893,8 @@ function Chat({
         open: way,
         told,
         ask,
-      } = await talkTo({ agent: agent.id, text });
+        care,
+      } = await (cache.asking = { id: agent.id, text, answer: talkTo({ agent: agent.id, text }) }).answer;
       if (did) onChanged(); // it traded, or moved its way out: the card under its answer shows it
       const changed =
         next && !sameRule(next, isXlm(next) ? side : btc) ? { round: next.round, playbook: next.playbook } : null;
@@ -876,6 +909,7 @@ function Chat({
         return say(line("agent", "I'm already off. Your money is in your agents wallet."));
       say({
         ...line("agent", reply),
+        ...(care && { care }),
         ...(did && { did }),
         ...(ask && { ask }),
         ...(note && { note: note.id }),
@@ -905,8 +939,6 @@ function Chat({
             paths,
           ),
         ); // a round still running has its price to beat on the round
-      else if (h.draft?.round && h.draft.round !== btc.round)
-        await answer("I stay on the rounds I started with. Make a new agent for other ones.");
       else if (h.draft && !sameRule(h.draft, now)) await answer(h.reply, h.draft);
       else
         await answer(
@@ -919,6 +951,7 @@ function Chat({
               : plainly(h),
         );
     } finally {
+      cache.asking = null;
       clearTimeout(slow);
       setThinking(false);
     }
@@ -954,7 +987,7 @@ function Chat({
         agent.id,
         isXlm(draft.pick)
           ? { xlm: draft.pick.playbook }
-          : { playbook: { ...draft.pick.playbook, amount: btc.playbook.amount } },
+          : { round: draft.pick.round, playbook: { ...draft.pick.playbook, amount: btc.playbook.amount } },
       );
       await onChanged();
       setDraft(null);
@@ -980,6 +1013,7 @@ function Chat({
     ) : (
       [
         b.text && <Line key={b.t + b.who + b.text} {...b} alive={b === selfRun} />,
+        b.care && b === said.at(-1) && <Care key={"care" + b.t} />,
         b.note &&
           (said.find(l => l.note === b.note) === b ? (
             <Enter key={"note" + b.t} now={Date.now() - b.t < 1500} gap={14} tall>
@@ -989,8 +1023,7 @@ function Chat({
                 onOpen={onNote}
                 onUse={t => {
                   const to = { round: t.round, playbook: t.playbook };
-                  if (!isXlm(to) && btc && btc.round !== t.round) location.hash = t.link.slice(1);
-                  else propose(to);
+                  propose(to);
                 }}
               />
             </Enter>
@@ -1244,6 +1277,7 @@ function Chat({
                   style={{ ...quiet, minHeight: 54, borderRadius: 999, background: BRAND_TINT, color: BRAND }}
                   disabled={busy}
                   onClick={() => {
+                    kept(draft.t);
                     setDraft(null);
                     say(line("note", fresh ? "Left it out" : "Kept it as it was"));
                   }}
@@ -1278,7 +1312,7 @@ function Chat({
       </AnimatePresence>
       {draft && blocks.filter(b => b.t > draft.t).map(block)}
       {state !== "Ended" && (
-        <Reveal show={!thinking}>
+        <Reveal show={!thinking && !said.at(-1)?.care}>
           <div style={{ paddingTop: 18 }}>
             <Taps
               mobile={mobile}
@@ -1371,7 +1405,16 @@ function Chat({
             {...purse}
             me={me}
             onMe={onMe}
-            onChanged={onChanged}
+            onChanged={n => {
+              if (n)
+                say(
+                  line(
+                    "note",
+                    n > 0 ? `Got $${n.toLocaleString("en-US")}` : `Gave back $${(-n).toLocaleString("en-US")}`,
+                  ),
+                );
+              return onChanged();
+            }}
             onClose={() => setPurse(null)}
           />
         )}

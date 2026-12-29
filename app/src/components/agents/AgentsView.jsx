@@ -61,7 +61,8 @@ import { linkOf, readLink } from "../../../../engine/link.js";
 import { pinSays, pinsIn } from "../board/ask";
 import { pin } from "../board/pins";
 import { PURSE_LEAST } from "../../../../engine/playbook.js";
-import Screen, { Divide, Enter, Line, newDay, Ready, Taps } from "./Talk";
+import Screen, { Care, Divide, Enter, Line, newDay, Ready, Taps } from "./Talk";
+import { HELP, hurts } from "../../../../engine/scope.js";
 import {
   goingRule,
   hearAll,
@@ -83,6 +84,7 @@ import {
   XLM_IDEAS,
   titleFor,
   toldIn,
+  tooMuch,
   wantsTest,
   xlmOf,
 } from "./plays";
@@ -391,6 +393,14 @@ export default function AgentsView({
     on = mine.filter(a => ["On", "Out of money"].includes(stateOf(a))),
     off = mine.filter(a => !on.includes(a)),
     running = on.filter(a => stateOf(a) === "On");
+  useEffect(() => {
+    const born = c => mine.find(a => a.face === c.id),
+      over = document.querySelector("[role=dialog]") ? [] : chats.filter(born),
+      on = over.find(c => c.id === at?.chat),
+      clear = () => setChats(all => all.filter(c => !over.includes(c)));
+    if (on) go({ agent: born(on).id }, clear);
+    else if (over.length) clear();
+  }, [list]); // eslint-disable-line react-hooks/exhaustive-deps
   const away = useAway(list && real(list), me?.address),
     paid = real(on); // paid: playing with real money
   const wanted =
@@ -1053,17 +1063,27 @@ function Make({
     else send(chat.ask); // what you typed or picked on the way in
   }, [chat.ask, chat.tap, chat.got]); // eslint-disable-line react-hooks/exhaustive-deps -- they can arrive just after the chat has opened
   // Asked before logging in: carried on by itself once you have.
+  // The same when you left before it answered: your words are the last line, so it's asked again.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   useEffect(() => {
     const c = now.current,
-      q = c.lines.at(-1)?.login && c.lines.at(-2);
+      cut = c.lines.at(-1)?.login ? 2 : c.lines.at(-1)?.who === "you" && !asked.current && !thinking ? 1 : 0,
+      q = cut && c.lines.at(-cut);
     if (!me || !q) return;
-    now.current = { ...c, lines: c.lines.slice(0, -2) };
+    now.current = { ...c, lines: c.lines.slice(0, -cut) };
     save(now.current);
     send(q.text);
   }, [!!me]); // eslint-disable-line react-hooks/exhaustive-deps
   const { lines, draft } = chat,
     empty = !lines.length && !chat.ask && !chat.tap && !chat.got && !thinking;
   const add = (...more) => {
+    if (!here.current) return;
     const c = now.current,
       next = {
         ...c,
@@ -1121,17 +1141,19 @@ function Make({
     }
   };
   // "Open it" uses your agents wallet, by itself. Your cash waits for a tap. told: they said it, not only asked if it was open.
-  const open = (way, rule, told, amount = put, more) => {
+  const open = (way, rule, told, amount = put, more, text = "") => {
     // more: whatever else they said about the money, like how far down it may go
     const n = told ? fromPot(me, amount) : null,
       next = goingRule(way, rule ?? draft);
     add({
       ...it(
-        n
-          ? `Using $${n} from your agents wallet to go ${way} now.`
-          : amount
-            ? `Tap below and I go ${way} right away.`
-            : `Nothing is open yet, because I have no money. Pick how much and I go ${way} right away.`,
+        tooMuch(text) +
+          (n
+            ? `Using $${n} from your agents wallet to go ${way} now.`
+            : amount
+              ? `Tap below and I go ${way} right away.`
+              : `Nothing is open yet, because I have no money. Pick how much and I go ${way} right away.`) +
+          (/\b(btc|bitcoin)\b/i.test(text) ? " Ask me for the Bitcoin part once I'm on." : ""),
         sameRule(next, draft) ? null : next,
       ),
       open: way,
@@ -1147,6 +1169,7 @@ function Make({
   async function send(text) {
     const said = [...lines.filter(l => l.who !== "note"), you(text)];
     add(said.at(-1));
+    if (hurts(text)) return add({ ...it(HELP), care: true });
     const asked = pinsIn(
       text,
       draft && !draft.playbook.who && { k: "rule", id: linkOf(draft.round, draft.playbook).split("/").at(-1) },
@@ -1174,7 +1197,7 @@ function Make({
       also = cash ? " " + moneySays(m, true) : ""; // the amounts aren't part of the rule
     if (question) return add({ ...it(""), ...answerTo(question, xlm.desk, text) });
     const told = !h.draft || sameRule(h.draft, draft) ? toldIn(text, draft) : null;
-    if (told && (isXlm(draft) || !draft)) return open(told, null, true);
+    if (told && (isXlm(draft) || !draft)) return open(told, null, true, undefined, undefined, text);
     const both = async () => {
       now.current = { ...now.current, both: true };
       save(now.current);
@@ -1222,16 +1245,18 @@ function Make({
         note,
         open: way,
         told: go,
+        care,
       } = await talkTo({
         messages: said.slice(-11).map(({ who, text }) => ({ who, text })),
         ...(draft && { current: { ...draft, name: titleOf(draft) } }),
       });
       const changed = next && !sameRule(next, draft) ? { round: next.round, playbook: next.playbook } : null;
       const with$ = cash?.put ?? money?.put ?? money?.each;
-      if (way) return open(way, changed, go, with$ ? Math.max(PURSE_LEAST, with$) : put, money);
+      if (way) return open(way, changed, go, with$ ? Math.max(PURSE_LEAST, with$) : put, money, text);
       add(
         {
           ...it(reply, changed),
+          ...(care && { care }),
           ...(note && { note: note.id }),
           ...(money && { money }),
           ...(changed && limits && { limits }),
@@ -1247,7 +1272,8 @@ function Make({
           now.current = { ...now.current, loss: o.loss };
           save(now.current);
         }
-        if (o && (!draft || isXlm(draft))) return open(o.way, o.rule, true, o.put ? Math.max(PURSE_LEAST, o.put) : put);
+        if (o && (!draft || isXlm(draft)))
+          return open(o.way, o.rule, true, o.put ? Math.max(PURSE_LEAST, o.put) : put, undefined, text);
         await plain();
       } else add(it(e.message));
     } finally {
@@ -1295,7 +1321,9 @@ function Make({
     try {
       await changeAgent(
         yours.id,
-        isXlm(draft) ? { xlm: draft.playbook } : { playbook: { ...draft.playbook, amount: yours.playbook.amount } },
+        isXlm(draft)
+          ? { xlm: draft.playbook }
+          : { round: draft.round, playbook: { ...draft.playbook, amount: yours.playbook.amount } },
       );
       haptic.success();
       toast.success({
@@ -1395,6 +1423,7 @@ function Make({
                 />
               </Enter>
             ),
+            l.care && i === lines.length - 1 && <Care key={"care" + l.t} />,
             l.login && !me && i === lines.length - 1 && (
               <Ready key={"in" + l.t} items={[{ label: "Log in", go: login }]} />
             ),
@@ -1468,7 +1497,7 @@ function Make({
               </Enter>
             ),
           ])}
-          {lines.length > 0 && !thinking && (
+          {lines.length > 0 && !thinking && !lines.at(-1).care && (
             <Enter key="taps" gap={14} quick>
               <Taps
                 mobile={mobile}

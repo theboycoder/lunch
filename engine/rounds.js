@@ -24,6 +24,7 @@ export class Rounds {
     #name;
     #timer;
     #book;
+    #opening = new Set(); // rounds being opened right now
 
     // name: what this book's rounds are stored under.
     constructor({ store, name, book }) {
@@ -61,11 +62,20 @@ export class Rounds {
     }
 
     async #ensure(round, open) {
-        const { key, seconds, label, stop } = round;
+        const { key } = round;
         const name = `${this.#name}:${ASSET.symbol}:${key}:${open}`;
-        if (await this.#store.get('rounds', name)) {
-            return;
+        if (this.#opening.has(name)) return;
+        this.#opening.add(name);
+        try {
+            await this.#post(round, open, name);
+        } finally {
+            this.#opening.delete(name);
         }
+    }
+
+    async #post(round, open, name) {
+        const { key, seconds, label, stop } = round;
+        if (await this.#store.get('rounds', name)) return;
         const close = open + seconds;
         const market = await this.#book.openRound({ open, close, stop });
         // A round's number comes from its opening second, so it never repeats, whatever contract it runs on.

@@ -4,6 +4,7 @@ import {
     Address,
     Asset,
     Contract,
+    Keypair,
     Networks,
     Operation,
     SorobanDataBuilder,
@@ -35,9 +36,15 @@ export const readCode = text => (text?.includes(',') ? Buffer.from(text.split(',
 /** A wallet's USDC, as a string, or null without the trustline. Everything here asks RPC, the server the contracts are on. Horizon, the other one, answered every account with an error on 28 Dec 2026. */
 export async function usdcOf(address, from = server) {
     try {
-        return (Number((await from.getTrustline(address, USDC)).balance) / 1e7).toFixed(7);
-    } catch (error) {
-        if (/not found/.test(error.message)) return null;
+        const key = xdr.LedgerKey.trustline(
+            new xdr.LedgerKeyTrustLine({
+                accountId: Keypair.fromPublicKey(address).xdrAccountId(),
+                asset: USDC.toTrustLineXdrObject()
+            })
+        );
+        const { entries } = await from.getLedgerEntries(key);
+        return entries.length ? (Number(entries[0].val.value.balance) / 1e7).toFixed(7) : null;
+    } catch {
         throw Object.assign(new Error('Stellar testnet is busy. Try again in a minute.'), { plain: true, status: 503 }); // no answer isn't "nothing there"
     }
 }
@@ -79,14 +86,32 @@ export class Tap {
 
     /** For a wallet that never held it: the trustline and the first 1,000 in one transaction, one wait instead of two. The trader signs the first
      *  step, this account's signature is already on the second. Null when they've been given some before. */
-    async first(to) {
-        const last = await this.#store.get('starter', to);
+    first(to) {
+        if (!this.#firsts.has(to))
+            this.#firsts.set(
+                to,
+                this.#first(to).finally(() => this.#firsts.delete(to))
+            );
+        return this.#firsts.get(to);
+    }
+    #firsts = new Map();
+    async #first(to) {
+        const last = await this.#store.get('starter', to),
+            age = Date.now() - (last?.time ?? 0);
         if (last && (!last.first || last.txHash || (await this.#has(to)) !== null)) return null; // it signed one that went in without telling us: that was the 1,000
         if (last) {
             // no trustline now doesn't mean it never came: Stellar knows whether that one went in
             const paid = await this.#ledger.landed(readCode(last.sending));
             if (paid) return null;
             if (paid === null) throw new Refusal('Stellar testnet is busy. Try again in a minute.');
+            // The same one again while it can still go in, so there's never a second. After that they get the plain trustline, and give() pays once this one is over.
+            if (age < 90_000)
+                return last.xdr &&
+                    age < 45_000 &&
+                    TransactionBuilder.fromXDR(last.xdr, Networks.TESTNET).sequence ===
+                        String(BigInt((await this.#open(to)).sequenceNumber()) + 1n)
+                    ? last.xdr
+                    : null;
         }
         const tx = new TransactionBuilder(await this.#open(to), { fee: BID, networkPassphrase: Networks.TESTNET })
             .addOperation(Operation.changeTrust({ asset: USDC }))
@@ -100,7 +125,8 @@ export class Tap {
             amount: this.#amount,
             time: Date.now(),
             sending: codeOf(tx),
-            first: true
+            first: true,
+            xdr: tx.toXDR()
         });
         return tx.toXDR();
     }
@@ -121,8 +147,10 @@ export class Tap {
             // the last one's answer never came: Stellar knows whether it went in, for sure once its 60 seconds are over
             const code = readCode(last.sending),
                 paid = await this.#ledger.landed(code);
-            if (paid)
-                await this.#store.set('starter', to, (last = { amount: last.amount, time: last.time, txHash: code }));
+            if (paid) {
+                await this.#store.set('starter', to, { amount: last.amount, time: last.time, txHash: code });
+                return { success: true, amount: last.amount, txHash: code, source: 'lunch' };
+            } // told once, like any other
             else if (paid === null || Date.now() - last.time < 90_000)
                 return {
                     success: false,

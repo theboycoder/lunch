@@ -31,6 +31,10 @@ const EDGE = 200; // what the market maker asks over the fair price, in bps of t
 
 mkdirSync(at('.lunch'), { recursive: true });
 const store = new SqliteStore(at('.lunch/lunch.sqlite'));
+// The off switch: while .lunch/paused exists nothing new opens, for players and agents. Closing, results and money out go on.
+const held = () =>
+    existsSync(at('.lunch/paused')) &&
+    "lunch isn't taking new bets right now. You can still close what's open and take your money out.";
 const book = await Book.open(id, judge, key.lunch, network, {
     maker: key.maker.publicKey(),
     fees: key.fees.publicKey(),
@@ -51,7 +55,7 @@ async function xlm() {
     const { Zenex, quote } = await import('../zenex/zenex.js'),
         { Copier } = await import('../zenex/copy.js');
     const price = steady(() => quote().catch(() => sides('XLM')));
-    const zenex = new Zenex({ price, market, issuer: key.tap.publicKey(), secret: key.xlm.secret(), store });
+    const zenex = new Zenex({ price, market, issuer: key.tap.publicKey(), secret: key.xlm.secret(), store, held });
     zenex.start();
     return {
         packs: { pay: zenex, to: key.fees.publicKey() },
@@ -77,6 +81,7 @@ const hunch = new Hunch({
     perps,
     packs,
     book,
+    held,
     makers,
     edge: EDGE,
     tap: new Tap(key.tap, store),

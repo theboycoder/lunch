@@ -81,9 +81,9 @@ export default function Setup({
       put
         ? Math.min(1000, Math.max(least, put))
         : said
-          ? Math.min(1000, Math.max(least, said * (both ? 20 : 10)))
+          ? Math.min(1000, Math.max(least, said * (both ? 20 : xlm ? 1 : 10)))
           : least,
-    ),
+    ) /* a lost Bitcoin bet is gone, so ten of them. XLM is one trade at a time and its money comes back: what you said is what it gets */,
     [each, setEach] = useState(said ?? null),
     [busy, setBusy] = useState(""),
     [name, setName] = useState(""),
@@ -94,7 +94,11 @@ export default function Setup({
     [stops, setStops] = useState({}); // stops: only what you changed. pending: what was tapped before logging in
   const pct = p => (solo ? Math.max(1, Math.round((give * p) / 100)) : null),
     goal = "goal" in stops ? stops.goal : (over ?? pct(limits.up)),
-    loss = "loss" in stops ? stops.loss : (under ?? pct(limits.down));
+    one = said ?? Math.max(BET_LEAST, Math.floor((give * limits.size) / 100)),
+    loss =
+      "loss" in stops
+        ? stops.loss
+        : (under ?? (btc && solo ? Math.min(give, Math.max(pct(limits.down), 3 * one)) : pct(limits.down))); // room for three lost bets, or the first one ends it
   const calls = both ? Math.ceil(give / 2) : give,
     trades = both ? give - calls : give,
     sized = btc || !xlm.playbook.who; // copying a trader follows their size

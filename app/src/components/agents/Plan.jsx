@@ -140,7 +140,7 @@ export function Front({ draft: { round, playbook: p }, stake = 10, stops, mobile
     nums = xlm
       ? [
           ["Leverage", p.boost + "x"],
-          ["Each trade", "$" + stake],
+          ["Each trade", "$" + stake.toLocaleString("en-US")],
           ["Holds up to", p.hold % 24 ? p.hold + "h" : `${p.hold / 24} day${p.hold === 24 ? "" : "s"}`],
           ["Take profit", x?.worth(p.win, 1) ?? "..."],
           ["Stop loss", x?.worth(p.stop, -1) ?? "..."],
@@ -158,10 +158,14 @@ export function Front({ draft: { round, playbook: p }, stake = 10, stops, mobile
     <>
       <div
         style={{
-          padding: xlm ? "0 0 4px" : "4px 8% 0",
-          maxWidth: xlm ? undefined : 380,
+          padding: xlm ? "0 0 4px" : mobile ? 0 : "4px 8% 0",
+          maxWidth: xlm
+            ? undefined
+            : mobile
+              ? 190
+              : 380 /* on a phone the words over it and its button fit on one screen */,
           margin: "0 auto",
-          minHeight: xlm ? (mobile ? 176 : 196) : undefined,
+          minHeight: xlm ? (mobile ? 124 : 196) : undefined,
         }}
       >
         {!xlm ? (
@@ -172,7 +176,7 @@ export function Front({ draft: { round, playbook: p }, stake = 10, stops, mobile
               hours={x.look.hours.slice(-Math.max(24, p.look))}
               price={x.price}
               marks={x.marks}
-              height={mobile ? 176 : 196}
+              height={mobile ? 124 : 196}
               draws={draws}
             />
           )
@@ -180,8 +184,8 @@ export function Front({ draft: { round, playbook: p }, stake = 10, stops, mobile
       </div>
       <h3
         style={{
-          margin: "8px 4px 0",
-          fontSize: mobile ? 28 : 32,
+          margin: mobile ? "4px 4px 0" : "8px 4px 0",
+          fontSize: mobile ? 25 : 32,
           fontWeight: 820,
           letterSpacing: "-0.045em",
           lineHeight: 1.06,
@@ -204,7 +208,14 @@ export function Front({ draft: { round, playbook: p }, stake = 10, stops, mobile
           {waits}
         </div>
       ) : null}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: 8, marginTop: 16 }}>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(3, minmax(0,1fr))",
+          gap: 8,
+          marginTop: mobile ? 12 : 16,
+        }}
+      >
         {nums.map(([k, v]) => (
           <Num key={k} k={k}>
             {v}
@@ -262,7 +273,7 @@ function XlmPlan({ rule, stake }) {
         </Row>
       )}
       <Row name="Each trade">
-        ${stake} opens ${(stake * rule.boost).toLocaleString("en-US")} of XLM
+        ${stake.toLocaleString("en-US")} opens ${(stake * rule.boost).toLocaleString("en-US")} of XLM
       </Row>
       <Row name="Take profit">
         {out(rule.win, 1)}

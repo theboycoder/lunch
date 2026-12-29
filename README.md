@@ -60,7 +60,7 @@ The first run takes about two minutes. It installs, puts its own copy of every c
 4. The contract checks your signature and terms, moves the USDC and records it. lunch can't bet for you, change your bet or use it twice.
 5. When the round ends, anyone can settle it from two signed prices. Winners are paid by the contract.
 
-An agent that bets on Bitcoin gets an account of its own on the order book, with only the money you gave it. The contract holds it to a daily limit, so even lunch's server can't lose more than that in a day, on top of what's already on a round. A new day starts at midnight UTC.
+An agent that bets on Bitcoin gets an account of its own on the order book, with only the money you gave it. The contract holds it to a daily limit, so even lunch's server can't lose more than that in a day, on top of what's already on a round. A new day starts at midnight UTC. There's an off switch for everyone too: while a file called `.lunch/paused` exists, no player or agent can open anything new, and closing, results and taking money out go on.
 
 lunch charges for two things: a fee of 1.75% of the cheaper side, the same win or lose, and packs. Closing early is a trade too, so it pays the fee again. XLM trades pay the market's own fees. Its market maker is an account like any other, and can win or lose. lunch never picks who wins.
 

@@ -430,6 +430,13 @@ export const moneySays = ({ put, take, goal, auto, most }, ready, on) =>
   ]
     .filter(Boolean)
     .join(" ");
+/** They named more than an agent can hold. */
+export const tooMuch = text =>
+  [...text.matchAll(/\$ ?(\d[\d,]*)(k)?|\b(\d[\d,]*)(k)? ?(?:dollars?|bucks|usdc)\b/gi)].some(
+    ([, a, k, b, m]) => Number((a ?? b).replaceAll(",", "")) * (k || m ? 1000 : 1) > 1000,
+  )
+    ? "The most I can hold is $1,000. "
+    : "";
 // Things people ask for that no rule can do yet. It says so by name: half a strategy, silently, is worse than none.
 const CANT = [
   [

@@ -135,7 +135,17 @@ export class Copier {
     }
 
     /** Step one: a wallet for it, and the payment into it for the owner to sign. */
-    async make(owner, { who, rule: plan, budget, agent = null, stake } = {}) {
+    #making = new Set(); // owners with one being set up right now
+    async make(owner, body) {
+        if (this.#making.has(owner)) bad('One is being set up already. Give it a moment.');
+        this.#making.add(owner);
+        try {
+            return await this.#make(owner, body);
+        } finally {
+            this.#making.delete(owner);
+        }
+    }
+    async #make(owner, { who, rule: plan, budget, agent = null, stake } = {}) {
         // stake: what it puts on each trade, or a fifth of what it holds
         const { rule = null, error } = plan ? readPerp(plan) : {};
         if (error) bad(error);
@@ -185,16 +195,17 @@ export class Copier {
 
     /** Step two: the signed payment, for a new one or more money for one that's running. From here a new one follows their next trade. */
     async fund(owner, id, xdr) {
-        const copy = await this.#own(owner, id),
-            { state, pays = [] } = copy,
+        const { state, pays = [] } = await this.#own(owner, id),
             hash = this.#zenex.hashOf(xdr);
+        if (this.#landing.has(id)) bad('That payment is on its way already');
         if (!pays.length || !['new', 'on'].includes(state)) bad('It is already running');
         if (!pays.some(p => p.hash === hash)) bad('That is not the payment lunch made for this agent. Try again.');
         if (state === 'new' && (await this.#running(owner)).length >= 3)
             bad('3 agents can trade XLM at once. Stop one first.');
         const send = async () => {
-            if ((await this.#own(owner, id)).state !== state) bad('It stopped, so nothing was sent.');
-            await this.#save(copy, { pays: pays.map(p => (p.hash === hash ? { ...p, sent: true } : p)) }); // before it goes: if lunch stops here, the next pass still finds it
+            const copy = await this.#own(owner, id);
+            if (copy.state !== state) bad('It stopped, so nothing was sent.');
+            await this.#save(copy, { pays: (copy.pays ?? []).map(p => (p.hash === hash ? { ...p, sent: true } : p)) }); // before it goes: if lunch stops here, the next pass still finds it
             const done = await this.#zenex.send(owner, xdr, true);
             if (!done.ok) bad(done.error);
             return this.#credit(id, hash);
@@ -287,7 +298,8 @@ export class Copier {
         if (copy.state !== 'on') bad('It is not trading right now');
         if (!(Number.isInteger(amount) && amount >= 1 && amount <= 1000)) bad('add $1 to $1,000');
         const made = await this.#zenex.pay(owner, amount, copy.wallet);
-        await this.#save(copy, { pays: [...(copy.pays ?? []).slice(-4), paying(made, amount)] });
+        const now = await this.#own(owner, id);
+        await this.#save(now, { pays: [...(now.pays ?? []).slice(-4), paying(made, amount)] });
         return { id, xdr: made.xdr };
     }
 
@@ -298,6 +310,7 @@ export class Copier {
             const copy = await this.#own(owner, id),
                 key = this.#key(id);
             if (copy.state !== 'on') bad('It is not trading right now');
+            if (copy.going) bad('The last money you took is still on its way. Try again in a minute.');
             const own = await this.#mine(key.publicKey()),
                 free = Math.max(0, Math.floor((own.usdc ?? 0) - 0.05));
             this.#count(copy, own);
@@ -309,9 +322,21 @@ export class Copier {
                 );
             if (copy.worth - amount < PURSE_LEAST) bad(`Leave at least $${PURSE_LEAST}, or stop it`);
             await this.#save(copy);
-            await this.#zenex.sweep(key, owner, amount);
-            return this.#moved(id, -amount);
+            await this.#zenex.sweep(key, owner, amount, hash =>
+                this.#save(copy, { going: { hash, amount, until: Date.now() + 150_000 } })
+            );
+            return this.#moved(id, -amount, { going: null });
         });
+    }
+
+    // Money on its way out whose answer never came: Stellar knows it by its hash.
+    async #gone(id) {
+        const copy = (await this.#all())[id],
+            g = copy?.going;
+        if (!g) return;
+        const is = await this.#zenex.landed(g.hash);
+        if (is === 'SUCCESS') await this.#moved(id, -g.amount, { going: null });
+        else if (is === 'FAILED' || Date.now() > g.until) await this.#save(copy, { going: null });
     }
 
     // Nothing trades while its money moves, so no trade is counted as winning or losing it. Every agent has a queue of its own: what one owner does
@@ -440,6 +465,7 @@ export class Copier {
             let opened = null;
             if (way) {
                 const put = Math.min(margin ?? copy.stake, Math.floor(own.usdc - 0.05));
+                if (!Number.isFinite(put)) bad('How much should I put on it?');
                 if (put < BET_LEAST) {
                     this.#count(copy, own);
                     await this.#save(copy);
@@ -609,7 +635,9 @@ export class Copier {
             for (const { id } of on) {
                 if (this.#turns.has(id)) continue; // its owner is at it right now
                 await this.#alone(id, async () => {
-                    const copy = (await this.#all())[id]; // it may have been stopped meanwhile
+                    await this.#gone(id).catch(e => console.error(`copy ${id}:`, e.message));
+                    const copy = (await this.#all())[id];
+                    if (copy?.going) return;
                     if (!copy || !['on', 'stopping'].includes(copy.state)) return;
                     if (copy.rule && !copy.agent && Date.now() - copy.made > 600_000) copy.state = 'stopping'; // lunch stopped before its agent was made, so nobody could stop it: its money goes back
                     try {
@@ -642,7 +670,7 @@ export class Copier {
         const open = p ? copy.trade : null;
         if (copy.trade && !p) await this.#ended(copy, own, address); // its stop or its take profit filled
         const todo =
-            copy.held || copy.again > t || (!p && own.waiting?.some(w => !w.late))
+            (!p && this.#zenex.held?.()) || copy.held || copy.again > t || (!p && own.waiting?.some(w => !w.late))
                 ? null
                 : next(copy.rule, (await this.hours?.()) ?? [], {
                       now: t,
@@ -769,7 +797,10 @@ export class Copier {
         );
         if (left.open.length || left.waiting?.length) return this.#save(copy);
         if (left.usdc > 0) {
-            await this.#zenex.sweep(key, copy.owner, left.usdc);
+            await this.#zenex.sweep(key, copy.owner, left.usdc, hash =>
+                this.#save(copy, { going: { hash, amount: round(left.usdc), until: Date.now() + 150_000 } })
+            );
+            copy.going = null;
             await this.paid?.(copy.owner, round(left.usdc));
         }
         if (left.credit >= 0.01 && Date.now() - copy.ending < 86_400_000)

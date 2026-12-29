@@ -194,6 +194,21 @@ const halted = (now, was) => now.revoked || (now.stopped ?? 0) !== (was.stopped 
 const off = agent => agent.revoked || agent.paused || !!agent.done || ended(agent);
 const whole = (value, max) => Number.isInteger(value) && value > 0 && value <= max;
 
+// What it made in words: a small AI drops a minus sign.
+const made = n =>
+    Math.abs(n) < 0.005 ? 'even' : n < 0 ? `losing: down $${(-n).toFixed(2)}` : `winning: up $${n.toFixed(2)}`;
+/** Says up about a trade that's down, or down about one that's up, with a sum in it. */
+export const wrongWay = (text, profit) => {
+    const up = /\b(up|ahead|winning|profit|in the green|gain(ed|ing)?)\b/i.test(
+            String(text).replace(/take[- ]profit/gi, '')
+        ),
+        down = /\b(down|behind|losing|lost|loss|in the red|minus)\b|-\$/i.test(text);
+    return Math.abs(profit) >= 0.01 && /\$\d+\.\d\d(?!\d)/.test(text ?? '') && (profit < 0 ? up && !down : down && !up);
+};
+// A round length in their own words. Without one, it stays on the rounds it plays.
+const ROUND_SAID =
+    /\b(5|15|60|five|fifteen|sixty)[ -]?(m|mins?|minutes?)\b|\b(1|one|an|the)[ -]?(h|hr|hour)\b|\bhourly\b/i;
+
 export class Hunch {
     #store;
     #tournament;
@@ -237,6 +252,7 @@ export class Hunch {
     #writes = new Map();
     #run = randomBytes(6).toString('hex'); // this start of lunch, so a trade can tell whether whoever sent it is still here
     #near = new Map(); // agents that look like they've reached a limit: id -> { done, t }
+    #off;
     #sureFor; // ms a limit has to hold before it stops an agent
     #taking = new Map(); // limit orders the market maker is taking right now: id -> what it adds to its side of the round
     #claimed = new Map(); // limit orders being taken or swept right now: id -> whose account
@@ -295,9 +311,11 @@ export class Hunch {
         perps = null,
         tests = [],
         sureFor = 20_000,
-        door = null
+        door = null,
+        held = () => false
     }) {
         this.#sureFor = sureFor;
+        this.#off = held; // says why while lunch takes no new bets: everything open still closes, settles and pays
         this.#perps = perps;
         if (perps?.copies) perps.copies.paid = (owner, by) => this.#aside(owner, by);
         this.#ours = { known: tests };
@@ -830,6 +848,8 @@ export class Hunch {
     }
 
     async #place(address, { question: id, side, amount, note, maxChance, signed }, agent, key, matched) {
+        const why = this.#off();
+        check(!why, why);
         const question = Number(id);
         check(Number.isSafeInteger(question) && question > 0, 'question is a round id');
         const outcome = SIDES.indexOf(side);
@@ -1642,6 +1662,7 @@ export class Hunch {
         const { id, owner, put, account, hash, at } = pay,
             got = hash ? await this.#book.landed(hash, at, 330_000).catch(() => null) : false;
         if (got === null) return;
+        if (got) await this.#store.set('agent-pays', readCode(hash), Date.now());
         if (got)
             await this.#alone(`home:${id}`, async () => {
                 const seat = account ?? Number(got.value),
@@ -1972,7 +1993,14 @@ export class Hunch {
                 next.perRound = plan?.amount;
                 check(whole(next.perRound, CAP), `per round: 1 to ${CAP} USDC`);
                 check(budget !== undefined, 'say how much it gets for its Bitcoin calls');
-            }
+            } else if (body.round !== undefined) {
+                check(
+                    ROUNDS.some(({ key }) => key === body.round),
+                    'round is 5m, 15m or 1h'
+                );
+                next.markets = [body.round];
+            } // what it has on the old rounds still settles
+            const moved = agent.playbook && next.markets[0] !== agent.markets[0];
             const { playbook, error } = readPlaybook(plan);
             check(!error, error);
             if (this.#book && whole(playbook.amount, CAP)) next.perRound = playbook.amount; // one bet a round, at the size its owner just picked
@@ -1998,13 +2026,19 @@ export class Hunch {
                 check(playbook.amount <= room, `the most it can put on one trade is $${Math.max(0, room)}`);
             }
             const rule = p => JSON.stringify({ ...p, amount: 0 });
-            if (agent.playbook && rule(agent.playbook) === rule(playbook)) {
+            if (agent.playbook && !moved && rule(agent.playbook) === rule(playbook)) {
                 // only the size of its bets: it plays on as it was
                 if (agent.from) next.from = agent.from;
                 if (playbook.amount !== agent.playbook.amount) sized = playbook.amount;
             } else {
                 fresh = true;
-                await this.#say(id, { who: 'note', text: 'New rule from here', t: Date.now() });
+                await this.#say(id, {
+                    who: 'note',
+                    text: moved
+                        ? `${ROUNDS.find(({ key }) => key === body.round).label} rounds from here`
+                        : 'New rule from here',
+                    t: Date.now()
+                });
                 next.since = Date.now(); // a new rule starts with a clean slate. One that stopped stays stopped: only Start starts it
                 await this.#store.set('agent-notes', id, null);
             }
@@ -2636,6 +2670,7 @@ export class Hunch {
                 if (run === this.#run) continue;
                 const got = hash ? await this.#book.landed(readCode(hash), at, 330_000).catch(() => null) : false;
                 if (got) {
+                    await this.#store.set('agent-pays', readCode(hash), Date.now());
                     await this.#made({ ...agent, ...(await this.#found(Number(got.value))) }, talked);
                     await this.#aside(agent.owner, -agent.budget);
                 } else if (got === false) await this.#store.set('openings', id, null);
@@ -2672,12 +2707,17 @@ export class Hunch {
                         )
                     )
                         continue; // what waited comes off the book first, for a minute: nobody's lost order holds up everybody's pay
-                    const result = await this.#payRound(book, calls[0], [
-                        ...new Set([
-                            ...calls.flatMap(call => [call.taker, ...(call.makers ?? [])]),
-                            ...(this.#makers?.dealt.get(calls[0].market) ?? [])
-                        ])
-                    ]);
+                    let result; // a round has one market. If it ever got two, everyone on both is paid
+                    for (const market of new Set(calls.map(call => call.market))) {
+                        const on = calls.filter(call => call.market === market);
+                        result = await this.#payRound(book, on[0], [
+                            ...new Set([
+                                ...on.flatMap(call => [call.taker, ...(call.makers ?? [])]),
+                                ...(this.#makers?.dealt.get(market) ?? [])
+                            ])
+                        ]);
+                        if (result === null) break;
+                    }
                     if (result === null) continue; // a second or two after the end
                     await this.#store.set('book-paid', question, {
                         result,
@@ -3055,7 +3095,7 @@ export class Hunch {
 
     async #playOnce() {
         const last = this.#prices.at(-1);
-        if (this.#running > Date.now() - 180_000 || !last) {
+        if (this.#running > Date.now() - 180_000 || !last || this.#off()) {
             return;
         }
         this.#running = Date.now();
@@ -4662,14 +4702,29 @@ export class Hunch {
             study,
             days,
             trade: told,
-            exits
+            exits,
+            care,
+            off
         } = said === 0
             ? { reply: '', draft: null, money: null, trade: plain }
-            : await talk({ messages, only: mine?.playbook ? mine.markets[0] : undefined, facts }, this.#writer);
+            : await talk(
+                  { messages, only: mine?.playbook && !ROUND_SAID.test(text) ? mine.markets[0] : undefined, facts },
+                  this.#writer
+              );
+        if (care || off) {
+            // nothing about trading goes with it
+            if (mine)
+                await this.#say(
+                    mine.id,
+                    { who: 'you', text, t: now },
+                    { who: 'agent', text: words, ...(care && { care }), t: Date.now() }
+                );
+            return { reply: words, draft: null, money: null, ...(care && { care }) };
+        }
         const reply =
-            sum && !told
+            (sum || idea) && !told
                 ? words?.replace(/^(done|all set)[,.!:]+ *(.)/i, (_, done, first) => first.toUpperCase())
-                : words; // money it only has a button for isn't done yet
+                : words; // what it only has a button for isn't done yet
         // A small AI reads "don't close it" as "close it" now and then. What's said not to do isn't done.
         const trade = told && !plain && (notNow(text) || smallTalk(text) || !tells(text)) ? null : told,
             unsure = told && !trade;
@@ -4719,6 +4774,23 @@ export class Hunch {
                 xlm,
                 (text.match(/\d+(\.\d+)?/g) ?? []).map(Number)
             ]);
+        // It lost the minus now and then: a losing trade was "about $0.13 up". With the sign the wrong way round, the page's own words are said.
+        const flips =
+            !trade &&
+            !study &&
+            !lies &&
+            !claims &&
+            xlm?.openNow?.length === 1 &&
+            wrongWay(reply, xlm.openNow[0].profit);
+        // Nothing of theirs is in one that hasn't started, and one market can't be swapped for the other.
+        const none = !mine && !trade && !study && sum?.take,
+            swap =
+                mine &&
+                !trade &&
+                !study &&
+                idea &&
+                (idea.round === 'xlm' ? mine.playbook && !on : !mine.playbook) &&
+                /\b(instead|switch|swap|rather than|no more|stop (doing|trading|playing))\b/i.test(text);
         // It starts at once. When it can't, the reply is why.
         const note = study
                 ? await this.#notes.start(owner, { ask: study, days, agent: mine?.id }).catch(error => {
@@ -4735,30 +4807,36 @@ export class Hunch {
                 ? `Nothing is open yet, because I have no money${mine?.playbook ? ' for XLM' : ''}. Pick how much and I go ${open} right away.`
                 : unsure
                   ? `I left it as it is. Say "${told === 'close' ? 'close it' : told === 'long' || told === 'short' ? `go ${told} now` : 'yes, do it'}" and I do it right away.`
-                  : lies === 'open'
-                    ? `Nothing has changed: I'm still ${xlm.openNow[0].way}, ${xlm.openNow[0].profit < 0 ? 'down' : 'up'} $${Math.abs(xlm.openNow[0].profit).toFixed(2)}. Say "close it" and I get out now.`
-                    : lies
-                      ? "I'm still on. Stop agent turns me off, and my money goes back to your agents wallet."
-                      : claims && on
-                        ? `Nothing is open right now. ${inIts((await this.#perps.copies.of(mine.xlm)).doing ?? 'Watching the price')} Say "open it" and I go in at once.`
-                        : brags
-                          ? settled
-                              ? `I've won ${won} of ${settled} calls, and I'm ${told$(profit)}.`
-                              : xlm?.lately?.length
-                                ? `I'm ${told$(xlm.worth - xlm.put)} on XLM so far.`
-                                : "I haven't finished one yet, so I have no record to show."
-                          : reply || "I can't do that one from here.");
+                  : none
+                    ? "I haven't started, so I'm not holding any of your money."
+                    : swap
+                      ? `I can add ${idea.round === 'xlm' ? 'XLM' : 'Bitcoin'} next to what I play now. To play only that, stop me and start a new agent for it.`
+                      : flips
+                        ? `I'm ${xlm.openNow[0].way}, and ${told$(xlm.openNow[0].profit)} so far.`
+                        : lies === 'open'
+                          ? `Nothing has changed: I'm still ${xlm.openNow[0].way}, ${xlm.openNow[0].profit < 0 ? 'down' : 'up'} $${Math.abs(xlm.openNow[0].profit).toFixed(2)}. Say "close it" and I get out now.`
+                          : lies
+                            ? "I'm still on. Stop agent turns me off, and my money goes back to your agents wallet."
+                            : claims && on
+                              ? `Nothing is open right now. ${inIts((await this.#perps.copies.of(mine.xlm)).doing ?? 'Watching the price')} Say "open it" and I go in at once.`
+                              : brags
+                                ? settled
+                                    ? `I've won ${won} of ${settled} calls, and I'm ${told$(profit)}.`
+                                    : xlm?.lately?.length
+                                      ? `I'm ${told$(xlm.worth - xlm.put)} on XLM so far.`
+                                      : "I haven't finished one yet, so I have no record to show."
+                                : reply || "I can't do that one from here.");
         if (mine) {
             await this.#say(
                 mine.id,
                 { who: 'you', text: messages.at(-1).text, t: now },
-                { who: 'agent', text: says, ...(note?.id && { note: note.id }), t: Date.now() }
-            );
+                { who: 'agent', text: says, ...(note?.id && { note: note.id }), ...(draft && { draft }), t: Date.now() }
+            ); // draft: its card is still there after a reload
         }
         return {
             reply: says,
             draft,
-            money: done ? null : money,
+            money: done || none ? null : money,
             traders: traders && !open,
             test,
             limits,
@@ -4824,6 +4902,8 @@ export class Hunch {
                 most = said ? Infinity : Math.min(agent.auto?.most ?? Infinity, money?.most ?? Infinity); // leverage only goes over what its owner allowed when they type the number
             if (idea?.round === 'xlm' && idea.playbook?.boost > most)
                 idea = { ...idea, playbook: { ...idea.playbook, boost: most } };
+            if (idea?.round === 'xlm' && trade === 'exits' && side.rule && !said)
+                idea = { ...idea, playbook: { ...side.rule, win: idea.playbook.win, stop: idea.playbook.stop } }; // "take profit at 4%" is about that, and nothing else
             if (idea?.round === 'xlm' && trade !== 'close') {
                 used = true;
                 if (JSON.stringify(idea.playbook) !== JSON.stringify(side.rule))
@@ -4948,7 +5028,8 @@ export class Hunch {
                         takeProfit: p.win,
                         stopLoss: p.stop,
                         liquidation: p.out,
-                        profit: p.profit
+                        profit: p.profit,
+                        so: made(p.profit)
                     })),
                     lately: (x.log ?? [])
                         .slice(0, 5)
@@ -4956,6 +5037,7 @@ export class Hunch {
                             what,
                             way,
                             profit,
+                            ...(typeof profit === 'number' && { so: made(profit) }),
                             hoursAgo: Math.round((now - t) / 360_000) / 10
                         }))
                 };
@@ -4964,6 +5046,7 @@ export class Hunch {
                 state: mine.paused ? 'off' : (mine.done ?? 'on'),
                 money: state.cash,
                 profit: state.profit,
+                so: made(state.profit ?? 0),
                 calls: state.calls,
                 settled: state.settled,
                 won: state.won,

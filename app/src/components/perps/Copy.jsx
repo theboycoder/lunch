@@ -267,7 +267,7 @@ export function Copies({ list, onChange }) {
             </div>
             <div style={{ fontSize: 13.5, color: DIM, marginTop: 2 }}>
               {c.state === "done" ? (
-                `Ended. ${money(c.worth)} came back`
+                `Ended. ${money(c.worth)} is in your agents wallet`
               ) : c.state === "stopping" ? (
                 <Busy>Stopping</Busy>
               ) : c.open[0] ? (

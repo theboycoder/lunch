@@ -20,6 +20,21 @@ import {
 } from '@zenex-trade/zenex-sdk';
 
 const LIMIT = { timeout: 15_000 }; // no request waits for ever
+// This version of the SDK ignores that, for its own servers and Zenex's, so every request gets it here.
+for (const name of [
+    'getLatestLedger',
+    '_getLedgerEntries',
+    '_getTransaction',
+    '_sendTransaction',
+    '_simulateTransaction',
+    '_getEvents'
+]) {
+    const real = rpc.Server.prototype[name];
+    rpc.Server.prototype[name] = function (...given) {
+        if (this.httpClient) this.httpClient.defaults.timeout ||= LIMIT.timeout;
+        return real.apply(this, given);
+    };
+}
 const MAIN = {
     network: { rpc: 'https://mainnet.sorobanrpc.com', passphrase: Networks.PUBLIC, opts: LIMIT },
     id: 'CCFAGINF6GMNNPIHXDIUM6KOSDMTKIU5J67O5Y75MGOJAYVOVHYUP5ZB'
@@ -252,13 +267,18 @@ class Fills {
 
 /** What an account has of an asset, or null when it can't hold any yet. Anything that isn't a number is an error, never "nothing there": agents are stopped by this. */
 export async function holds(server, address, asset) {
+    const key = xdr.LedgerKey.trustline(
+        new xdr.LedgerKeyTrustLine({
+            accountId: Keypair.fromPublicKey(address).xdrAccountId(),
+            asset: asset.toTrustLineXDRObject()
+        })
+    ); // the SDK's own getTrustline says "not found" for a server that's down, too
     try {
-        const { balance } = await server
-            .getTrustline(address, asset)
-            .then(t => ({ balance: Number(t.balance()) / 1e7 }));
-        if (Number.isFinite(balance)) return balance;
-    } catch (e) {
-        if (/not found/.test(e.message)) return null;
+        const { entries } = await server.getLedgerEntries(key),
+            balance = entries.length ? Number(entries[0].val.trustLine().balance()) / 1e7 : null;
+        if (balance === null || Number.isFinite(balance)) return balance;
+    } catch {
+        /* no answer */
     }
     throw Object.assign(new Error("Stellar didn't answer. Try again in a minute."), { plain: true, status: 503 });
 }
@@ -279,7 +299,16 @@ export class Zenex {
 
     /** price: reads { price, bid, ask } in dollars. market: lunch's own on testnet. issuer: who issues lunch's USDC. secret: the
      *  key that signs its price and fills its trades. */
-    constructor({ price, market, issuer, secret, store, from = { ...MAIN, api: 'https://api.zenex.trade' } }) {
+    constructor({
+        price,
+        market,
+        issuer,
+        secret,
+        store,
+        held = () => false,
+        from = { ...MAIN, api: 'https://api.zenex.trade' }
+    }) {
+        this.held = held; // says why while nothing new may open
         this.#store = store;
         TEST.id = market;
         this.#usdc = new Asset('USDC', issuer);
@@ -637,6 +666,8 @@ export class Zenex {
     /** Up or down with a boost, and where to get out: stop and win are prices, or left out. It fills within 0.3% of the
      *  price now and about a minute, or not at all. */
     async open(address, { way, margin, boost, stop, win }) {
+        const why = this.held();
+        if (why) throw Object.assign(new Error(why), { plain: true, status: 503 });
         const [market, price] = await Promise.all([load(TEST), this.#price()]),
             intent = new OrderIntent(market, address, way > 0, 12, 30n);
         return this.#calls(
@@ -702,7 +733,7 @@ export class Zenex {
         return this.send(key.publicKey(), tx.toXDR());
     }
 
-    async #pay(key, operations) {
+    async #pay(key, operations, going) {
         const made = await this.#make(
             key.publicKey(),
             account =>
@@ -717,6 +748,7 @@ export class Zenex {
         );
         const tx = TransactionBuilder.fromXDR(made.xdr, Networks.TESTNET);
         tx.sign(key);
+        await going?.(made.hash);
         const sent = await this.send(key.publicKey(), tx.toXDR(), true);
         if (!sent.ok) throw new Error(sent.error);
     }
@@ -729,8 +761,12 @@ export class Zenex {
         await this.#pay(key, [Operation.changeTrust({ asset: this.#usdc })]);
     }
     /** Everything a copy has left, back to its owner. */
-    async sweep(key, owner, amount) {
-        await this.#pay(key, [Operation.payment({ destination: owner, asset: this.#usdc, amount: amount.toFixed(7) })]);
+    async sweep(key, owner, amount, going) {
+        await this.#pay(
+            key,
+            [Operation.payment({ destination: owner, asset: this.#usdc, amount: amount.toFixed(7) })],
+            going
+        );
     }
 
     /** Closes all of one side at the price then. */

@@ -107,6 +107,27 @@ export const Ready = ({ items, busy }) => (
   </Enter>
 );
 
+/** Under an answer to somebody who may be in danger, instead of anything about trading. */
+export const Care = () => (
+  <Ready
+    items={[
+      {
+        label: "Call 988",
+        go: () => {
+          location.href = "tel:988";
+        },
+      },
+      {
+        label: "Text 988",
+        go: () => {
+          location.href = "sms:988";
+        },
+      },
+      { label: "Numbers in other countries", go: () => window.open("https://findahelpline.com", "_blank", "noopener") },
+    ]}
+  />
+);
+
 const Who = createContext(null); // whose talk this is: the agent's id, for its orb beside what it says
 const Beside = ({ pace }) => {
   const who = useContext(Who);
@@ -168,7 +189,7 @@ export function Line({ who, text, t, alive }) {
     fontVariantNumeric: "tabular-nums",
   };
   return (
-    <Enter now={fresh} gap={who === "you" ? 24 : 14} className={"by-" + who}>
+    <Enter now={fresh} gap={who === "you" ? 24 : 14} className={"by-" + who + (who === "you" && fresh ? " sent" : "")}>
       {who === "note" ? (
         <Divide>
           {text}
@@ -392,26 +413,52 @@ export default function Screen({
   children,
 }) {
   const talk = useRef(null),
+    bar = useRef(null),
     stick = useRef(!top),
-    run = useRef(null); // top: start at the first line, not the newest
-  const down = useCallback(() => run.current || window.scrollTo(0, document.documentElement.scrollHeight), []);
-  // From further up, to the newest line on the same curve. The end is read again each frame, because the talk is growing.
+    run = useRef(null),
+    ask = useRef(null),
+    last = useRef(null),
+    at = useRef(thinking),
+    [more, setMore] = useState(false);
+  at.current = thinking; // top: start at the first line, not the newest. ask: what you just said, while its answer comes in
+  const full = () => document.documentElement.scrollHeight - window.innerHeight;
+  // The newest line. But an answer taller than the screen stops with its first words at the top, so you read down from there.
+  const goal = useCallback(
+    () =>
+      ask.current?.isConnected
+        ? Math.min(
+            full(),
+            Math.max(
+              0,
+              window.scrollY +
+                ask.current.getBoundingClientRect().bottom +
+                2 -
+                bar.current.getBoundingClientRect().bottom,
+            ),
+          )
+        : full(),
+    [],
+  );
+  const down = useCallback(() => run.current || window.scrollTo(0, goal()), [goal]);
+  const see = useCallback(() => setMore(full() - window.scrollY > 140), []);
+  // From further up, on the same curve. Where to is read again each frame, because the talk is growing.
   const follow = useCallback(() => {
-    const from = window.scrollY,
-      end = () => document.documentElement.scrollHeight - window.innerHeight;
+    const from = window.scrollY;
     stick.current = true;
     run.current?.stop();
-    if (end() - from < 4) return;
+    run.current = null;
+    if (Math.abs(goal() - from) < 4) return;
     run.current = animate(0, 1, {
       duration: 0.42,
       ease: CURVE,
-      onUpdate: v => window.scrollTo(0, from + (end() - from) * v),
+      onUpdate: v => window.scrollTo(0, from + (goal() - from) * v),
       onComplete: () => {
         run.current = null;
         down();
+        see();
       },
     });
-  }, [down]);
+  }, [down, goal, see]);
   useLayoutEffect(() => {
     if (stick.current) down();
   }, [down]); // on the newest line from its first frame
@@ -430,28 +477,64 @@ export default function Screen({
     }
     opened.current = top;
   }, [top, follow]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Stay on the newest line while it opens, unless you scrolled up to read something.
+  useLayoutEffect(() => {
+    const you = [...talk.current.querySelectorAll(".by-you.sent")].at(-1);
+    if (you && you !== last.current) {
+      last.current = ask.current = you;
+      follow();
+    }
+  }); // you said something, typed or tapped
+  // Stay there while the talk grows, unless you've scrolled off to read something.
   useEffect(() => {
-    const o = new ResizeObserver(() => stick.current && down());
-    let was = window.scrollY; // only a scroll up lets go: the page growing under you isn't one
+    let was = window.scrollY,
+      rest,
+      hand = -1e9; // hand: when you last moved the page yourself. It moves by itself too, when something above you shrinks
+    const held = e => {
+        if (
+          e.type === "keydown"
+            ? /^(Page|Arrow|Home|End)/.test(e.key) && !e.target.matches("textarea,input")
+            : e.type !== "mousedown" || e.clientX >= document.documentElement.clientWidth /* the scrollbar */
+        ) {
+          hand = performance.now();
+          run.current?.stop();
+          run.current = null;
+        }
+      },
+      KINDS = ["wheel", "touchmove", "keydown", "mousedown"];
+    const grew = () => {
+      if (stick.current) down();
+      see();
+      clearTimeout(rest);
+      rest = setTimeout(() => {
+        if (!at.current && full() - goal() < 4) ask.current = null; /* it all fit, so back to following the end */
+      }, 1500);
+    };
     const moved = () => {
       const y = window.scrollY,
-        low = window.innerHeight + y > document.documentElement.scrollHeight - 60;
-      if (low) stick.current ||= y > 0;
-      else if (y < was - 2 && !run.current) stick.current = false;
+        yours = performance.now() - hand < 800;
+      if (full() - y < 60) {
+        stick.current ||= y > 0;
+        if (yours && full() - goal() > 60) ask.current = null;
+      } // read to the end
+      else if (yours && (y < was - 2 || (ask.current && Math.abs(y - goal()) > 4))) stick.current = false;
       was = y;
+      if (!run.current) see();
     };
+    const o = new ResizeObserver(grew);
     o.observe(talk.current);
     window.addEventListener("scroll", moved, { passive: true });
+    for (const k of KINDS) window.addEventListener(k, held, { passive: true });
     const fit = () => stick.current && down();
     window.addEventListener("resize", fit); // a keyboard that takes room from the page
     return () => {
       o.disconnect();
+      clearTimeout(rest);
       run.current?.stop();
       window.removeEventListener("scroll", moved);
+      for (const k of KINDS) window.removeEventListener(k, held);
       window.removeEventListener("resize", fit);
     };
-  }, [down]);
+  }, [down, goal, see]);
   const [past, setPast] = useState(!stage);
   useEffect(() => {
     if (!stage) return setPast(true);
@@ -479,6 +562,7 @@ export default function Screen({
     >
       <style>{CSS}</style>
       <header
+        ref={bar}
         style={{
           position: "sticky",
           top: TOP,
@@ -655,6 +739,54 @@ export default function Screen({
             boxShadow: `0 -18px 18px -6px ${BG}`,
           }}
         >
+          <AnimatePresence>
+            {more && !top && onSend && (
+              <motion.button
+                key="down"
+                type="button"
+                className="soft"
+                aria-label="Newest message"
+                onClick={() => {
+                  ask.current = null;
+                  follow();
+                }}
+                initial={{ y: 24, scale: 0.6 }}
+                animate={{ y: 0, scale: 1 }}
+                exit={{ y: 60, scale: 0.6 }}
+                transition={{ duration: 0.3, ease: CURVE }}
+                style={{
+                  position: "absolute",
+                  zIndex: -1,
+                  right: edge(8),
+                  top: -48,
+                  width: 44,
+                  height: 44,
+                  borderRadius: "50%",
+                  border: "1px solid " + BORDER,
+                  background: BG,
+                  color: TEXT,
+                  boxShadow: "0 4px 14px rgba(0,0,0,.1)",
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: "pointer",
+                }}
+              >
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5.5 12.5L12 19l6.5-6.5" />
+                </svg>
+              </motion.button>
+            )}
+          </AnimatePresence>
           <div className="tab-row">
             {foot ?? (
               <Say
@@ -663,10 +795,7 @@ export default function Screen({
                 placeholder={placeholder}
                 busy={!!thinking || busy}
                 focus={!mobile}
-                onSend={text => {
-                  follow();
-                  onSend(text);
-                }}
+                onSend={onSend}
               />
             )}
           </div>

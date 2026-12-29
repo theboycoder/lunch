@@ -175,7 +175,7 @@ export const fromPot = (me, put) => {
 };
 /** What to tap when it can't by itself. go(amount) */
 export const openWith = (way, put, go) =>
-  (put ? [put] : [10, 50]).map(n => ({ label: `Go ${way} with $${n}`, go: () => go(n) }));
+  (put ? [put] : [10, 50]).map(n => ({ label: `Go ${way} with $${n.toLocaleString("en-US")}`, go: () => go(n) }));
 /** Money out of an agent while it plays on. It lands in your agents wallet. */
 export async function takeOut(a, n) {
   const fromBtc = Math.min(n, spare(a).calls),
@@ -449,7 +449,7 @@ function Between({ sides, back, onSwap, busy }) {
 }
 const CASH = <img src="/logos/usdc.png" alt="" width={38} height={38} style={{ borderRadius: "50%" }} />;
 /** The sheet both of these are: two places, how much, and the button. empty: why nothing can move that way. */
-function Moving({ sides, back, onSwap, value, most, onChange, under, empty, busy, onGo, onClose }) {
+function Moving({ sides, back, onSwap, value, all, most, onChange, under, empty, busy, onGo, onClose }) {
   return (
     <Sheet label="Move money" onClose={onClose}>
       <div style={{ fontFamily: SF, color: TEXT, fontVariantNumeric: "tabular-nums" }}>
@@ -473,7 +473,7 @@ function Moving({ sides, back, onSwap, value, most, onChange, under, empty, busy
           <>
             <Much value={value} most={most} chips={[10, 50, 250]} onChange={onChange} busy={busy} under={under} />
             <Do busy={busy} off={value < 1} onClick={onGo}>
-              Move ${value.toLocaleString("en-US")}
+              Move {all && value === most ? short$(all) : `$${value.toLocaleString("en-US")}`}
             </Do>
           </>
         )}
@@ -545,6 +545,7 @@ export function MoveMoney({ me, onMe, first = "add", onClose }) {
         setN(null);
       }}
       value={value}
+      all={has}
       most={most}
       onChange={setN}
       busy={busy}
@@ -584,13 +585,13 @@ export function MoneySheet({ agent: a, first, amount, me, onMe, onChanged, onClo
     [n, setN] = useState(amount ?? null),
     [busy, setBusy] = useState(""),
     value = Math.min(n ?? 10, most);
-  const act = async (doing, work, said) => {
+  const act = async (doing, work, said, n) => {
     setBusy(doing);
     try {
       await work();
       haptic.success();
       toast.success(said);
-      await onChanged?.();
+      await onChanged?.(n);
       getMe().then(onMe, () => {});
       onClose();
     } catch (e) {
@@ -622,6 +623,7 @@ export function MoneySheet({ agent: a, first, amount, me, onMe, onChanged, onClo
             }
           },
           `${titleFor(a)} got ${short$(value)}`,
+          value,
         )
       : act(
           "Moving it",
@@ -630,6 +632,7 @@ export function MoneySheet({ agent: a, first, amount, me, onMe, onChanged, onClo
             onMe(await moveCash(-Math.min(value, (await getMe()).pot ?? 0)));
           },
           { title: `${short$(value)} moved`, sub: "It's in your cash", logo: "/logos/usdc.png" },
+          -value,
         );
   const home =
     adding && !own

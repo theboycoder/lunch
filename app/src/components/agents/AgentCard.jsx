@@ -70,7 +70,7 @@ export const madeOf = a =>
 /** What its XLM side is doing, in one line. */
 export function xlmLine(x) {
   const p = x.open?.[0];
-  if (x.state === "done") return `Off. ${money(x.worth)} came back.`;
+  if (x.state === "done") return `Off. ${money(x.worth)} is back in your agents wallet.`;
   if (x.state === "stopping") return "Closing and sending your money back.";
   return p
     ? `${p.way > 0 ? "Long" : "Short"} ${money(p.size).replace(".00", "")} on XLM, ${signed(p.profit)}.`
