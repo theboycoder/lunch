@@ -230,18 +230,21 @@ export function useDock(on = true, over = false) {
 }
 export const Dock = props => <div ref={useDock()} {...props} />;
 
-/** Where they come in: at the bottom, over the bar or drawer that's there. Bottom right on a desktop. All one width, in one column: left to itself each is as wide as its words. */
-export default function Toasts({ mobile }) {
+/** Where they come in: at the bottom, over the bar or drawer that's there. aside: under the chart, so never over the ticket beside it. All one width, in one column: left to itself each is as wide as its words. */
+export default function Toasts({ mobile, aside }) {
   const low = { bottom: "calc(var(--dock, 0px) + 10px)", left: 10, right: 10 };
   return (
     <Toaster
-      position={mobile ? "bottom-center" : "bottom-right"}
+      position="bottom-center"
       mobileOffset={low}
-      offset={mobile ? low : { bottom: "calc(var(--dock, 0px) + 20px)", right: 20 }}
+      offset={mobile ? low : { bottom: `calc(var(--dock, 0px) + ${aside ? 20 : 12}px)` }}
       expand
       gap={10}
       visibleToasts={3}
-      style={{ "--width": mobile ? "calc(100vw - 20px)" : "380px" }}
+      style={{
+        "--width": mobile ? "calc(100vw - 20px)" : "400px",
+        ...(aside && { left: "max(28px, calc(50% - 532px))", transform: "none" }),
+      }}
     />
   );
 }

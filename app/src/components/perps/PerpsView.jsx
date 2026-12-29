@@ -123,6 +123,7 @@ export default function PerpsView({
   onBar,
   onWho,
   onChat,
+  row /* on a computer: what else you have open */,
 }) {
   const [look, setLook] = useState(cache.perps),
     [noCandles, setNoCandles] = useState(""),
@@ -1034,6 +1035,7 @@ export default function PerpsView({
       ) : (
         /* The chart and the ticket end on the same line, and everything else has the whole width under them. */
         <div>
+          {row && <div style={{ maxWidth: 420, margin: "0 auto 14px" }}>{row}</div>}
           <div
             style={{
               display: "grid",

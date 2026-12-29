@@ -470,7 +470,7 @@ export function OpenList({ most = 99, ...rest }) {
 
 /** What you have open, live, along the bottom of every page. A tap slides the whole list up. One thing shows itself; more
  *  than one shows how many, what they're worth and how the trades are doing together. */
-export function OpenBar({ open: all, ...go }) {
+export function OpenBar({ open: all, flat, ...go }) {
   const open = useNow(all, go.feed);
   const rows = useRows({ open, ...go }).filter(r => !r.idle),
     [one] = rows;
@@ -512,7 +512,7 @@ export function OpenBar({ open: all, ...go }) {
         border: "1px solid " + BORDER,
         borderRadius: 22,
         background: CARD,
-        boxShadow: "0 6px 24px rgba(0,0,0,.12)",
+        boxShadow: flat ? "none" : "0 6px 24px rgba(0,0,0,.12)",
         textAlign: "left",
         fontFamily: SF,
         fontVariantNumeric: "tabular-nums",
@@ -565,8 +565,8 @@ export function OpenBar({ open: all, ...go }) {
     </button>
   );
 }
-/** The bar's place on a page without buttons of its own at the bottom. It comes and goes on the drawer's curve. wide: on a computer it's a card of its own, floating over the page. aside: under the chart, so it never covers the ticket beside it. */
-export function OpenDock({ on, wide, aside, ...rest }) {
+/** The bar's place on a page without buttons of its own at the bottom. It comes and goes on the drawer's curve. wide: on a computer it's a card of its own, floating over the page. */
+export function OpenDock({ on, wide, ...rest }) {
   const still = useReducedMotion(),
     dock = useDock(on),
     down = { transform: "translateY(120%)" };
@@ -599,15 +599,7 @@ export function OpenDock({ on, wide, aside, ...rest }) {
         >
           <div
             className={wide ? undefined : "tab-row"}
-            style={
-              wide
-                ? {
-                    width: "min(100%, 400px)",
-                    margin: aside ? "0 0 0 max(8px, calc(50% - 532px))" : "0 auto",
-                    pointerEvents: "auto",
-                  }
-                : undefined
-            }
+            style={wide ? { width: "min(100%, 400px)", margin: "0 auto", pointerEvents: "auto" } : undefined}
           >
             <OpenBar {...rest} />
           </div>

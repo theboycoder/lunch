@@ -164,7 +164,11 @@ export default function App() {
     if (step && traded && !was.streak.traded)
       toast.success({ title: "Double streak", sub: won, logo: "/looks/streak.png" });
     else if (mine.gift > was.gift) toast.success(`+${COST} points, a free pack`);
-    else if (more > 0 && more < COST) toast.success(`+${more} points`);
+    else if (more > 0 && more < COST)
+      (function tell() {
+        if (document.querySelector("[data-sonner-toast]")) setTimeout(tell, 500);
+        else toast.success(`+${more} points`);
+      })(); // one message at a time
   }, [mine]);
   const [waited, setWaited] = useState(false),
     [warm, setWarm] = useState(false),
@@ -365,22 +369,23 @@ export default function App() {
   // On a phone what's open sits along the bottom. Not over a chat's own box to type in, and not where the page already shows all of it.
   const [callSeen, setCallSeen] = useState(false),
     eye = useRef(null); // whether a round's page has your call on screen, clear of the bars at the bottom
-  const callBox = useCallback(el => {
-    eye.current?.disconnect();
-    if (!el) return setCallSeen(false);
-    eye.current = new IntersectionObserver(([e]) => setCallSeen(e.isIntersecting), {
-      rootMargin: "-150px 0px -240px 0px",
-    });
-    eye.current.observe(el);
-  }, []);
+  const callBox = useCallback(
+    el => {
+      eye.current?.disconnect();
+      if (!el) return setCallSeen(false);
+      eye.current = new IntersectionObserver(([e]) => setCallSeen(e.isIntersecting), {
+        rootMargin: mobile ? "-150px 0px -240px 0px" : "-80px 0px -60px 0px",
+      });
+      eye.current.observe(el);
+    },
+    [mobile],
+  );
   const shown =
     activeView === "xlm"
       ? openNow.perps.length
       : activeView === "market"
         ? callSeen && openNow.calls.filter(c => c.roundKey === roundKey).length
-        : activeView === "profile"
-          ? openNow.count
-          : 0;
+        : 0;
   const tall = useTall(),
     topped =
       activeView === "agents" ||
@@ -388,7 +393,10 @@ export default function App() {
       (mobile && activeView === "agent") ||
       (activeView === "xlm" && inChat); // something else has the bottom of the page: what's open is the pill at the top
   const barred = !topped,
-    dock = barred && openNow.count > 0 && openNow.count > shown;
+    dock = barred && openNow.count > 0 && openNow.count > shown,
+    roomy = useWide(860);
+  const inRow = !mobile && (activeView === "market" || (activeView === "xlm" && roomy)),
+    row = inRow && dock && <OpenBar flat open={openNow} {...openGo} />; // on a computer, a market's own page keeps it in the row at its top: floating, it was over the chart's buttons
   // ── Trade props bundle (passed to TradeForm + Drawer) ──
   const tradeProps = {
     side,
@@ -655,6 +663,7 @@ export default function App() {
             )}
             {activeView === "xlm" && (
               <PerpsView
+                row={row}
                 start={xlmWay}
                 onChat={SOON.agents ? undefined : openChat}
                 mobile={mobile}
@@ -718,7 +727,14 @@ export default function App() {
                 }}
               >
                 <div
-                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 16,
+                    minHeight: mobile ? undefined : 58,
+                    marginBottom: mobile ? 4 : 8,
+                  }}
                 >
                   <button
                     className="nav-item"
@@ -737,6 +753,7 @@ export default function App() {
                   >
                     ← Markets
                   </button>
+                  {row && <div style={{ flex: "0 1 420px", minWidth: 0 }}>{row}</div>}
                   <PinBtn words k="round" id={roundKey} />
                 </div>
 
@@ -1008,13 +1025,7 @@ export default function App() {
         />
       )}
       {/* ── Modals & Overlays ── */}
-      <OpenDock
-        wide={!mobile}
-        aside={activeView === "xlm" || activeView === "market"}
-        on={dock && !(mobile && activeView === "market")}
-        open={openNow}
-        {...openGo}
-      />
+      <OpenDock wide={!mobile} on={dock && !inRow && !(mobile && activeView === "market")} open={openNow} {...openGo} />
       <OpenSheet
         open={openNow}
         {...openGo}
@@ -1080,7 +1091,7 @@ export default function App() {
           />
         )}
       </AnimatePresence>
-      <Toasts mobile={mobile} />
+      <Toasts mobile={mobile} aside={inRow} />
       <Stamps />
     </div>
   );
