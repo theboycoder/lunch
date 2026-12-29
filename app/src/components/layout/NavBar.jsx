@@ -59,7 +59,7 @@ export default function NavBar({
     wide = useWide(690),
     big = useWide(1500),
     mid = useWide(1000),
-    room = useWide(mobile ? 345 : 860),
+    room = useWide(860),
     full = useWide(1400),
     running = open.count > 0 && !step && !dock;
   const packWords = tight || (running && !mid) || !room ? null : full ? "Daily pack ready" : "Pack ready"; // as much of it as fits beside the pages
@@ -287,7 +287,7 @@ export default function NavBar({
             </>
           )}
 
-          {/* Today's free pack, from any page, until it's opened. onPack: only while it waits. */}
+          {/* Today's free pack, from any page, until it's opened. onPack: only while it waits, and never on a phone. */}
           {onPack && !step && (
             <button
               className="nav-item"
@@ -300,9 +300,9 @@ export default function NavBar({
                 display: "flex",
                 alignItems: "center",
                 gap: 7,
-                height: mobile ? 38 : 40,
-                marginRight: tight || mobile ? 6 : 8,
-                padding: !packWords ? "0 10px" : mobile ? "0 12px 0 9px" : "0 16px 0 12px",
+                height: 40,
+                marginRight: tight ? 6 : 8,
+                padding: packWords ? "0 16px 0 12px" : "0 10px",
                 borderRadius: 999,
                 border: "none",
                 background: BRAND,
@@ -488,7 +488,7 @@ export default function NavBar({
             </button>
           )}
 
-          {mobile && !onPack && (
+          {mobile && (
             <button
               className="nav-item"
               aria-label="How it works"

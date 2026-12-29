@@ -13,6 +13,7 @@ import { useAsleep } from "../common/Party";
 import { cashIn } from "../common/Stamp";
 import { toast } from "../common/Toast";
 import CloseBtn from "../layout/CloseBtn";
+import Pop from "../layout/Pop";
 import Look from "./Look";
 import Parade, { HILLS } from "./Parade";
 import { Coin, coins, Fill, Steps, title } from "./Streak";
@@ -128,6 +129,64 @@ function Strip({ mine, onOpen, style }) {
         </>
       )}
     </button>
+  );
+}
+
+/** Today's pack, on a phone: it comes up by itself once a day. */
+export function PackPop({ onOpen, onClose }) {
+  return (
+    <Pop label="Daily pack ready" onClose={onClose} width={330}>
+      <div style={{ position: "relative", padding: "38px 20px 20px", background: HILLS, textAlign: "center" }}>
+        <CloseBtn
+          onClose={onClose}
+          style={{ position: "absolute", top: 12, right: 12, width: 44, height: 44, background: "#fff" }}
+        />
+        <span
+          aria-hidden="true"
+          className="eager"
+          style={{
+            display: "block",
+            width: 158,
+            height: 218,
+            margin: "0 auto",
+            background: "url(/looks/pack.webp) center/contain no-repeat",
+          }}
+        />
+        <div
+          style={{
+            margin: "20px 0 18px",
+            fontSize: 27,
+            fontWeight: 780,
+            letterSpacing: "-0.04em",
+            color: "#fff",
+            textShadow: "0 1px 2px rgba(6,50,110,.55), 0 0 14px rgba(6,60,130,.45)",
+          }}
+        >
+          Daily pack ready
+        </div>
+        <button
+          className="soft"
+          onClick={() => {
+            haptic.light();
+            onOpen();
+          }}
+          style={{
+            width: "100%",
+            height: 54,
+            border: "none",
+            borderRadius: 999,
+            background: "#fff",
+            color: BRAND,
+            fontFamily: SF,
+            fontSize: 17,
+            fontWeight: 720,
+            cursor: "pointer",
+          }}
+        >
+          Open
+        </button>
+      </div>
+    </Pop>
   );
 }
 

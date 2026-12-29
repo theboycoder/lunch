@@ -61,7 +61,7 @@ import ComingSoon from "./components/common/ComingSoon";
 import { readWho, WhoPage } from "./components/social/Who";
 import { Book } from "./components/agents/Stickers";
 import Look from "./components/looks/Look";
-import Pack from "./components/looks/Pack";
+import Pack, { PackPop } from "./components/looks/Pack";
 import Streak from "./components/looks/Streak";
 import BoardView from "./components/board/BoardView";
 import PinBtn from "./components/board/PinBtn";
@@ -193,7 +193,7 @@ export default function App() {
       setActiveView(kind, () => setSeen({ id, e }), id);
   const [boardId, setBoardId] = useState(null),
     [moving, setMoving] = useState(false),
-    [looks, setLooks] = useState(null); // looks: "pack", "look" with the kind of thing to open it on after a colon, or "book", your agents' stickers, with the one to open on. Whichever is open. whose board is open: null for your own. moving: the sheet that moves money between you and your agents
+    [looks, setLooks] = useState(null); // looks: "pack", "ready" when today's comes up by itself, "look" with the kind of thing to open it on after a colon, or "book", your agents' stickers, with the one to open on. Whichever is open. whose board is open: null for your own. moving: the sheet that moves money between you and your agents
   useMyBoard(walletState.me?.address, connect);
   const openBoard = id => setActiveView("board", () => setBoardId(id ?? null), id);
   const [betCode, setBetCode] = useState(null),
@@ -238,6 +238,25 @@ export default function App() {
     }, 900);
     return () => clearTimeout(t);
   }, [inside, activeView]);
+  // On a phone today's pack comes up by itself too: once a day, on Home, and never over anything. After that it waits in Profile.
+  useEffect(() => {
+    const today = `${mine?.of} ${new Date().toDateString()}`;
+    if (
+      !phone ||
+      !mine?.ready ||
+      activeView !== "home" ||
+      onboardingOpen ||
+      looks ||
+      localStorage.getItem("lunch.pack") === today
+    )
+      return;
+    const t = setTimeout(() => {
+      if (document.querySelector("[role=dialog]")) return;
+      localStorage.setItem("lunch.pack", today);
+      setLooks("ready");
+    }, 1400);
+    return () => clearTimeout(t);
+  }, [phone, mine?.ready, mine?.of, activeView, onboardingOpen, looks]);
   const [chartRange, setChartRange] = useState("window");
   const [rules, setRules] = useState(false);
   const chartCut =
@@ -439,7 +458,7 @@ export default function App() {
         dock={barred}
         onOpenOnboarding={() => setOnboardingOpen(true)}
         onMove={() => setMoving(true)}
-        onPack={mine?.ready ? () => setLooks("pack") : undefined}
+        onPack={mine?.ready && !phone ? () => setLooks("pack") : undefined}
         marketsReset={marketsReset}
         setMarketsReset={setMarketsReset}
       />
@@ -903,6 +922,9 @@ export default function App() {
             onClose={() => setLooks(null)}
           />
         )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {looks === "ready" && <PackPop key="ready" onOpen={() => setLooks("pack")} onClose={() => setLooks(null)} />}
       </AnimatePresence>
       <AnimatePresence>
         {looks === "pack" && (

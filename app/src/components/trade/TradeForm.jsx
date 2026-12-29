@@ -241,6 +241,7 @@ export default function TradeForm({
           flexDirection: stack ? "column" : "row",
           justifyContent: stack ? "center" : "space-between",
           alignItems: "center",
+          paddingBottom: 20,
           gap: stack ? 4 : 8,
         }}
       >
@@ -258,7 +259,9 @@ export default function TradeForm({
             }}
           >
             Payout
-            <InfoTip text="What this call pays if you're right. The odds can move a little while it's being placed. If they move more than 5 points against you, nothing is spent." />
+            <InfoTip
+              text={`${isLimit ? "The least you get if it fills and you're right." : `What you get if you're right, after a ${money(fee?.(side, Math.floor(amt)) ?? 0)} fee. The odds can move a little while it's being placed. If they move more than 5 points against you, nothing is spent.`}${raise ? ` This also raises your daily limit to $${raise.toLocaleString("en-US")}.` : ""}`}
+            />
           </div>
         </div>
         <div
@@ -276,22 +279,6 @@ export default function TradeForm({
         >
           {money(isLimit ? atMost?.(limitPx, Math.floor(amt)) || toWin : toWin)}
         </div>
-      </div>
-      <div
-        style={{
-          fontSize: 13,
-          fontWeight: 500,
-          color: MUTED,
-          padding: "5px 0 20px",
-          textAlign: stack ? "center" : "left",
-        }}
-      >
-        {isLimit ? "At least, if it fills" : `Fee ${money(fee?.(side, Math.floor(amt)) ?? 0)}`}
-        {raise && (
-          <>
-            . Raises your daily limit to <b style={{ color: TEXT }}>${raise.toLocaleString("en-US")}</b>
-          </>
-        )}
       </div>
 
       {/* ── CTA ── messages stay above this part of the drawer (common/Toast.jsx) */}
