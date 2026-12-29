@@ -28,7 +28,7 @@ The rounds and how they ended are real. The odds are worked out again from Bitco
 | Calm or wild | "Only when it's calm" |
 | Rest | "Sit out after 2 losses" |
 
-On Bitcoin it bets once a round and holds to the end. On XLM it opens and closes trades by its own rule, or copies a trader you pick. The rule runs on lunch's server without an AI, so it does exactly what you see.
+On Bitcoin it bets once a round and holds to the end. On XLM it opens and closes trades by its own rule, or copies a trader you pick. The rule can go by XLM's price or by Bitcoin's, like "if Bitcoin drops 1% in an hour, short XLM". The rule runs on lunch's server without an AI, so it does exactly what you see.
 
 ## One round
 
@@ -158,6 +158,7 @@ curl -X POST $LUNCH_URL/api/perps/simulate -H "Content-Type: application/json" \
 - `side`: `trend` (goes with a move, either way), `dip` (against it, so it also shorts a rise), `break` (with a new high or low), `up` (always long), `down` (always short) or `paid` (whichever side Zenex pays to hold). `paid` can't be tested here, because old rates aren't kept
 - `look` and `move`: a move of this many percent in this many hours
 - `only`: `long` or `short`, to take just one side. Leave it out for both
+- `watch`: `btc` to go by Bitcoin's moves and trade XLM on them, with `trend`, `dip` or `break`. `win` and `stop` stay percents of XLM's price. Leave it out to go by XLM's own
 - `boost`: leverage. `win` and `stop`: take profit and stop loss, in percent. `hold`: hours before it gets out
 
 The answer has the same fields. `profit` is for `margin` dollars a trade (10 unless you send another), and `wiped` counts liquidations.

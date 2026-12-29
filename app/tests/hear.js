@@ -429,4 +429,47 @@ for (const s of [
   assert.equal(say("only bet when you're really sure").draft.playbook.min, 65);
   assert.equal(say("never risk more than $5").loss, 5);
 }
+// Bitcoin moves, XLM is traded.
+for (const [says, want, title] of [
+  [
+    "if bitcoin drops 1% in an hour, short xlm",
+    { side: "trend", look: 1, move: 1, only: "short", watch: "btc" },
+    "Shorts XLM when Bitcoin drops",
+  ],
+  [
+    "buy xlm when btc dumps 2% in 3 hours, 5x",
+    { side: "dip", look: 3, move: 2, only: "long", boost: 5, watch: "btc" },
+    "Buys XLM when Bitcoin drops",
+  ],
+  [
+    "go long when bitcoin jumps 1.5%",
+    { side: "trend", move: 1.5, only: "long", watch: "btc" },
+    "Buys XLM when Bitcoin jumps",
+  ],
+  ["short xlm if bitcoin falls", { side: "trend", look: 1, move: 1, only: "short", watch: "btc" }],
+  ["short xlm after a 2% drop in bitcoin", { side: "trend", move: 2, only: "short", watch: "btc" }],
+  [
+    "short xlm when it drops 5% in 6 hours",
+    { side: "trend", look: 6, move: 5, only: "short", watch: undefined },
+    "Shorts XLM drops",
+  ],
+]) {
+  const { draft } = hearAll(says);
+  assert.equal(draft?.round, "xlm", says);
+  for (const [k, v] of Object.entries(want)) assert.equal(draft.playbook[k], v, `${says}: ${k}`);
+  if (title) assert.equal(titleOf(draft), title);
+}
+{
+  const d = hearAll("if bitcoin drops 1% in an hour, short xlm").draft,
+    more = say => hearAll(say, d).draft;
+  assert.equal(more("make it 5x").playbook.watch, "btc");
+  assert.deepEqual(
+    [more("only if bitcoin drops 2%").playbook.move, more("only if bitcoin drops 2%").playbook.watch],
+    [2, "btc"],
+  );
+  assert.equal(more("short it when xlm drops 5%").playbook.watch, undefined);
+  assert.ok(titleOf(d).length < 32);
+}
+assert.notEqual(hearAll("bet down when bitcoin drops $50").draft?.round, "xlm"); // a round
+
 console.log("hear: all checks pass");

@@ -317,6 +317,11 @@ export class Hunch {
         this.#sureFor = sureFor;
         this.#off = held; // says why while lunch takes no new bets: everything open still closes, settles and pays
         this.#perps = perps;
+        if (perps)
+            perps.btc = () => {
+                const last = this.#prices.at(-1);
+                return last && Date.now() - last.t < 20_000 ? last.v : null;
+            };
         if (perps?.copies) perps.copies.paid = (owner, by) => this.#aside(owner, by);
         this.#ours = { known: tests };
         this.#app = app ? readApp(app) : null;

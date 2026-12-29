@@ -73,10 +73,9 @@ export default function Slip({ profit, kind, real, xlm, title, sub, draws, onOpe
               display: "block",
               marginTop: 2,
               fontSize: 13.5,
+              lineHeight: 1.3,
               opacity: 0.78,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
+              textWrap: "pretty",
             }}
           >
             {sub}

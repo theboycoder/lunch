@@ -122,8 +122,8 @@ export default function Art({ kind, real, xlm, line = "#5fbf83", rim = BRAND, wi
     </svg>
   );
 }
-/** XLM's real last hours as the sticker, with the prices a trade gets out at, or goes in at, across it. marks: { label, at, tone } */
-export function XlmArt({ hours, price, marks, height, draws }) {
+/** The real last hours as the sticker, with the prices a trade gets out at, or goes in at, across it. marks: { label, at, tone }. coin and say: another market's, for a rule that watches it. */
+export function XlmArt({ hours, price, marks, height, draws, coin = XLM_LOGO, say = n => "$" + n.toFixed(5) }) {
   const [ref, w] = useWidth(),
     R = 21,
     line = [...hours.map((h, i) => [i, h[3]]), [hours.length, price]],
@@ -138,13 +138,14 @@ export function XlmArt({ hours, price, marks, height, draws }) {
     }),
     names = marks.map(m => ({ ...m, y: Y(m.at) - 8 }));
   apart(names, 26, 14, height - 6);
-  // A name goes over its line on the left, or on the right, or under it: the first of those the picture and the other names leave free.
+  // A name goes over its line on the left, or on the right, or under it: the first of those the picture and the other names leave free. One on its own can also go to the bottom or the top.
   const LONG = 164,
     over = (x, y) =>
       pts.slice(1).some(([bx, by], i) => {
         const [ax, ay] = pts[i];
-        for (let k = 0; k <= 1; k += 0.1) {
-          const px = ax + (bx - ax) * k;
+        for (let j = 0; j <= 10; j++) {
+          const k = j / 10,
+            px = ax + (bx - ax) * k;
           if (
             px > x - 8 &&
             px < x + LONG + 8 &&
@@ -160,6 +161,14 @@ export function XlmArt({ hours, price, marks, height, draws }) {
       [w - LONG, m.y],
       [0, Y(m.at) + 20],
       [w - LONG, Y(m.at) + 20],
+      ...(names.length === 1
+        ? [
+            [0, height - 6],
+            [w - LONG, height - 6],
+            [0, 12],
+            [w - LONG, 12],
+          ]
+        : []),
     ].find(
       ([x, y]) =>
         y < height - 2 &&
@@ -175,7 +184,7 @@ export function XlmArt({ hours, price, marks, height, draws }) {
     <div
       ref={ref}
       role="img"
-      aria-label={marks.map(m => `${m.label} $${m.at.toFixed(5)}`).join(", ")}
+      aria-label={marks.map(m => `${m.label} ${say(m.at)}`).join(", ")}
       style={{ height, position: "relative" }}
     >
       {w > 0 && (
@@ -200,7 +209,7 @@ export function XlmArt({ hours, price, marks, height, draws }) {
           <Cut
             d={smooth(pts).path}
             at={pts.at(-1)}
-            coin={XLM_LOGO}
+            coin={coin}
             line="#5fbf83"
             rim={BRAND}
             R={R}
@@ -222,7 +231,7 @@ export function XlmArt({ hours, price, marks, height, draws }) {
                 strokeLinejoin="round"
                 paintOrder="stroke"
               >
-                {m.label} ${m.at.toFixed(5)}
+                {m.label} {say(m.at)}
               </text>
             ))}
           </g>

@@ -12,7 +12,7 @@ export const every = (ms, load) => {
 const LATE = 5_000; // no new price for this long and it no longer counts as live
 
 // One price for the whole app, so two places on screen can't show two different ones. It's asked for while anyone needs it.
-const NONE = { price: null, t: 0, old: 0 },
+const NONE = { price: null, btc: null, t: 0, old: 0 },
   ears = new Set();
 let latest = NONE,
   came = 0,
@@ -27,10 +27,10 @@ const ask = () => {
   asking = true;
   getPerpsPrice()
     .then(
-      ({ price, t }) => {
+      ({ price, btc, t }) => {
         if (ears.size && price > 0 && t > latest.t) {
           came = Date.now();
-          tell({ price, t, old: 0 });
+          tell({ price, btc, t, old: 0 });
         }
       },
       () => {},
@@ -45,7 +45,7 @@ const beat = () => {
   if (gone > LATE && !document.hidden) tell({ ...latest, old: Math.round(gone / 1000) });
 };
 
-/** XLM on Zenex's own price, about once a second: { price, t, old }. old: seconds since the last one, once they've stopped coming. */
+/** XLM on Zenex's own price, about once a second: { price, btc, t, old }. btc: Bitcoin's, for rules that watch it. old: seconds since the last one, once they've stopped coming. */
 export default function useXlm(on = true) {
   const [now, setNow] = useState(latest);
   useEffect(() => {

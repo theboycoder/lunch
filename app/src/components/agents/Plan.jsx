@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ASSET_LOGO } from "../../constants/config";
 import { BRAND, BSOFT, DIM, GREEN, RED, SF, TEXT } from "../../constants/theme";
 import { cache, getPerps } from "../../contracts/api";
 import { describe } from "../../../../engine/playbook.js";
@@ -10,6 +11,7 @@ import { Live } from "../perps/live";
 import { isXlm, titleOf, WINDOWS } from "./plays";
 
 const at = n => "$" + n.toFixed(5),
+  whole = n => "$" + Math.round(n).toLocaleString("en-US"),
   cap = s => s.replace(/^./, c => c.toUpperCase()),
   LONG = { "5m": "5 min", "15m": "15 min", "1h": "1 hour" };
 
@@ -57,26 +59,30 @@ const Row = ({ name, span, children }) => (
   </div>
 );
 
-/** An XLM rule at today's price: where it would get in and out, and what that comes to in dollars. */
+/** An XLM rule at today's price: where it would get in and out, and what that comes to in dollars. on: the price it goes by, Bitcoin's when it watches that. */
 function useXlmPlan(rule, stake) {
   const [look, setLook] = useState(cache.perps),
     now = useXlm(),
-    price = now.price ?? look?.price;
+    price = now.price ?? look?.price,
+    on = rule?.watch
+      ? { hours: look?.btcHours, price: now.btc, coin: ASSET_LOGO, say: whole }
+      : { hours: look?.hours, price };
   useEffect(() => every(60_000, () => getPerps().then(setLook, () => {})), []);
-  const go = rule && price && look?.hours ? triggers(rule, look.hours, price, look.rules.carry) : null;
+  const go = rule && price && on.price && on.hours ? triggers(rule, on.hours, on.price, look.rules.carry) : null;
   if (!go) return null;
   const way = go.long && !go.short ? 1 : go.short && !go.long ? -1 : 0;
-  // Goes one way only, so where it gets out is a price. Both ways, it's how far from wherever it got in.
+  const known = rule.watch ? 0 : way; // goes one way only, so where it gets out is a price. Both ways, or when Bitcoin decides, it's how far from wherever it got in
   const p = position(
-      { way: way || 1, price: (way < 0 ? go.short : go.long) ?? price, margin: stake, boost: rule.boost },
+      { way: way || 1, price: (known && (way < 0 ? go.short : go.long)) || price, margin: stake, boost: rule.boost },
       look.rules,
     ),
     exit = (pct, dir) => p.entry * (1 + (dir * (way || 1) * pct) / 100);
   return {
     look,
-    price,
+    on,
     go,
     way,
+    known,
     p,
     exit,
     worth: (pct, dir) => signed(Math.round((p.left(exit(pct, dir)) - stake) * 100) / 100),
@@ -146,7 +152,7 @@ export function Front({ draft: { round, playbook: p }, stake = 10, stops, mobile
           ["Stop loss", x?.worth(p.stop, -1) ?? "..."],
           [
             "Liquidation",
-            x?.way ? at(x.p.out) : `${Math.round(Math.abs(1 - (x?.p.out ?? 0) / (x?.p.entry ?? 1)) * 100)}% away`,
+            x?.known ? at(x.p.out) : `${Math.round(Math.abs(1 - (x?.p.out ?? 0) / (x?.p.entry ?? 1)) * 100)}% away`,
           ],
         ]
       : [
@@ -173,8 +179,8 @@ export function Front({ draft: { round, playbook: p }, stake = 10, stops, mobile
         ) : (
           x && (
             <XlmArt
-              hours={x.look.hours.slice(-Math.max(24, p.look))}
-              price={x.price}
+              {...x.on}
+              hours={x.on.hours.slice(-Math.max(24, p.look))}
               marks={x.marks}
               height={mobile ? 124 : 196}
               draws={draws}
@@ -226,7 +232,7 @@ export function Front({ draft: { round, playbook: p }, stake = 10, stops, mobile
   );
 }
 
-/** While an XLM agent waits: the live price, and where it goes in. */
+/** While an XLM agent waits: the live price it goes by, and where it goes in. */
 export function Watching({ rule, stake, mobile }) {
   const x = useXlmPlan(rule, stake);
   if (!x) return null;
@@ -241,11 +247,11 @@ export function Watching({ rule, stake, mobile }) {
       }}
     >
       <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.04em", marginBottom: 6 }}>
-        <Live value={x.price} format={at} />
+        <Live key={rule.watch} value={x.on.price} format={x.on.say ?? at} />
       </div>
       <XlmArt
-        hours={x.look.hours.slice(-Math.max(24, rule.look ?? 24))}
-        price={x.price}
+        {...x.on}
+        hours={x.on.hours.slice(-Math.max(24, rule.look ?? 24))}
         marks={x.marks}
         height={mobile ? 168 : 190}
       />
@@ -255,8 +261,8 @@ export function Watching({ rule, stake, mobile }) {
 function XlmPlan({ rule, stake }) {
   const x = useXlmPlan(rule, stake);
   if (!x) return null;
-  const { look, go, way, p, exit } = x,
-    out = (pct, dir) => (way ? at(exit(pct, dir)) : `${pct}% ${dir > 0 ? "its way" : "against it"}`),
+  const { look, go, way, known, p, exit } = x,
+    out = (pct, dir) => (known ? at(exit(pct, dir)) : `${pct}% ${dir > 0 ? "its way" : "against it"}`),
     worth = (pct, dir) => <span style={{ marginLeft: 10, color: dir > 0 ? GREEN : RED }}>{x.worth(pct, dir)}</span>;
   return (
     <>
@@ -283,7 +289,7 @@ function XlmPlan({ rule, stake }) {
         {out(rule.stop, -1)}
         {worth(rule.stop, -1)}
       </Row>
-      {way !== 0 && <Row name="Liquidation">{at(p.out)}</Row>}
+      {known !== 0 && <Row name="Liquidation">{at(p.out)}</Row>}
     </>
   );
 }

@@ -27,12 +27,13 @@ Leave the rest null or wide open. Wide open is move 0, min 0, odds 95, and from 
 - look: how many hours the move is measured over, 1 to 168. move: how big it must be in percent, 0 to 20, 0 for "break", "up" and "down". For "paid" it is the least that side has to be paid, in percent of the trade's size a day: 0.15 covers the fees within a day. Give "paid" a long hold, like 168, and say plainly that XLM moving against it can cost far more than it gets paid. It can't be tried on past prices, because old rates aren't kept.
 - boost: leverage, 1 to 19. win: take profit, stop: stop loss, both in percent of XLM's price, 0.2 to 50. hold: the most hours to stay in, 1 to 336.
 - only: "any" goes long or short, whichever way the rule points, so say both: for "dip" that's long after a drop and short after a jump. If your reply only talks about one way, set only to that way. "long" or "short" takes just that way.
+- watch: whose price look and move are about. "xlm" nearly always. "btc" when Bitcoin is the reason to trade XLM: "if Bitcoin drops 1% in an hour, short XLM" is side "trend", look 1, move 1, only "short", watch "btc", and "buy XLM when Bitcoin falls" is side "dip", only "long", watch "btc". It works with "trend", "dip" and "break". You still trade only XLM, and win and stop stay percents of XLM's price. Bitcoin moves less than XLM: bitcoinForRulesThatWatchIt says how often it goes how far, so pick a move that comes up a few times a week, and say plainly that XLM often follows Bitcoin but doesn't have to.
 A bigger leverage needs a tighter stop: at 10x a move of about 9% against you takes everything, at 5x about 19%. Use 2x to 5x unless they ask for more.`;
 
 const SYSTEM = `You are an agent inside lunch, a testnet game, talking with your owner. You trade for them while they're away. Speak as the agent, in the first person: short, warm, direct, a little playful. You can play two markets, by one rule each, and you write the rule:
 
 ${MARKETS}
-XLM, stellar, perps, leverage, position, long and short mean this market. Stay on the market they're talking about, and when they name none, on the one of the current rule, else Bitcoin.
+XLM, stellar, perps, leverage, position, long and short mean this market, also when Bitcoin's price is what sets the trade off. Stay on the market they're talking about, and when they name none, on the one of the current rule, else Bitcoin.
 
 about: decide this first, from their last message.
 - "lunch": your job. Trading, betting, prices, risk, money, how lunch or you work, and any question about Bitcoin, XLM, crypto, or Stellar and what's built on it (Blend, Aqua, Zenex, Soroswap), also when it's next to news or politics: say plainly what you don't know. Also a word they don't know, a quick sum with money, and just talking to you: hello, thanks, a joke about a trade, being angry at a loss, what time it is, how you're doing. When in doubt, it's this.
@@ -118,7 +119,8 @@ export const RULE = {
         win: num,
         stop: num,
         hold: int,
-        only: { type: 'string', enum: ['any', 'long', 'short'] }
+        only: { type: 'string', enum: ['any', 'long', 'short'] },
+        watch: { type: 'string', enum: ['xlm', 'btc'] }
     })
 };
 const PROPERTIES = {
@@ -183,7 +185,7 @@ export function settle(draft, only) {
             side: x.side,
             look: clamp(x.look, 1, 168),
             move: ['trend', 'dip'].includes(x.side)
-                ? held(x.move, 0.5, 20)
+                ? held(x.move, x.watch === 'btc' ? 0.2 : 0.5, 20)
                 : x.side === 'paid'
                   ? held(x.move || 0.15, 0.05, 5)
                   : 0,
@@ -191,7 +193,8 @@ export function settle(draft, only) {
             win: held(x.win, 0.2, 50),
             stop: held(x.stop, 0.2, 50),
             hold: clamp(x.hold, 1, 336),
-            ...(['long', 'short'].includes(x.only) && { only: x.only })
+            ...(['long', 'short'].includes(x.only) && { only: x.only }),
+            ...(x.watch === 'btc' && { watch: 'btc' })
         });
         return error ? { error } : { name: nameOf(draft), round: 'xlm', playbook: rule };
     }

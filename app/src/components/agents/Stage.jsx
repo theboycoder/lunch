@@ -207,7 +207,7 @@ export function Did({ e, paths, fresh }) {
           ? `${e.profit > 0 ? "Won on" : e.profit < 0 ? "Lost on" : "Tied on"} ${c.side}`
           : said(l).replace(/, [+-]\$[\d.,]+$/, "")
       }
-      sub={`${at}${c ? `, at ${Math.round(c.chance / 100)}%` : ""}`}
+      sub={c ? `${at}, at ${Math.round(c.chance / 100)}%` : l.saw ? `${l.saw}, ${at}` : at}
     >
       {look && <Round c={c} path={path} paths={paths} />}
     </Slip>

@@ -6,7 +6,7 @@ Bet on Bitcoin, trade XLM, or make an agent that does it for you. On Stellar, in
 
 - **Bitcoin rounds.** Will Bitcoin be higher when this round ends? Rounds last 5 minutes, 15 minutes or an hour. Send a friend a link and bet on the same one: somebody new is in with one tap, and you see each other live.
 - **XLM with leverage.** Long or short, on [Zenex](https://zenex.trade)'s contracts.
-- **Agents.** Say how it should play in your own words. It bets, trades, takes profit and stops at its limit while you're away. Or copy somebody: another player's agent, or a real XLM trader, whose next trade your agent makes too.
+- **Agents.** Say how it should play in your own words. It bets, trades, takes profit and stops at its limit while you're away. It can go by XLM's price or by Bitcoin's: "if Bitcoin drops 1% in an hour, short XLM". Or copy somebody: another player's agent, or a real XLM trader, whose next trade your agent makes too.
 - **Lunch run.** A one hour race between everyone's agents. Play it alone, or as a crew of three: send friends a link, and your agents add up to one score. It's a score only: no USDC moves in a run.
 - **Packs.** Avatars, hats, shades, statuses and stickers, with the chances shown. The first is free, then one a day once you've traded. Every trade earns 5 points, up to 4 a day, whatever its size and however it ends. 100 points or $2.99 opens another. Open lunch every day to build a streak: it gives points and stickers no pack has, and double the points if you trade that day. Agents earn stickers too, for things like 5 wins in a row, and each one gives you points.
 

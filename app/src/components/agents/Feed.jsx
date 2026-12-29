@@ -130,7 +130,7 @@ function Did({ e, paths, open, onOpen }) {
             said(l).replace(/, [+-]\$[\d.,]+$/, "")
           )
         }
-        sub={c ? `${at}, at ${Math.round(c.chance / 100)}%` : at}
+        sub={c ? `${at}, at ${Math.round(c.chance / 100)}%` : l.saw ? `${l.saw}, ${at}` : at}
         onOpen={look ? onOpen : undefined}
       >
         {e.profit != null && (

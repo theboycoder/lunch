@@ -144,7 +144,7 @@ export default function Start({ face, board, onSay, onTrader }) {
   const [more, setMore] = useState(false),
     top = board?.find(b => b.net > 0);
   const ways = first(),
-    rest = [IDEAS[1], XLM_IDEAS[1], IDEAS[3], ...(ways.includes(XLM_IDEAS[2]) ? [] : [XLM_IDEAS[2]])],
+    rest = [IDEAS[1], XLM_IDEAS[1], IDEAS[3], XLM_IDEAS[3], ...(ways.includes(XLM_IDEAS[2]) ? [] : [XLM_IDEAS[2]])],
     way = (i, n, wide) => (
       <Way
         key={i.tap}

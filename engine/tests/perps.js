@@ -160,7 +160,7 @@ assert.match(
     for (const m of [0, 7, 31, 59])
         assert.deepEqual(
             at(shut + m * 60_000),
-            { do: 'open', way: 1 },
+            { do: 'open', way: 1, saw: 'XLM dropped 5% in 6 hours' },
             'the moment the price is there, whatever the minute'
         );
     assert.equal(at(shut + 60_000, { price: 0.12 * 0.97 }), null);
@@ -190,7 +190,8 @@ assert.match(
     [one] = trades(plan, [...past, hour(6, 0.94, 0.95, 0.93, 0.94), hour(7, 0.94, 0.94, 0.9, 0.9)], 10, z);
     assert.equal(one.why, 'stop');
     assert.ok(Math.abs(one.profit + 1) < 1e-9); // opened past it: in at 0.94
-    assert.match(waiting(rule, bars, 0.114), /^Waiting for a 4% move in 6 hours\. It's -5\.0% now$/);
+    assert.equal(waiting(rule, bars, 0.114), 'Going long');
+    assert.match(waiting(rule, bars, 0.1164), /^Waiting for a 4% move in 6 hours\. It's -3\.0% now$/);
 }
 {
     // a week in numbers
@@ -363,6 +364,96 @@ assert.match(
     assert.deepEqual(at(dip()), [0, 0, 1, -1, -1]);
     assert.deepEqual(at(dip('long')), [0, 0, 1, 0, 0]);
     assert.deepEqual(at(dip('short')), [0, 0, 0, -1, -1]);
+    // Watching Bitcoin: its price sets the trade off, XLM's is the one that's traded.
+    {
+        const { step, waiting, waitsFor } = await import('../perps.js'),
+            H = 3600,
+            t0 = 1_800_000_000 - (1_800_000_000 % H),
+            bar = (k, xlm, btc, low = btc) => ({
+                t: t0 + k * H,
+                o: xlm,
+                h: xlm,
+                l: xlm,
+                c: xlm,
+                btc: { o: btc, h: Math.max(btc, low), l: Math.min(btc, low), c: btc }
+            });
+        const short = readPerp({
+                side: 'trend',
+                look: 1,
+                move: 1,
+                boost: 3,
+                win: 4,
+                stop: 2,
+                hold: 24,
+                only: 'short',
+                watch: 'btc'
+            }).rule,
+            past = [0, 1, 2].map(k => bar(k, 0.1, 100_000)),
+            now = (t0 + 3 * H + 60) * 1000,
+            at = (btc, price = 0.1) => step(short, past, { now, price, btc });
+        assert.equal(short.watch, 'btc');
+        assert.equal('watch' in readPerp({ side: 'dip', watch: 'xlm' }).rule, false);
+        assert.equal('watch' in readPerp({ side: 'up', watch: 'btc' }).rule, false);
+        assert.match(readPerp({ side: 'dip', watch: 'eth' }).error, /xlm or btc/);
+        assert.equal(at(99_100), null);
+        assert.deepEqual(at(98_900), { do: 'open', way: -1, saw: 'Bitcoin dropped 1.1% in an hour' });
+        assert.equal(at(102_000), null, 'only short');
+        assert.equal(at(100_000, 0.05), null, "XLM's own move sets nothing off");
+        assert.equal(at(null), null, 'no fresh Bitcoin price, no trade');
+        assert.equal(at(98_000, null), null, 'and none without XLM either');
+        assert.equal(
+            step(
+                short,
+                past.map(({ btc, ...b }) => b),
+                { now, price: 0.1, btc: 90_000 }
+            ),
+            null,
+            "nor without Bitcoin's past"
+        );
+        assert.equal(waitsFor(short), 'Bitcoin to drop 1% in an hour');
+        assert.equal(
+            waiting(short, past, 0.1, { now, btc: 99_600 }),
+            "Waiting for Bitcoin to drop 1% in an hour. It's -0.4% now"
+        );
+        assert.equal(describePerp(short)[0].text, 'Goes short after Bitcoin drops 1% in an hour');
+        assert.equal(
+            waiting(readPerp({ ...short, side: 'break', look: 2 }).rule, past, 0.1, { now, btc: 99_600 }),
+            'Going short'
+        );
+        assert.equal(
+            waiting(readPerp({ ...short, side: 'break', look: 2 }).rule, past, 0.1, { now, btc: 100_400 }),
+            'Waiting for Bitcoin to drop under $100,000'
+        );
+        const buy = readPerp({ side: 'dip', look: 1, move: 1, only: 'long', watch: 'btc' }).rule;
+        assert.equal(step(buy, past, { now, price: 0.1, btc: 98_900 }).way, 1);
+        assert.deepEqual(
+            triggers(
+                short,
+                past.map(b => [b.t * 1000, b.btc.h, b.btc.l, b.btc.c]),
+                100_000
+            ),
+            { now: false, long: null, short: 99_000 }
+        );
+        // On past prices it gets in as the next hour opens, never in the hour Bitcoin moved: an hour doesn't say when.
+        const z = { ...ZENEX, trade: 0, impact: 0, order: 0, borrow: 0, slip: 0 },
+            bars = [
+                bar(0, 0.1, 100_000),
+                bar(1, 0.1, 100_000, 98_500),
+                bar(2, 0.098, 99_000),
+                bar(3, 0.09, 99_000),
+                bar(4, 0.09, 99_000)
+            ],
+            [t] = trades(short, bars, 10, z);
+        assert.equal(t.from, bars[2].t);
+        assert.equal(t.why, 'win');
+        assert.ok(Math.abs(t.profit - 1.2) < 1e-9, `${t.profit}`); // 4% of $30
+        for (const i of [2, 3, 4])
+            assert.deepEqual(
+                trades(short, bars.slice(0, i), 10, z),
+                trades(short, bars, 10, z).filter(x => x.to <= bars[i - 1].t + H),
+                'it never looks ahead'
+            );
+    }
     assert.match(readPerp({ side: 'dip', only: 'up' }).error, /long or short/);
     assert.equal('only' in readPerp({ side: 'up', only: 'short' }).rule, false);
     assert.equal(describePerp(dip('long'))[0].text, 'Goes long after a 4% drop in an hour');

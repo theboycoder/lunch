@@ -22,8 +22,9 @@ const HOUR = 3600,
     YEAR = 8760,
     STEPS = 72,
     FOUND = 0.7;
-const HOURS = 'https://api.exchange.coinbase.com/products/XLM-USD/candles?granularity=3600';
+const HOURS = 'https://api.exchange.coinbase.com/products/';
 export const SIDES = ['trend', 'dip', 'break', 'up', 'down', 'paid'];
+const WAITS = ['trend', 'dip', 'break']; // the ones that wait for a price to move
 /** The simple ways lunch starts from on XLM. The app offers them, and the agents' AI is told how each one really did. */
 export const WAYS = [
     {
@@ -34,6 +35,10 @@ export const WAYS = [
     {
         way: 'Go with a new high or low for the week',
         rule: { look: 168, move: 0, boost: 5, win: 10, stop: 5, hold: 96, side: 'break' }
+    },
+    {
+        way: 'Trade XLM the way Bitcoin just moved',
+        rule: { look: 6, move: 2, boost: 3, win: 4, stop: 2, hold: 24, side: 'trend', watch: 'btc' }
     }
 ];
 const cents = n => Math.round(n * 100) / 100;
@@ -55,8 +60,9 @@ const UNTRIED = "Zenex doesn't keep its old rates, so this one can't be tried on
 /** The widest stop that still fires before you're liquidated, in percent. */
 export const lastStop = boost => Math.floor((1 - position({ way: 1, price: 1, margin: 10, boost }).out) * 900) / 10;
 
-/** A strategy, checked: { side, look, move, boost, win, stop, hold, only }. look and hold are hours, the rest percent. only: 'long' or 'short',
- *  to take just one way of a side that could go either way: buying dips without shorting jumps. */
+/** A strategy, checked: { side, look, move, boost, win, stop, hold, only, watch }. look and hold are hours, the rest percent. only: 'long' or 'short',
+ *  to take just one way of a side that could go either way: buying dips without shorting jumps. watch: 'btc' waits for Bitcoin to move and
+ *  then trades XLM. win and stop are always XLM's. */
 export function readPerp(plan) {
     if (!plan || typeof plan !== 'object') return { error: 'send a strategy' };
     const {
@@ -67,10 +73,12 @@ export function readPerp(plan) {
         win = 4,
         stop = 2,
         hold = 24,
-        only
+        only,
+        watch
     } = plan;
     if (!SIDES.includes(side)) return { error: `side is one of ${SIDES.join(', ')}` };
     if (only !== undefined && !['long', 'short'].includes(only)) return { error: 'only is long or short' };
+    if (![undefined, 'xlm', 'btc'].includes(watch)) return { error: 'watch is xlm or btc' };
     for (const [name, n, low, high] of [
         ['look', look, 1, 168],
         ['move', move, 0, 20],
@@ -89,27 +97,31 @@ export function readPerp(plan) {
             win,
             stop: Math.min(stop, lastStop(boost)),
             hold: Math.round(hold),
-            ...(only && side !== 'up' && side !== 'down' && { only })
+            ...(only && side !== 'up' && side !== 'down' && { only }),
+            ...(watch === 'btc' && WAITS.includes(side) && { watch })
         }
     };
 }
 
 /** The prices a rule goes long and short at during hour n, from the hours before it: { long, short }, null for a way it never goes.
- *  bars: the hours that have closed, oldest first. */
+ *  bars: the hours that have closed, oldest first, each with Bitcoin's same hour in btc. A rule that watches Bitcoin gets Bitcoin's prices. */
+const seen = (rule, bar) => (rule.watch ? bar?.btc : bar);
 function levels(rule, bars, n = bars.length) {
-    if (n < rule.look) return null;
+    if (n < rule.look || !seen(rule, bars[n - rule.look])) return null;
     let long, short;
     if (rule.side === 'break') {
         long = -Infinity;
         short = Infinity;
         for (let j = n - rule.look; j < n; j++) {
-            long = Math.max(long, bars[j].h);
-            short = Math.min(short, bars[j].l);
+            const b = seen(rule, bars[j]);
+            if (!b) return null;
+            long = Math.max(long, b.h);
+            short = Math.min(short, b.l);
         }
         long *= 1 + 1e-6;
         short *= 1 - 1e-6; // past it, not at it
     } else {
-        const base = bars[n - rule.look].c,
+        const base = seen(rule, bars[n - rule.look]).c,
             far = Math.max(rule.move, 0.01) / 100;
         [long, short] =
             rule.side === 'trend' ? [base * (1 + far), base * (1 - far)] : [base * (1 - far), base * (1 + far)];
@@ -119,7 +131,7 @@ function levels(rule, bars, n = bars.length) {
 const sideName = way => (way > 0 ? 'long' : 'short');
 const always = rule => (rule.side === 'up' ? 1 : rule.side === 'down' ? -1 : 0);
 const rises = (rule, way) => way > 0 === (rule.side !== 'dip'); // the price has to come up to the level, or down to it
-/** What it wants at this price: 1 for long, -1 for short, 0 to wait. */
+/** What it wants at this price, of what it watches: 1 for long, -1 for short, 0 to wait. */
 export function wants(rule, bars, price, carry) {
     // carry: what each side pays, for a rule that goes by it
     if (rule.side === 'paid') {
@@ -139,8 +151,8 @@ export function wants(rule, bars, price, carry) {
 
 /** What an agent on its own rule does now: { do: 'open' or 'close', way }, or null to wait. It's asked every few seconds with the live
  *  price. after: the hour it last finished a trade in. It sits the rest of that one out, as on past prices, so one move can't cost it
- *  fees over and over. open: { way, since } when it's in a trade. */
-export function step(rule, bars, { now = Date.now(), price, after = 0, open = null, carry } = {}) {
+ *  fees over and over. open: { way, since } when it's in a trade. btc: Bitcoin's price, for a rule that watches it. */
+export function step(rule, bars, { now = Date.now(), price, btc, after = 0, open = null, carry } = {}) {
     if (open)
         return now - open.since >= rule.hold * HOUR * 1000 ||
             (rule.side === 'paid' &&
@@ -156,8 +168,20 @@ export function step(rule, bars, { now = Date.now(), price, after = 0, open = nu
         (!always(rule) && rule.side !== 'paid' && !(bars.at(-1)?.t >= hour - 2 * HOUR))
     )
         return null; // no price, or past prices too old to go by
-    const way = wants(rule, bars, price, carry);
-    return way ? { do: 'open', way } : null;
+    const at = rule.watch ? btc : price,
+        way = at > 0 ? wants(rule, bars, at, carry) : 0;
+    if (!way) return null;
+    const saw = sawOf(rule, bars, at, way);
+    return { do: 'open', way, ...(saw && { saw }) };
+}
+/** What set it off, for the line in its chat: "Bitcoin dropped 1.1% in an hour". null for one that waits for no price. */
+function sawOf(rule, bars, at, way) {
+    if (!WAITS.includes(rule.side)) return null;
+    const it = rule.watch ? 'Bitcoin' : 'XLM',
+        up = rises(rule, way);
+    return rule.side === 'break'
+        ? `${it} hit its ${up ? 'highest' : 'lowest'} in ${span(rule.look)}`
+        : `${it} ${up ? 'jumped' : 'dropped'} ${pct(Math.round(Math.abs(at / seen(rule, bars.at(-rule.look)).c - 1) * 1000) / 10)} in ${span(rule.look)}`;
 }
 /** The one way a rule goes, as 'long' or 'short', or null when it goes both. */
 export const wayOf = rule => rule?.only ?? (always(rule ?? {}) > 0 ? 'long' : always(rule ?? {}) < 0 ? 'short' : null);
@@ -190,7 +214,7 @@ export function orderIn(text, side = null) {
         : null;
 }
 /** What it's waiting for, in a few words. */
-export function waiting(rule, bars, price, { now = Date.now(), after = 0, held = false, carry } = {}) {
+export function waiting(rule, bars, price, { now = Date.now(), after = 0, held = false, carry, btc } = {}) {
     if (held) return 'Waiting for your word';
     const hour = Math.floor(now / 1000 / HOUR) * HOUR,
         left = Math.ceil((hour + HOUR - now / 1000) / 60);
@@ -203,15 +227,19 @@ export function waiting(rule, bars, price, { now = Date.now(), after = 0, held =
             ? `Going ${sideName(go)}`
             : `Waiting for ${rule.only ? rule.only + 's' : 'a side'} to get paid ${pct(rule.move)} a day. ${way ? `${way > 0 ? 'Longs' : 'Shorts'} get ${pct(day)} now` : 'Nobody gets paid now'}`;
     }
-    if (bars.length <= rule.look) return 'Reading past prices';
+    const go = levels(rule, bars),
+        at = rule.watch ? btc : price;
+    if (!go || bars.length <= rule.look || !(at > 0)) return 'Reading past prices';
+    const way = wants(rule, bars, at);
+    if (way) return `Going ${sideName(way)}`;
     if (rule.side === 'break') {
-        const last = bars.slice(-rule.look),
-            over = `pass $${Math.max(...last.map(b => b.h)).toFixed(4)}`,
-            under = `drop under $${Math.min(...last.map(b => b.l)).toFixed(4)}`;
-        return `Waiting for XLM to ${rule.only === 'long' ? over : rule.only === 'short' ? under : `${over} or ${under}`}`;
+        const usd = n => '$' + (rule.watch ? Math.round(n).toLocaleString('en-US') : n.toFixed(4)),
+            over = go.long && `pass ${usd(go.long)}`,
+            under = go.short && `drop under ${usd(go.short)}`;
+        return `Waiting for ${rule.watch ? 'Bitcoin' : 'XLM'} to ${rule.only === 'long' ? over : rule.only === 'short' ? under : `${over} or ${under}`}`;
     }
-    const moved = (price / bars.at(-rule.look).c - 1) * 100;
-    return `Waiting for a ${pct(rule.move)} ${rule.only ? moveOf(rule) : 'move'} in ${span(rule.look)}. It's ${Math.abs(moved) < 0.05 ? '' : moved < 0 ? '-' : '+'}${Math.abs(moved).toFixed(1)}% now`;
+    const moved = (at / seen(rule, bars.at(-rule.look)).c - 1) * 100;
+    return `Waiting for ${waitsFor(rule)}. It's ${Math.abs(moved) < 0.05 ? '' : moved < 0 ? '-' : '+'}${Math.abs(moved).toFixed(1)}% now`;
 }
 
 /** "Close it", "get out now": told to get out of what's open. */
@@ -268,15 +296,17 @@ export function tells(text) {
     );
 }
 
-/** What a rule that doesn't trade right away waits for: "a 4.5% drop in 6 hours". */
+/** What a rule that doesn't trade right away waits for: "a 4.5% drop in 6 hours", "Bitcoin to drop 1% in an hour". */
 export const waitsFor = r =>
     r.side === 'paid'
         ? `${r.only ? r.only + 's' : 'a side'} to get paid ${pct(r.move)} a day`
-        : r.side === 'break'
-          ? `a new ${r.only ? (r.only === 'long' ? 'high' : 'low') : 'high or low'} in ${span(r.look)}`
-          : `a ${pct(r.move)} ${r.only ? moveOf(r) : 'move'} in ${span(r.look)}`;
+        : r.watch && r.only && r.side !== 'break'
+          ? `Bitcoin to ${moveOf(r)} ${pct(r.move)} in ${span(r.look)}`
+          : r.side === 'break'
+            ? `a new ${r.watch ? 'Bitcoin ' : ''}${r.only ? (r.only === 'long' ? 'high' : 'low') : 'high or low'} in ${span(r.look)}`
+            : `a ${pct(r.move)} ${r.only ? moveOf(r) : r.watch ? 'Bitcoin move' : 'move'} in ${span(r.look)}`;
 /** The prices a rule goes long and short at right now. null for a way it never goes; now: it opens whatever the price.
- *  hours: [ms, high, low, close], oldest first. */
+ *  hours: [ms, high, low, close], oldest first. For a rule that watches Bitcoin, hours and price are Bitcoin's. */
 export function triggers(rule, hours, price, carry) {
     if (rule.side === 'paid') {
         const way = wants(rule, [], price, carry);
@@ -286,7 +316,7 @@ export function triggers(rule, hours, price, carry) {
         go = way
             ? null
             : levels(
-                  rule,
+                  { ...rule, watch: undefined },
                   hours.slice(-rule.look).map(([, h, l, c]) => ({ h, l, c }))
               );
     return way
@@ -351,6 +381,22 @@ function entryIn(rule, bars, i) {
     const bar = bars[i],
         way = always(rule);
     if (way) return { way, at: bar.o };
+    if (rule.watch) {
+        // Bitcoin got there somewhere in the hour before. An hour doesn't say when, so it gets in as late as it could have: as this one opens.
+        const go = levels(rule, bars, i - 1),
+            b = bars[i - 1].btc,
+            far = way => Math.abs((way > 0 ? go.long : go.short) - b.o);
+        const hits =
+            go && b
+                ? [1, -1]
+                      .filter(way => {
+                          const at = way > 0 ? go.long : go.short;
+                          return at && (rises(rule, way) ? b.h >= at : b.l <= at);
+                      })
+                      .sort((x, y) => far(x) - far(y))
+                : [];
+        return hits.length ? { way: hits[0], at: bar.o } : null;
+    }
     const go = levels(rule, bars, i);
     if (!go) return null;
     let first = null;
@@ -399,7 +445,7 @@ export function trades(rule, bars, margin = 10, z = ZENEX) {
         // A gap can take all of it, never more: what you put in, and the fees to fill the orders.
         const profit = Math.max(end.back, -2 * z.order) - margin;
         done.push({ way, from: bars[start].t, to: bars[end.at].t + HOUR, why: end.why, profit });
-        i = end.at; // it sits out the rest of that hour
+        i = end.at + (rule.watch ? 1 : 0); // it sits out the rest of that hour, whatever Bitcoin did in it
     }
     return done;
 }
@@ -494,10 +540,13 @@ const pct = n => `${Math.round(n * 100) / 100}%`,
 const moveOf = r => ((r.side === 'trend') === (r.only === 'long') ? 'jump' : 'drop');
 /** A strategy in words, in the chart's parts. */
 export function describePerp(r) {
-    const when = {
-            trend: `Follows a ${pct(r.move)} move in ${span(r.look)}`,
-            dip: `Bets a ${pct(r.move)} move in ${span(r.look)} turns back`,
-            break: `Follows a new high or low in ${span(r.look)}`,
+    const b = r.watch ? 'Bitcoin ' : '',
+        when = {
+            trend: `Follows a ${pct(r.move)} ${b}move in ${span(r.look)}`,
+            dip: b
+                ? `Goes against a ${pct(r.move)} Bitcoin move in ${span(r.look)}`
+                : `Bets a ${pct(r.move)} move in ${span(r.look)} turns back`,
+            break: `Follows a new ${b}high or low in ${span(r.look)}`,
             up: 'Always long',
             down: 'Always short',
             paid: r.only ? `Goes ${r.only} while it gets paid` : 'Goes with the side that gets paid'
@@ -506,8 +555,8 @@ export function describePerp(r) {
             r.only &&
             r.side !== 'paid' &&
             (r.side === 'break'
-                ? `Goes ${r.only} on a new ${r.only === 'long' ? 'high' : 'low'} in ${span(r.look)}`
-                : `Goes ${r.only} after a ${pct(r.move)} ${moveOf(r)} in ${span(r.look)}`);
+                ? `Goes ${r.only} on a new ${b}${r.only === 'long' ? 'high' : 'low'} in ${span(r.look)}`
+                : `Goes ${r.only} after ${b ? `Bitcoin ${moveOf(r)}s ${pct(r.move)}` : `a ${pct(r.move)} ${moveOf(r)}`} in ${span(r.look)}`);
     return [
         { k: 'side', text: one || when },
         { k: 'boost', text: `${r.boost}x` },
@@ -517,18 +566,18 @@ export function describePerp(r) {
     ];
 }
 
-/** Hourly XLM prices from `from` (seconds) to now, oldest first: { t, o, h, l, c }. Coinbase gives 300 at a time. */
-export async function hoursSince(from, have = [], gap = 350) {
+/** Hourly prices from `from` (seconds) to now, oldest first: { t, o, h, l, c }. Coinbase gives 300 at a time. */
+export async function hoursSince(from, have = [], gap = 350, market = 'XLM-USD') {
     const end = Math.floor(Date.now() / 1000 / HOUR) * HOUR,
         page = 300 * HOUR,
         start = have.length ? have.at(-1).t + HOUR : from,
         fresh = [];
     for (let to = end; to > start; to -= page) {
         const iso = s => new Date(s * 1000).toISOString();
-        const response = await fetch(`${HOURS}&start=${iso(Math.max(start, to - page))}&end=${iso(to - HOUR)}`, {
-            headers: { 'User-Agent': 'api-check/1.0' },
-            signal: AbortSignal.timeout(8_000)
-        });
+        const response = await fetch(
+            `${HOURS}${market}/candles?granularity=3600&start=${iso(Math.max(start, to - page))}&end=${iso(to - HOUR)}`,
+            { headers: { 'User-Agent': 'api-check/1.0' }, signal: AbortSignal.timeout(8_000) }
+        );
         if (!response.ok) throw new Error(`coinbase candles: ${response.status}`);
         fresh.push(...(await response.json()));
         await new Promise(done => setTimeout(done, gap));
@@ -597,12 +646,16 @@ export class Perps {
     #hourAsked = 0;
 
     copies; // copy trading (../zenex/copy.js), when there's testnet USDC to give a copy
+    btc = () => null; // Bitcoin's price right now, or null when it's too old to trade on. The engine sets it
 
     constructor({ zenex, price, copies = null }) {
         this.#zenex = zenex;
         this.#price = price;
         this.copies = copies;
-        if (copies) copies.hours = () => this.hours();
+        if (copies) {
+            copies.hours = () => this.hours();
+            copies.btc = () => this.btc();
+        }
     }
 
     /** The hourly prices, with the hour that just closed. */
@@ -611,8 +664,26 @@ export class Perps {
         if (last && Date.now() / 1000 >= last.t + 2 * HOUR + 5 && Date.now() - this.#hourAsked > 20_000) {
             this.#hourAsked = Date.now();
             this.#bars = await hoursSince(this.#bars[0].t, this.#bars).catch(() => this.#bars);
+            await this.#pair();
         }
         return this.#bars;
+    }
+    /** Bitcoin's same hour beside each of XLM's, for the rules that watch it. An hour Coinbase left out stood still. */
+    async #pair() {
+        const bars = this.#bars,
+            first = bars.findIndex(b => !b.btc);
+        if (first < 0) return;
+        const got = await hoursSince(bars[first].t, [], 350, 'BTC-USD').catch(error => {
+                console.error('btc hours:', error.message);
+                return [];
+            }),
+            at = new Map(got.map(b => [b.t, b]));
+        for (let i = first; i < bars.length; i++) {
+            const c = bars[i - 1]?.btc?.c;
+            bars[i].btc ??=
+                at.get(bars[i].t) ??
+                (c && bars[i].t < got.at(-1)?.t ? { t: bars[i].t, o: c, h: c, l: c, c } : undefined);
+        }
     }
 
     /** Six months of hourly prices, read once and then hour by hour. */
@@ -620,8 +691,9 @@ export class Perps {
         this.copies?.start();
         const read = async () => {
             this.#bars = await hoursSince(Math.floor(Date.now() / 1000 / HOUR) * HOUR - days * 86_400, this.#bars);
-            this.#tests.clear();
             this.#swings = swings(this.#bars);
+            await this.#pair();
+            this.#tests.clear();
         };
         const again = () => read().catch(error => console.error('xlm prices:', error.message));
         again();
@@ -667,9 +739,9 @@ export class Perps {
         return this.#ticks.at(-1);
     }
     /** The price for a page that's watching, which keeps the live line fine. */
-    live() {
+    async live() {
         this.#asked = Date.now();
-        return this.price();
+        return { ...(await this.price()), btc: this.btc() };
     }
 
     /** What the page opens with: the price, the last minutes as a line, a day of 5 minute bars as
@@ -686,6 +758,10 @@ export class Perps {
             live: this.#ticks.map(k => [k.t, k.price]),
             day: this.#day.bars,
             hours: this.#bars.slice(-168).map(b => [b.t * 1000, b.h, b.l, b.c]),
+            btcHours: this.#bars
+                .slice(-168)
+                .filter(b => b.btc)
+                .map(({ t, btc: b }) => [t * 1000, ...[b.h, b.l, b.c].map(Math.round)]),
             swings: this.#swings
         };
     }
@@ -880,6 +956,7 @@ export class Perps {
             usualDayMovePct: pct2(days[days.length >> 1]),
             weekHigh: Math.max(...week.map(b => b.h)),
             weekLow: Math.min(...week.map(b => b.l)),
+            bitcoinForRulesThatWatchIt: this.#bitcoin(bars),
             testedOnTheLast6MonthsAt10DollarsATradeAfterFees: base,
             bestVersionFound: { rule: top.playbook, ...did(top), ...sure(top.playbook) },
             ...(own && {
@@ -923,6 +1000,26 @@ export class Perps {
             topTradersThisWeek: (traders?.board ?? [])
                 .slice(0, 3)
                 .map(({ who, net, won, closed }) => ({ who: who.slice(0, 4), madeUsd: net, won, of: closed }))
+        };
+    }
+
+    /** How Bitcoin moves, for a rule that watches it: how far it has gone, and how often it moves that far within an hour. */
+    #bitcoin(bars) {
+        const btc = bars.map(b => b.btc).filter(Boolean),
+            price = this.btc() ?? btc.at(-1)?.c;
+        if (btc.length < 500) return null;
+        const moved = h => Math.round((price / btc.at(-h).o - 1) * 10_000) / 100,
+            often = far =>
+                Math.round(
+                    (btc.filter((b, i) => i && Math.max(b.h / btc[i - 1].c - 1, 1 - b.l / btc[i - 1].c) >= far / 100)
+                        .length /
+                        (btc.length / 168)) *
+                        10
+                ) / 10;
+        return {
+            price: Math.round(price),
+            movedPct: { '1h': moved(1), '6h': moved(6), '24h': moved(24), '7d': moved(168) },
+            hoursAWeekItMovesThatFar: Object.fromEntries([0.5, 1, 1.5, 2].map(p => [`${p}%`, often(p)]))
         };
     }
 

@@ -509,7 +509,8 @@ export class Copier {
         return copy.rule?.side === 'paid' ? (await this.#zenex.rules()).test.carry : undefined;
     }
     // One in, with a stop and a take profit on the chain, so it gets out even if lunch is off.
-    async #enter(copy, key, way, own, margin = copy.stake) {
+    async #enter(copy, key, way, own, margin = copy.stake, saw = null) {
+        // saw: what set it off, when nobody told it to
         const { price } = await this.#price(),
             { win, stop, boost } = copy.rule,
             { out } = position({ way, price, margin, boost }),
@@ -540,7 +541,7 @@ export class Copier {
             this.#log(
                 copy,
                 done.ok
-                    ? { do: 'open', way, price: p?.entry, size: round(p?.size ?? margin * boost) }
+                    ? { do: 'open', way, price: p?.entry, size: round(p?.size ?? margin * boost), ...(saw && { saw }) }
                     : { do: 'missed', way, was: 'open' }
             );
         return done;
@@ -574,7 +575,8 @@ export class Copier {
                 waiting(copy.rule, bars, (await this.#price()).price, {
                     after: copy.hour,
                     held: copy.held,
-                    carry: await this.#carry(copy)
+                    carry: await this.#carry(copy),
+                    btc: this.btc?.()
                 })
         };
     }
@@ -675,6 +677,7 @@ export class Copier {
                 : next(copy.rule, (await this.hours?.()) ?? [], {
                       now: t,
                       price: (await this.#price()).price,
+                      btc: this.btc?.(),
                       after: copy.hour ?? 0,
                       open: open && { way: open.way, since: open.at, told: open.told },
                       carry: await this.#carry(copy)
@@ -688,7 +691,7 @@ export class Copier {
                 this.#log(copy, { do: 'empty' });
                 copy.state = 'stopping';
             } // out of money: what's left goes back
-            else await this.#enter(copy, key, todo.way, own, Math.min(copy.stake, has));
+            else await this.#enter(copy, key, todo.way, own, Math.min(copy.stake, has), todo.saw);
         }
         this.#count(copy, todo ? await this.#mine(address) : own);
         copy.at = t;

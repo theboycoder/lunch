@@ -71,6 +71,12 @@ export const XLM_IDEAS = [
     round: "xlm",
     playbook: WAYS[2].rule,
   },
+  {
+    tap: "Follow Bitcoin on XLM",
+    reply: "When Bitcoin moves 2% in 6 hours, I trade XLM the same way.",
+    round: "xlm",
+    playbook: WAYS[3].rule,
+  },
 ];
 export const isXlm = d => d?.round === "xlm";
 /** Asking how a rule did before, rather than changing it. */
@@ -104,9 +110,17 @@ export const rulesFor = round =>
       });
 
 /** What a rule does, in a few plain words. Under 32 letters, since it's also what others see an agent called until its owner names it. */
-export function titleOf({ round, playbook: { play, to, when = [], side, who, only } }) {
+export function titleOf({ round, playbook: { play, to, when = [], side, who, only, watch } }) {
   if (round === "xlm" && side === "paid")
     return only ? `${only === "long" ? "Long" : "Short"} XLM while that pays` : "Holds the side that gets paid";
+  if (round === "xlm" && watch)
+    return only
+      ? `${only === "long" ? "Buys" : "Shorts"} XLM ${side === "break" ? `on Bitcoin ${only === "long" ? "highs" : "lows"}` : `when Bitcoin ${(side === "dip") === (only === "long") ? "drops" : "jumps"}`}`
+      : {
+          dip: "Goes against Bitcoin on XLM",
+          trend: "Follows Bitcoin on XLM",
+          break: "Follows Bitcoin highs and lows",
+        }[side];
   if (round === "xlm" && only)
     return {
       dip: { long: "Buys XLM dips", short: "Shorts XLM jumps" },
@@ -816,6 +830,15 @@ export function hear(text, current) {
 }
 const XLM_WORDS = /\b(xlm|stellar|lumens?|perps?|perpetuals?|leverage|(go|going|be) (long|short)|liquidat\w*)\b/,
   BTC_WORDS = /\b(btc|bitcoin|rounds?|call(s|ing)?|up or down)\b/;
+const MOVES =
+  "(?:mov|drop|fall|fell|dip|crash|dump|tank|jump|rise|rising|rose|rall|pump|spik|surg|swing|goes? (?:up|down)|down|up)\\w*";
+/** Whether a coin is the one that moves: "when bitcoin drops 1%", "a 2% drop in btc", "bitcoin hits a new low". */
+const goes = coin =>
+    new RegExp(
+      `\\b(?:${coin})(?:'?s)?(?: price)?(?: (?!xlm|stellar|btc|bitcoin)\\w+){0,2}? ${MOVES}|\\b${MOVES}(?: \\d+(?:\\.\\d+)? ?%)?(?: in| of| on) (?:${coin})\\b|\\b(?:${coin})(?: \\w+){0,3} (?:highs?|lows?)\\b`,
+    ),
+  BTC_GOES = goes("btc|bitcoin"),
+  XLM_GOES = goes("xlm|stellar|lumens?");
 const hours = h =>
   h === 1
     ? "an hour"
@@ -861,7 +884,14 @@ export function hearAll(text, current) {
   }
   if (/\b(perps? and predictions?|predictions? and perps?|both(?! (sides?|ways)))\b/.test(t))
     return { draft: null, best: true, both: true, round: "5m" };
-  if (!XLM_WORDS.test(t) && (!was || BTC_WORDS.test(t))) return hear(text, was ? null : current);
+  const btc = BTC_GOES.test(t); // Bitcoin moves, and XLM is what's traded
+  if (
+    !XLM_WORDS.test(t) &&
+    !(btc && /\b(long|short)\b/.test(t)) &&
+    !(btc && was && current.playbook.watch) &&
+    (!was || BTC_WORDS.test(t))
+  )
+    return hear(text, was ? null : current);
   const num = re => {
       const m = t.match(re);
       return m && Number(m[1]);
@@ -869,9 +899,7 @@ export function hearAll(text, current) {
     got = [],
     add = {};
   let side = XLM_SIDES.find(([, re]) => re.test(t))?.[0];
-  const MOVES =
-      "(?:mov|drop|fall|fell|dip|crash|dump|tank|jump|rise|rising|rose|rall|pump|spik|surg|swing|goes? (?:up|down)|down|up)\\w*",
-    either = (...list) => list.map(re => num(re)).find(Boolean) || null;
+  const either = (...list) => list.map(re => num(re)).find(Boolean) || null;
   const x = num(/(\d+(?:\.\d+)?) ?x\b/),
     win = either(
       /(?:profit|win)s?(?: at| of)? (\d+(?:\.\d+)?) ?%/,
@@ -903,7 +931,13 @@ export function hearAll(text, current) {
   const fell = /\b(dip\w*|drop\w*|fall\w*|fell|crash\w*|dump\w*|tank\w*|down)\b/.test(t),
     rose = /\b(jump\w*|ris(es?|ing|en)|rose|rall\w*|pump\w*|spik\w*|surg\w*|up)\b/.test(t),
     only = /\bshort\b/.test(t) === /\b(buy|long)\b/.test(t) ? null : /\bshort\b/.test(t) ? "short" : "long";
-  if (only && fell !== rose && (move || side === "dip" || side === "trend") && side !== "up" && side !== "down") {
+  if (
+    only &&
+    fell !== rose &&
+    (move || btc || side === "dip" || side === "trend") &&
+    side !== "up" &&
+    side !== "down"
+  ) {
     side = fell === (only === "long") ? "dip" : "trend";
     add.only = only;
   }
@@ -921,13 +955,19 @@ export function hearAll(text, current) {
     got.push(`stop at -${add.stop}%`);
   }
   if (look) add.look = Math.min(168, look);
+  if (btc) {
+    side ??= "trend";
+    if (!move && !(was && current.playbook.watch)) add.move = (add.look ??= 1) > 6 ? 3 : 1;
+  } // it moves less than XLM
   if (hold) {
     add.hold = Math.min(336, hold);
     got.push(`get out after ${hours(add.hold)}`);
   }
+  const watch = btc ? "btc" : XLM_GOES.test(t) ? undefined : was ? current.playbook.watch : undefined,
+    coin = watch ? "Bitcoin" : "XLM";
   if (move) {
-    add.move = Math.min(20, Math.max(0.5, move));
-    if (!add.only) got.push(`wait for a ${add.move}% move${look ? ` in ${hours(add.look)}` : ""}`);
+    add.move = Math.min(20, Math.max(watch ? 0.2 : 0.5, move));
+    if (!add.only && !watch) got.push(`wait for a ${add.move}% move${look ? ` in ${hours(add.look)}` : ""}`);
   }
   if (/\b(less|lower) (leverage|risk)|safer\b/.test(t) && was) {
     add.boost = Math.max(2, Math.round(current.playbook.boost / 2));
@@ -945,7 +985,7 @@ export function hearAll(text, current) {
       round: "xlm",
     };
   // Your own numbers, not one of the ready ones: what you didn't say starts mild, and gets said.
-  const yours = !was && (move || win || look || add.only);
+  const yours = !was && (move || win || look || add.only || btc);
   const from = yours
     ? { ...xlm({ boost: 2 }), side: side ?? "trend", stop: Math.min(4, (win || 8) / 2) }
     : was && (!side || side === current.playbook.side)
@@ -960,14 +1000,16 @@ export function hearAll(text, current) {
   if (add.only)
     got.unshift(
       side === "break"
-        ? `go ${only} on new ${only === "long" ? "highs" : "lows"}`
-        : `go ${only} after XLM ${(side === "dip") === (only === "long") ? "drops" : "jumps"} ${full.move}% in ${hours(full.look)}`,
+        ? `go ${only} on new ${watch ? "Bitcoin " : ""}${only === "long" ? "highs" : "lows"}`
+        : `go ${only} after ${coin} ${(side === "dip") === (only === "long") ? "drops" : "jumps"} ${full.move}% in ${hours(full.look)}`,
     );
+  else if (watch && side && side !== "break")
+    got.unshift(`go ${side === "dip" ? "against" : "with"} a ${full.move}% Bitcoin move in ${hours(full.look)}`);
   else if (side)
     got.unshift(
       {
         dip: "bet on bounces",
-        break: "go with new highs and lows",
+        break: `go with new ${watch ? "Bitcoin " : ""}highs and lows`,
         trend: "go with big moves",
         up: "always go long",
         down: "always go short",
@@ -980,6 +1022,8 @@ export function hearAll(text, current) {
     wide = playbook.stop > last;
   if (wide) playbook.stop = last;
   if (playbook.only === undefined) delete playbook.only;
+  if (watch && ["trend", "dip", "break"].includes(playbook.side)) playbook.watch = watch;
+  else delete playbook.watch;
   const mine = yours
     ? [
         !x && `${playbook.boost}x`,
@@ -1063,7 +1107,9 @@ export const ruleKey = d =>
     isXlm(d)
       ? [
           "xlm",
-          ...["side", "who", "look", "move", "boost", "win", "stop", "hold", "only"].map(k => d.playbook[k] ?? null),
+          ...["side", "who", "look", "move", "boost", "win", "stop", "hold", "only", "watch"].map(
+            k => d.playbook[k] ?? null,
+          ),
         ]
       : [
           d.round,
