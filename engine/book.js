@@ -79,6 +79,7 @@ export const fillsIn = events =>
 
 export class Book extends Contract {
     #judge;
+    #other; // who settles the rounds opened from now, and any judge before it
     #quotes = null;
     #agents = null;
     #seats = new Map();
@@ -106,6 +107,7 @@ export class Book extends Contract {
         book.#quotes = quotes;
         book.#agents = agents;
         book.#judge = await Contract.connect(judge, keypair, network);
+        book.#other = id => Contract.connect(id, keypair, network);
         return book;
     }
 
@@ -290,11 +292,14 @@ export class Book extends Contract {
                 ...accounts
             ])
         ].filter(id => id !== null); // on the first book lunch's own took the other side until 26 Dec 2026
+        // A round is settled by the judge it named when it opened, so the ones on their way still are after a new judge takes over.
+        const named = (await this.view('market', { id: BigInt(market) }))?.resolver,
+            judge = !named || named === this.#judge.id ? this.#judge : await this.#other(named);
         let result;
         // Known limit: 40 accounts per transaction stays far inside Stellar's limits.
         for (let i = 0; i < all.length; i += 40) {
             result = (
-                await this.#judge.send('settle', {
+                await judge.send('settle', {
                     market: BigInt(market),
                     open,
                     close,

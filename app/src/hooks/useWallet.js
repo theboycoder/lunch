@@ -1,3 +1,4 @@
+import { quietHere } from "./useAlerts";
 import { useState, useEffect } from "react";
 import { toast } from "../components/common/Toast";
 import { cashIn } from "../components/common/Stamp";
@@ -120,6 +121,7 @@ export default function useWallet() {
   }
 
   async function disconnect() {
+    quietHere();
     await disconnectWallet();
     endSession();
     setMe(null);

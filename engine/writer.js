@@ -6,6 +6,7 @@
 
 import { orderIn, readPerp, wayOf, WAYS } from './perps.js';
 import { readPlaybook } from './playbook.js';
+import { hearAlert } from './alerts.js';
 import { ROUNDS } from './rounds.js';
 import { HELP, notMyJob } from './scope.js';
 
@@ -78,6 +79,7 @@ trade: an order about right now, which is done the moment you answer. Never say 
 With a trade other than "none", your reply isn't shown: they see what really happened, with the prices. You aren't running, or have no XLM side yet? Fill in long or short all the same when they tell you to open one, with the rule: they see buttons for the money, and it opens the moment they tap one.
 Never say you are opening, or have opened, a trade: you only have one when openNow in the facts shows it. When they ask whether it's open, look there.
 stop: true when they want you to stop playing altogether or want all their money back: stopping closes everything and sends it home. Only when you're running: with nothing running, just say so. Leave put, take and goal at 0.
+alert: when they only want to be told that a price got somewhere, and not that you trade on it ("give me a shout if xlm tanks 5 percent", "wake me up at 120k"), write it here in exactly one of these forms: "XLM drops 5%", "Bitcoin rises 3% in a day", "XLM moves 4%", "Bitcoin hits $120000". When they name a price it's always "hits", with that price. The coin is always XLM or Bitcoin. Otherwise "". Something to trade on is never an alert, it's a rule, also when they want to hear about it: "buy xlm when it drops 5% and let me know" is a rule. Prices of those two are all you can tell them about: for anything else say you can't, and with "" here never say you'll let them know.
 test: true when they ask how a rule would have done before, or to test it.
 traders: true when they ask who is winning on XLM or whom to copy, or when you suggest copying one: the best traders show under your reply, and a tap copies them.
 
@@ -146,6 +148,7 @@ const PROPERTIES = {
     stopAt: num,
     stop: { type: 'boolean' },
     traders: { type: 'boolean' },
+    alert: { type: 'string' },
     test: { type: 'boolean' },
     ...RULE
 };
@@ -370,6 +373,8 @@ export function clockIn(zone, now = Date.now()) {
     }
 }
 
+const TOLD =
+    /\b(tell|alert|notify|ping|warn|text|message|remind|buzz|wake|call|shout|holler|heads[- ]?up|let me know|give me a|hit me up|watch for)\b/i;
 /** An answer as the agent, and a checked rule when one was asked for: { reply, draft: null | { name, round, playbook } }. care: they may be in danger. off: it wasn't about trading. `writer` is injectable for tests. */
 export async function talk({ messages, facts, only }, writer = ask) {
     const out = await writer(facts, messages),
@@ -387,6 +392,11 @@ export async function talk({ messages, facts, only }, writer = ask) {
             care: true
         };
     if (out?.about === 'other') return { reply: notMyJob(messages), draft: null, money: null, off: true };
+    const alert =
+        TOLD.test(text) &&
+        !/\b(buy|sell|go (long|short)|(long|short) (it|xlm|btc|bitcoin)|open|close|bet|trade)\b/i.test(text) &&
+        hearAlert(`tell me when ${out?.alert ?? ''}`); // only when they asked to be told: it's never read into anything else
+    if (alert) return { reply, draft: null, money: null, alert };
     // Which way, when they only say "open it": the way its rule goes, the last one said, or the way the price has been going.
     const lean =
             wayOf(rule?.only === 'any' ? { ...rule, only: undefined } : rule) ??

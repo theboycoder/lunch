@@ -446,7 +446,8 @@ export function AgentLine({ a, here, onOpen, spark, live }) {
   );
 }
 /** What a chat you're still making is about: the first thing you said. */
-export const chatTitle = c => c.lines.find(l => l.who === "you")?.text ?? "New agent";
+export const chatTitle = c =>
+  c.lines.find(l => l.who === "you")?.text.replace(/^./, x => x.toUpperCase()) ?? "New agent";
 /** One you're still making: how it would play, and the button that starts it. */
 export const ChatLine = ({ c, here, onOpen, onStart }) => (
   <div style={{ position: "relative" }}>

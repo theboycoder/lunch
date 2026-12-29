@@ -63,6 +63,9 @@ import { pin } from "../board/pins";
 import { PURSE_LEAST } from "../../../../engine/playbook.js";
 import Screen, { Care, Divide, Enter, Line, newDay, Ready, Taps } from "./Talk";
 import { HELP, hurts } from "../../../../engine/scope.js";
+import { hearAlert } from "../../../../engine/alerts.js";
+import { loadAlerts, useAlerts } from "../../hooks/useAlerts";
+import { AlertCard, AlertRow } from "./Alerts";
 import {
   goingRule,
   hearAll,
@@ -207,7 +210,8 @@ export default function AgentsView({
     [week, setWeek] = useState(cache.calls); // begun: the chat whose Start was tapped in the list. purse: adding money or taking it out
   const fresh = useRef(null);
   fresh.current ??= { id: newId(), lines: [], draft: null, t: 0 }; // the next one, kept only once you say something in it
-  const run = useRuns(live, me),
+  const alerts = useAlerts(),
+    run = useRuns(live, me),
     [ended, seenEnd] = useRunEnd(run, me),
     [joining, setJoining] = useState(false),
     [naming, setNaming] = useState(false),
@@ -590,7 +594,9 @@ export default function AgentsView({
   };
   const lines = [...on, ...off].map(a => [a.id, agentLine(a)]),
     first = Math.max(on.length, 3),
-    drafts = chats.filter(c => own(c) && (c.draft || !c.lines.some(l => l.note)) && !mine.some(a => a.face === c.id)); // one that became an agent isn't waiting to start
+    drafts = chats.filter(
+      c => own(c) && (c.draft || !c.lines.some(l => l.note || l.alert)) && !mine.some(a => a.face === c.id),
+    ); // one that became an agent isn't waiting to start
   const rows = l => (
     <AnimatePresence initial={false}>
       {l.map(([id, el]) => (
@@ -700,6 +706,14 @@ export default function AgentsView({
       </div>
     </section>
   );
+  const told = alerts.length > 0 && (
+    <section aria-label="Alerts" style={narrow ? undefined : INSET}>
+      <h2 style={h2}>Alerts</h2>
+      <div className="rows" style={card}>
+        {rows(alerts.map(a => [a.id, <AlertRow a={a} />]))}
+      </div>
+    </section>
+  );
   const followed = following.length > 0 && (
     <section aria-label="Following" style={narrow ? undefined : INSET}>
       <h2 style={h2}>Following</h2>
@@ -792,6 +806,7 @@ export default function AgentsView({
           <RunCard r={run} me={me} onOpen={() => go({ run: true })} onJoin={join} />
         </div>
       )}
+      {narrow && told}
       {narrow && studied}
       {narrow && followed}
       {narrow && links}
@@ -933,6 +948,7 @@ export default function AgentsView({
                   {racing}
                   {yours}
                   {unfinished}
+                  {told}
                   {studied}
                   {followed}
                 </>
@@ -1182,6 +1198,18 @@ function Make({
       for (const p of asked.pins) await pin(p.k, p.id, { off: asked.off, quiet: true });
       return add(it(pinSays(asked)));
     }
+    if (me && hearAlert(text, draft && (isXlm(draft) ? "xlm" : "btc"))) {
+      setThinking(true);
+      return talkTo({ messages: [{ who: "you", text }], ...(draft && { current: draft }) })
+        .then(
+          async ({ reply, alert }) => {
+            await loadAlerts();
+            add({ ...it(reply), alert });
+          },
+          e => add(it(e.message)),
+        )
+        .finally(() => setThinking(false));
+    }
     const chart = chartFor(text, isXlm(draft), lines.at(-1)?.k);
     if (chart) {
       setThinking(true);
@@ -1246,10 +1274,15 @@ function Make({
         open: way,
         told: go,
         care,
+        alert,
       } = await talkTo({
         messages: said.slice(-11).map(({ who, text }) => ({ who, text })),
         ...(draft && { current: { ...draft, name: titleOf(draft) } }),
       });
+      if (alert) {
+        await loadAlerts();
+        return add({ ...it(reply), alert });
+      }
       const changed = next && !sameRule(next, draft) ? { round: next.round, playbook: next.playbook } : null;
       const with$ = cash?.put ?? money?.put ?? money?.each;
       if (way) return open(way, changed, go, with$ ? Math.max(PURSE_LEAST, with$) : put, money, text);
@@ -1423,6 +1456,7 @@ function Make({
                 />
               </Enter>
             ),
+            l.alert && <AlertCard key={"alert" + l.t} id={l.alert} last={i === lines.length - 1} />,
             l.care && i === lines.length - 1 && <Care key={"care" + l.t} />,
             l.login && !me && i === lines.length - 1 && (
               <Ready key={"in" + l.t} items={[{ label: "Log in", go: login }]} />

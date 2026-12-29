@@ -17,6 +17,7 @@ import { useLanding } from "./components/market/RoundDial";
 // Toast
 import Toasts, { toast } from "./components/common/Toast";
 import { useMine } from "./hooks/useLooks";
+import { useAlertWatch } from "./hooks/useAlerts";
 import { COST, EARN, rung, STREAK } from "../../engine/looks.js";
 import Stamps from "./components/common/Stamp";
 
@@ -282,6 +283,8 @@ export default function App() {
       key,
     );
   };
+
+  useAlertWatch(walletState.me?.address, coin => (coin === "btc" ? openRound(roundKey) : openXlm()));
 
   // The address changed: Back, Forward, or a link. The Agents page looks after its own chats.
   const visit = useRef(null);

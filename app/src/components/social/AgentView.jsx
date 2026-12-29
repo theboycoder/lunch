@@ -64,6 +64,9 @@ import { Watching } from "../agents/Plan";
 import Strategy, { prepare, Tested, topOf } from "../agents/Strategy";
 import Screen, { Care, Divide, Enter, Line, newDay, Ready, Taps } from "../agents/Talk";
 import { HELP, hurts } from "../../../../engine/scope.js";
+import { hearAlert } from "../../../../engine/alerts.js";
+import { loadAlerts } from "../../hooks/useAlerts";
+import { AlertCard } from "../agents/Alerts";
 import Sheet from "../layout/Sheet";
 import CallRow, { money } from "./CallRow";
 import Skeleton from "../common/Skeleton";
@@ -804,6 +807,18 @@ function Chat({
       for (const p of asked.pins) await pin(p.k, p.id, { off: asked.off, quiet: true });
       return say(line("agent", pinSays(asked)));
     }
+    if (hearAlert(text, btc ? "btc" : "xlm")) {
+      setThinking(true);
+      return talkTo({ agent: agent.id, text })
+        .then(
+          async ({ reply, alert }) => {
+            await loadAlerts();
+            say({ ...line("agent", reply), alert });
+          },
+          e => say(line("agent", e.message)),
+        )
+        .finally(() => setThinking(false));
+    }
     const chart = chartFor(text, isXlm(now), said.at(-1)?.k);
     if (chart) {
       setThinking(true);
@@ -894,7 +909,12 @@ function Chat({
         told,
         ask,
         care,
+        alert,
       } = await (cache.asking = { id: agent.id, text, answer: talkTo({ agent: agent.id, text }) }).answer;
+      if (alert) {
+        await loadAlerts();
+        return say({ ...line("agent", reply), alert });
+      }
       if (did) onChanged(); // it traded, or moved its way out: the card under its answer shows it
       const changed =
         next && !sameRule(next, isXlm(next) ? side : btc) ? { round: next.round, playbook: next.playbook } : null;
@@ -1013,6 +1033,7 @@ function Chat({
     ) : (
       [
         b.text && <Line key={b.t + b.who + b.text} {...b} alive={b === selfRun} />,
+        b.alert && <AlertCard key={"alert" + b.t} id={b.alert} last={b === said.at(-1)} />,
         b.care && b === said.at(-1) && <Care key={"care" + b.t} />,
         b.note &&
           (said.find(l => l.note === b.note) === b ? (

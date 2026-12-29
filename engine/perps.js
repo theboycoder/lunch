@@ -534,8 +534,9 @@ export function simulatePerps(rules, bars, { most = 36, margin = 10, z = ZENEX }
     };
 }
 
-const pct = n => `${Math.round(n * 100) / 100}%`,
-    span = h => (h % 24 === 0 && h > 24 ? `${h / 24} days` : h === 24 ? 'a day' : h === 1 ? 'an hour' : `${h} hours`);
+const pct = n => `${Math.round(n * 100) / 100}%`;
+export const span = h =>
+    h % 24 === 0 && h > 24 ? `${h / 24} days` : h === 24 ? 'a day' : h === 1 ? 'an hour' : `${h} hours`;
 /** Which move a one-way rule waits for. */
 const moveOf = r => ((r.side === 'trend') === (r.only === 'long') ? 'jump' : 'drop');
 /** A strategy in words, in the chart's parts. */

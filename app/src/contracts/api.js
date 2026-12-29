@@ -337,6 +337,11 @@ export async function changeAgent(id, change) {
   return more ? payAgent(put, a, send, dayLimit(there + put, rule)) : send();
 }
 /** Research notes: yours, one by its id (anyone's once it's shared), another question on one, its words or who can see it, and deleting it. */
+/** "Tell me when XLM drops 5%". Setting one is said in a chat. */
+export const getAlerts = () => mine("GET", "/me/alerts"),
+  removeAlert = id => mine("DELETE", "/me/alerts/" + id),
+  getPushKey = () => api("GET", "/push"),
+  putPush = sub => mine("POST", "/me/push", sub);
 export const getNotes = () => mine("GET", "/me/notes").then(l => (cache.noted = l));
 export const getNote = id =>
   api("GET", "/notes/" + id, undefined, session()?.token).then(n => {

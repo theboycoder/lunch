@@ -1,12 +1,12 @@
 import { CARD2, DIM } from "../../constants/theme";
 
 /** The X on every pop-up and drawer. */
-export default function CloseBtn({ onClose, style }) {
+export default function CloseBtn({ onClose, label = "Close", style }) {
   return (
     <button
       className="nav-item"
       onClick={onClose}
-      aria-label="Close"
+      aria-label={label}
       style={{
         width: 40,
         height: 40,

@@ -91,6 +91,7 @@ async function deploy(key, name, constructorArgs = []) {
 const key = keys();
 console.log('Setting up on Stellar testnet. About a minute, once.');
 await step('8 accounts', () => Promise.all(Object.values(key).map(fund)));
+const REFLECTOR = 'CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63'; // Reflector's own price feed on testnet: a round's prices have to agree with it
 const USDC = new Asset('USDC', key.tap.publicKey());
 // The order book, its judge and the dollars, side by side: each from an account of its own.
 const [usdc, book, prices] = await step('USDC, the order book and the price checker', () =>
@@ -101,7 +102,11 @@ const [usdc, book, prices] = await step('USDC, the order book and the price chec
     ])
 );
 const judge = await step('the contract that settles rounds', () =>
-    deploy(key.lunch, 'price_rounds', [new Address(book).toScVal(), new Address(prices).toScVal()])
+    deploy(
+        key.lunch,
+        'price_rounds',
+        [book, prices, REFLECTOR].map(id => new Address(id).toScVal())
+    )
 );
 await step("the market maker's money", async () => {
     await Promise.all([key.maker, key.fees].map(owner => send(owner, Operation.changeTrust({ asset: USDC }), false)));

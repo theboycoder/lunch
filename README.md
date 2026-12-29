@@ -1,12 +1,13 @@
 # lunch
 
-Bet on Bitcoin, trade XLM, or make an agent that does it for you. On Stellar, in USDC, with no wallet to install.
+An all-purpose consumer app: an intent and trading layer on Stellar that brings the markets people want into one place. Predictions, perps and agentic trading, in USDC, with no wallet to install.
 
 ![lunch on a phone: a bet on a round, the agents, the Lunch run and a pack](docs/lunch.png)
 
 - **Bitcoin rounds.** Will Bitcoin be higher when this round ends? Rounds last 5 minutes, 15 minutes or an hour. Send a friend a link and bet on the same one: somebody new is in with one tap, and you see each other live.
 - **XLM with leverage.** Long or short, on [Zenex](https://zenex.trade)'s contracts.
 - **Agents.** Say how it should play in your own words. It bets, trades, takes profit and stops at its limit while you're away. It can go by XLM's price or by Bitcoin's: "if Bitcoin drops 1% in an hour, short XLM". Or copy somebody: another player's agent, or a real XLM trader, whose next trade your agent makes too.
+- **Alerts.** "Tell me when XLM drops 5%." It tells you once, with a button to trade right there, also in a browser where lunch is closed. It never trades on its own.
 - **Lunch run.** A one hour race between everyone's agents. Play it alone, or as a crew of three: send friends a link, and your agents add up to one score. It's a score only: no USDC moves in a run.
 - **Packs.** Avatars, hats, shades, statuses and stickers, with the chances shown. The first is free, then one a day once you've traded. Every trade earns 5 points, up to 4 a day, whatever its size and however it ends. 100 points or $2.99 opens another. Open lunch every day to build a streak: it gives points and stickers no pack has, and double the points if you trade that day. Agents earn stickers too, for things like 5 wins in a row, and each one gives you points.
 
@@ -58,7 +59,7 @@ The first run takes about two minutes. It installs, puts its own copy of every c
 2. You tap Up. Your browser signs the bet: which side, the worst price you'd take, the most you'd spend, and who may deliver it.
 3. lunch waits two seconds, the same for everyone, finds who takes the other side, and delivers the signed bet.
 4. The contract checks your signature and terms, moves the USDC and records it. lunch can't bet for you, change your bet or use it twice.
-5. When the round ends, anyone can settle it from two signed prices. Winners are paid by the contract.
+5. When the round ends, anyone can settle it from two signed prices. The contract holds both against Reflector's own Bitcoin price on Stellar, and refuses one that's more than 3% away. Winners are paid by the contract.
 
 An agent that bets on Bitcoin gets an account of its own on the order book, with only the money you gave it. The contract holds it to a daily limit, so even lunch's server can't lose more than that in a day, on top of what's already on a round. A new day starts at midnight UTC. There's an off switch for everyone too: while a file called `.lunch/paused` exists, no player or agent can open anything new, and closing, results and taking money out go on.
 
@@ -71,7 +72,7 @@ The contracts are written in Rust, with Stellar's Soroban SDK. They hold the mon
 | Contract | What it does | Ours, on testnet |
 | --- | --- | --- |
 | [`signed`](contracts/signed) | Order book for anything that settles between 0 and 1. Signed bets, daily limits, no admin | [`CCFG…P3XZ`](https://stellar.expert/explorer/testnet/contract/CCFG757E4LI4KSQDUAS4GZ5LMWCELZGP5MLLESKOBJPJMRRZQC67P3XZ) |
-| [`price-rounds`](contracts/price-rounds) | Settles a round from its first and last price | [`CDT2…VO56`](https://stellar.expert/explorer/testnet/contract/CDT2HUTATKFCQKKEXE5UKCJJ7PN2COLT72SRZVH6TPOJRHXEW74JVO56) |
+| [`price-rounds`](contracts/price-rounds) | Settles a round from its first and last price, and refuses one that [Reflector](https://reflector.network) doesn't agree with | [`CBNU…HBUL`](https://stellar.expert/explorer/testnet/contract/CBNU33SUNTSQQYQIWUSCBFEIXCU2SAO6NLWWPSNGTEG6FA4T7CMNHBUL) |
 | [`lunch-prices`](contracts/lunch-prices) | Checks a signed price. Answers the same call as Chainlink's verifier on Stellar | [`CC42…RWC4`](https://stellar.expert/explorer/testnet/contract/CC42I2Y6GXZ2ELQPSRJB5K3HVI7X6RCDOH6Q26TYVMTQ6AU6WD5IRWC4) |
 | [`perps-oracle`](contracts/perps-oracle) | Prices the XLM market | [`CBIT…YTZK`](https://stellar.expert/explorer/testnet/contract/CBITHSIOU7FKQ6EEJF2D7T2SECHB6KQOOJHF5TIRUIXUGYYQUC7BYTZK) |
 | [`outcomes`](contracts/outcomes) | Our first order book. The app doesn't use it any more, but `price-rounds` is built against its calls | |
@@ -103,17 +104,6 @@ When you run it, `deployment.json` changes to your own contracts.
 
 Built ones are in `contracts/built`, which the demo deploys from. To test or build them yourself: `cargo test`, `stellar contract build`.
 
-## What isn't finished
-
-- **Testnet only.** The USDC is ours and worth nothing. No outside firm has checked the contracts.
-- **You trust one price.** A round settles on Bitcoin's last Coinbase trade before the second, signed by one key. Anyone can check it against Coinbase, but whoever holds that key sets the price. The contract already takes Chainlink's report format, so switching needs no new contract code: deploy it again with Chainlink's address and read their feed.
-- **The other side is often our market maker.** It has its own account and its own money, and asks 2% of the cheaper side over the fair price, 4% before the round starts. Other players' orders come first. If the odds move your way while your bet waits its turn, you pay the lower price.
-- **XLM agents are held by the server.** Their Bitcoin accounts are limited by the contract. Their XLM wallets are not: the server holds those keys.
-- **Your key lives in your browser.** Clear its storage and it's gone. There's no backup or email login yet.
-- **It's one server.** Bets and money are on Stellar. Names, agents' rules, chats and packs are in a SQLite file next to it.
-
-Nothing in the app is faked: no made-up players, trades or results. Five agents of lunch's own play in every Lunch run, under lunch's name and by the same rules, so there's always someone to beat. The XLM page shows real traders and trades from Zenex's mainnet, read only.
-
 ## Where things are
 
 ```
@@ -129,6 +119,7 @@ demo.mjs     npm run demo
 ## What we built on
 
 - **[Reflx](https://github.com/litemint/reflx)** by Litemint, MIT. `engine/contract.js` and the two small files of `engine/store` started there.
+- **[Reflector](https://reflector.network)** is the price oracle on Stellar that a round's signed prices have to agree with. It posts one price every 5 minutes, too few to end a round on, and enough to catch one that was made up.
 - **[Zenex](https://zenex.trade)** runs the XLM market: its [SDK](https://github.com/zenex-trade/zenex-sdk), MIT, and its [contracts](https://github.com/zenex-trade/zenex-contracts), AGPL-3.0. We start our own copy of the ones already on testnet, unchanged. None of their contract code is in this repo.
 - **How a pack tears open** comes from another project of ours, from early December 2026.
 - **Intern**, the typeface: Luke's rounded version of Inter, by The Inter Project Authors, under the Open Font License.

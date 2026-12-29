@@ -10,6 +10,10 @@
 //! `verifier` says whose signature counts. It answers the same call as Chainlink's Data Streams verifier on Stellar, and
 //! the report is in Chainlink's crypto layout (v3), so moving from lunch's own prices (contracts/lunch-prices) to
 //! Chainlink's is a new address and nothing else.
+//!
+//! Reflector watches over whoever signs: its own Bitcoin price, already on Stellar, has to be about the same as the
+//! signed one, or the round isn't settled. It posts one every 5 minutes, too few to end a round on, and enough to catch a
+//! price that was made up.
 
 mod outcomes {
     soroban_sdk::contractimport!(file = "../built/outcomes.wasm");
@@ -25,7 +29,32 @@ pub mod verifier {
     }
 }
 
-use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, Bytes, BytesN, Env, Vec};
+/// The part of Reflector's public interface (SEP-40) a settlement reads.
+pub mod reflector {
+    use soroban_sdk::{contractclient, contracttype, Address, Symbol};
+
+    #[contracttype]
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum Asset {
+        Stellar(Address),
+        Other(Symbol),
+    }
+
+    #[contracttype]
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct PriceData {
+        pub price: i128,
+        pub timestamp: u64,
+    }
+
+    #[contractclient(name = "Client")]
+    pub trait Oracle {
+        fn price(asset: Asset, timestamp: u64) -> Option<PriceData>;
+        fn lastprice(asset: Asset) -> Option<PriceData>;
+    }
+}
+
+use soroban_sdk::{contract, contracterror, contractimpl, contracttype, symbol_short, Address, Bytes, BytesN, Env, Vec};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[contracterror]
@@ -36,15 +65,26 @@ pub enum Error {
     BadPrice = 7,
     BadRules = 8,
     TooEarly = 9,
+    /// The signed price is too far from Reflector's.
+    FarOff = 10,
 }
 
 /// About 30 days, paid by whoever settles once it runs under half.
 const KEEP: u32 = 518_400;
 
+/// How far a signed price may be from Reflector's, in percent. Reflector's is an average over a few minutes, so in a
+/// crash an honest one is a little off too.
+const OFF: i128 = 3;
+/// A price of Reflector's this many seconds from the round's own second still says something about it.
+const NEAR: u64 = 900;
+/// From Reflector's 14 decimals to the report's 18.
+const SCALE: i128 = 10_000;
+
 #[contracttype]
 enum Key {
     Book,
     Verifier,
+    Reflector,
 }
 
 #[contract]
@@ -52,9 +92,10 @@ pub struct PriceRounds;
 
 #[contractimpl]
 impl PriceRounds {
-    pub fn __constructor(env: Env, book: Address, verifier: Address) {
+    pub fn __constructor(env: Env, book: Address, verifier: Address, reflector: Address) {
         env.storage().instance().set(&Key::Book, &book);
         env.storage().instance().set(&Key::Verifier, &verifier);
+        env.storage().instance().set(&Key::Reflector, &reflector);
     }
 
     /// Sets the market's result if it has none yet, then pays these accounts. Returns the result (what one Up share
@@ -66,7 +107,8 @@ impl PriceRounds {
         let result = match entry.result {
             Some(result) => result,
             None => {
-                let result = result_of(&env, &store.get(&Key::Verifier).unwrap(), &entry.rules.to_array(), &open, &close)?;
+                let (verifier, reflector) = (store.get(&Key::Verifier).unwrap(), store.get(&Key::Reflector).unwrap());
+                let result = result_of(&env, &verifier, &reflector, &entry.rules.to_array(), &open, &close)?;
                 book.resolve(&market, &result);
                 result
             }
@@ -77,7 +119,7 @@ impl PriceRounds {
     }
 }
 
-fn result_of(env: &Env, verifier: &Address, rules: &[u8; 32], open: &Bytes, close: &Bytes) -> Result<u32, Error> {
+fn result_of(env: &Env, verifier: &Address, reflector: &Address, rules: &[u8; 32], open: &Bytes, close: &Bytes) -> Result<u32, Error> {
     let second = |at: usize| u64::from_be_bytes(rules[at..at + 8].try_into().unwrap());
     let (from, to) = (second(16), second(24));
     if to <= from {
@@ -89,6 +131,9 @@ fn result_of(env: &Env, verifier: &Address, rules: &[u8; 32], open: &Bytes, clos
     }
     let open = price_at(env, verifier, open, &rules[..16], from)?;
     let close = price_at(env, verifier, close, &rules[..16], to)?;
+    if !agrees(env, reflector, from, open) || !agrees(env, reflector, to, close) {
+        return Err(Error::FarOff);
+    }
     Ok(match close.cmp(&open) {
         core::cmp::Ordering::Greater => 1000,
         core::cmp::Ordering::Less => 0,
@@ -116,4 +161,17 @@ fn price_at(env: &Env, verifier: &Address, signed: &Bytes, feed: &[u8], second: 
         return Err(Error::WrongTime);
     }
     number(6).filter(|price| *price > 0).ok_or(Error::BadPrice)
+}
+
+/// Whether Reflector's own price for that second, or its last one when that isn't posted yet, is about the same. With no
+/// recent price from it there is nothing to compare with, and a feed that stalls keeps nobody from their winnings.
+fn agrees(env: &Env, reflector: &Address, second: u64, price: i128) -> bool {
+    let oracle = reflector::Client::new(env, reflector);
+    let coin = reflector::Asset::Other(symbol_short!("BTC"));
+    let said = |answer: Option<reflector::PriceData>| answer.filter(|p| p.price > 0 && p.timestamp.abs_diff(second) <= NEAR);
+    let at = oracle.try_price(&coin, &second).ok().and_then(|a| a.ok()).and_then(said);
+    match at.or_else(|| oracle.try_lastprice(&coin).ok().and_then(|a| a.ok()).and_then(said)) {
+        Some(p) => (price - p.price * SCALE).abs() * 100 <= p.price * SCALE * OFF,
+        None => true,
+    }
 }

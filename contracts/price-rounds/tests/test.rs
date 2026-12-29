@@ -1,7 +1,7 @@
 use lunch_prices::LunchPrices;
 use outcomes::{Outcomes, OutcomesClient};
-use price_rounds::{Error, PriceRounds, PriceRoundsClient};
-use soroban_sdk::{contract, contractimpl, testutils::{Address as _, Ledger}, token::StellarAssetClient, vec, Address, Bytes, BytesN, Env, Vec};
+use price_rounds::{reflector::{Asset, PriceData}, Error, PriceRounds, PriceRoundsClient};
+use soroban_sdk::{contract, contractimpl, symbol_short, testutils::{Address as _, Ledger}, token::StellarAssetClient, vec, Address, Bytes, BytesN, Env, Vec};
 
 include!("signed.rs");
 
@@ -9,10 +9,30 @@ const OPEN: u64 = 1_800_000_000;
 const CLOSE: u64 = OPEN + 300;
 const ONE: i128 = 10_000_000;
 
+/// Reflector, as much of it as a settlement reads: the prices it posted, at 14 decimals.
+#[contract]
+struct Feed;
+#[contractimpl]
+impl Feed {
+    pub fn post(env: Env, dollars_e2: i128, timestamp: u64) {
+        let data = PriceData { price: dollars_e2 * 1_000_000_000_000, timestamp };
+        env.storage().instance().set(&timestamp, &data);
+        env.storage().instance().set(&symbol_short!("last"), &data);
+    }
+    pub fn price(env: Env, asset: Asset, timestamp: u64) -> Option<PriceData> {
+        assert_eq!(asset, Asset::Other(symbol_short!("BTC")));
+        env.storage().instance().get(&timestamp)
+    }
+    pub fn lastprice(env: Env, _asset: Asset) -> Option<PriceData> {
+        env.storage().instance().get(&symbol_short!("last"))
+    }
+}
+
 struct Setup<'a> {
     env: Env,
     book: OutcomesClient<'a>,
     rounds: PriceRoundsClient<'a>,
+    feed: FeedClient<'a>,
     token: Address,
     market: u64,
 }
@@ -33,7 +53,8 @@ fn setup<'a>() -> Setup<'a> {
     let token = env.register_stellar_asset_contract_v2(Address::generate(&env)).address();
     let book = OutcomesClient::new(&env, &env.register(Outcomes, ()));
     let prices = env.register(LunchPrices, (BytesN::from_array(&env, &SIGNER),));
-    let rounds = PriceRoundsClient::new(&env, &env.register(PriceRounds, (&book.address, &prices)));
+    let feed = FeedClient::new(&env, &env.register(Feed, ()));
+    let rounds = PriceRoundsClient::new(&env, &env.register(PriceRounds, (&book.address, &prices, &feed.address)));
     let lunch = Address::generate(&env); // holds the trader key of both accounts, like lunch does
     for _ in 0..2 {
         let owner = Address::generate(&env);
@@ -43,7 +64,7 @@ fn setup<'a>() -> Setup<'a> {
     let market = book.open_market(&0, &rounds.address, &token, &(CLOSE - 20), &(CLOSE + 7 * 86_400), &0, &rules(&env, &FEED, OPEN, CLOSE));
     book.trade(&1, &0, &market, &true, &600, &(10 * ONE));
     env.ledger().set_timestamp(CLOSE + 1);
-    Setup { env, book, rounds, token, market }
+    Setup { env, book, rounds, feed, token, market }
 }
 
 impl Setup<'_> {
@@ -120,7 +141,7 @@ impl Passes {
 #[test]
 fn reads_a_real_chainlink_report() {
     let s = setup();
-    let rounds = PriceRoundsClient::new(&s.env, &s.env.register(PriceRounds, (&s.book.address, &s.env.register(Passes, ()))));
+    let rounds = PriceRoundsClient::new(&s.env, &s.env.register(PriceRounds, (&s.book.address, &s.env.register(Passes, ()), &s.feed.address)));
     // Its own report at the open, and the same one with a later second and one more unit of price at the close.
     let from = u64::from_be_bytes(CHAINLINK[88..96].try_into().unwrap());
     let mut close = CHAINLINK;
@@ -130,4 +151,33 @@ fn reads_a_real_chainlink_report() {
     let market = s.book.open_market(&0, &rounds.address, &s.token, &(from + 280), &(from + 9_999), &0, &rules(&s.env, &CHAINLINK[..32], from, from + 300));
     s.env.ledger().set_timestamp(from + 301);
     assert_eq!(rounds.settle(&market, &s.b(&CHAINLINK), &s.b(&close), &vec![&s.env]), 1000);
+}
+
+#[test]
+fn reflector_has_to_agree() {
+    // The signed prices are $100.00 at the start and $101.50 at the end. What Reflector posted, in cents and by its second.
+    let go = |posted: &[(i128, u64)]| {
+        let s = setup();
+        posted.iter().for_each(|(price, at)| s.feed.post(price, at));
+        s.rounds.try_settle(&s.market, &s.b(&OPENED), &s.b(&HIGHER), &vec![&s.env, 0, 1]).map(|r| r.unwrap()).map_err(|e| e.unwrap())
+    };
+    assert_eq!(go(&[(100_10, OPEN), (101_40, CLOSE)]), Ok(1000), "about the same");
+    assert_eq!(go(&[(100_10, OPEN)]), Ok(1000), "its price for the end isn't there yet: the last one counts");
+    assert_eq!(go(&[(100_00, OPEN), (98_00, CLOSE)]), Err(Error::FarOff), "the end is made up");
+    assert_eq!(go(&[(98_00, OPEN)]), Err(Error::FarOff), "and it says so before its own price for the end is posted");
+    assert_eq!(go(&[(110_00, OPEN), (101_50, CLOSE)]), Err(Error::FarOff), "the start is made up");
+    // Nothing recent to compare with: the winners are paid anyway.
+    assert_eq!(go(&[]), Ok(1000));
+    assert_eq!(go(&[(50_00, OPEN - 3_600)]), Ok(1000));
+    assert_eq!(go(&[(0, OPEN), (0, CLOSE)]), Ok(1000));
+}
+
+#[test]
+fn a_reflector_that_is_gone_holds_up_nobody() {
+    let s = setup();
+    let gone = PriceRoundsClient::new(&s.env, &s.env.register(PriceRounds, (&s.book.address, &s.env.register(LunchPrices, (BytesN::from_array(&s.env, &SIGNER),)), &Address::generate(&s.env))));
+    s.env.ledger().set_timestamp(OPEN);
+    let market = s.book.open_market(&0, &gone.address, &s.token, &(CLOSE - 20), &(CLOSE + 7 * 86_400), &0, &rules(&s.env, &FEED, OPEN, CLOSE));
+    s.env.ledger().set_timestamp(CLOSE + 1);
+    assert_eq!(gone.settle(&market, &s.b(&OPENED), &s.b(&HIGHER), &vec![&s.env, 0, 1]), 1000);
 }

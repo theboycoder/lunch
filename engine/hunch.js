@@ -37,6 +37,8 @@ import { BARS, barsFrom, barsOf, callsOf, DAY, DAYS, lineOf, replay, scenes, sim
 import { Boards } from './boards.js';
 import { Packs } from './packs.js';
 import { Notes } from './notes.js';
+import { Alerts, hearAlert } from './alerts.js';
+import { Pusher } from './push.js';
 import { Crews } from './crews.js';
 import { Duels, standOf } from './duels.js';
 import { alike, fit, Runs, STAKE as RUN_STAKE, tried } from './runs.js';
@@ -268,6 +270,8 @@ export class Hunch {
     #crews; // who races together in them
     #duels; // friends on the same round, by a link
     #boards; // each person's own page of what they follow
+    #alerts;
+    #pusher; // "tell me when XLM drops 5%", and the message to a browser that's closed
     #packs; // what people wear, and the packs it comes in
     #notes;
     #helped = { day: null, n: 0 };
@@ -349,6 +353,17 @@ export class Hunch {
         this.#writer = writer;
         this.#minutes = minutes;
         this.#boards = new Boards({ store });
+        this.#pusher = new Pusher({ store });
+        const now = last => (last && Date.now() - last.t < 20_000 ? last : null);
+        this.#alerts = new Alerts({
+            store,
+            price: async coin =>
+                (coin === 'btc'
+                    ? now(this.#prices.at(-1))?.v
+                    : now(await this.#perps?.price().catch(() => null))?.price) ?? null,
+            bars: async () => (await this.#perps?.hours()) ?? [],
+            tell: (owner, note) => this.#pusher.tell(owner, note)
+        });
         this.#packs = new Packs({
             store,
             pay: packs?.pay,
@@ -2638,6 +2653,7 @@ export class Hunch {
             this.#playing = setInterval(() => {
                 this.#playOnce().catch(error => console.error(error));
                 this.#races.tick().catch(error => console.error(error));
+                this.#alerts.look().catch(error => console.error('alerts:', error.message));
                 if (Date.now() - this.#thoughtAt > MINUTE) {
                     this.#thoughtAt = Date.now();
                     this.thinkOnce().catch(error => console.error(error));
@@ -4168,9 +4184,10 @@ export class Hunch {
         const [, crewCode] = /^\/api\/crews\/([\w-]{8})$/.exec(path) ?? [],
             [, duelCode] = /^\/api\/duels\/([\w-]{8})$/.exec(path) ?? [];
         const [, boardId] = /^\/api\/boards\/([0-9a-f]{12})$/.exec(path) ?? [];
-        const [, copyId] = /^\/api\/me\/copies\/([0-9a-f]{12})$/.exec(path) ?? [];
+        const [, copyId] = /^\/api\/me\/copies\/([0-9a-f]{12})$/.exec(path) ?? [],
+            [, alertId] = /^\/api\/me\/alerts\/([0-9a-f]{12})$/.exec(path) ?? [];
         switch (
-            `${method} ${name ? '/api/names/:name' : crewCode ? '/api/crews/:code' : duelCode ? '/api/duels/:code' : handle ? '/api/people/:handle' : revoke ? '/api/me/agents/:id' : thread ? '/api/me/agents/:id/chat' : record ? '/api/agents/:id' : orderId ? '/api/me/orders/:id' : noteId ? '/api/notes/:id' : boardId ? '/api/boards/:id' : myNote ? '/api/me/notes/:id' : copyId ? '/api/me/copies/:id' : callId ? '/api/calls/:id/close' : finalId ? '/api/calls/:id/final' : path}`
+            `${method} ${name ? '/api/names/:name' : alertId ? '/api/me/alerts/:id' : crewCode ? '/api/crews/:code' : duelCode ? '/api/duels/:code' : handle ? '/api/people/:handle' : revoke ? '/api/me/agents/:id' : thread ? '/api/me/agents/:id/chat' : record ? '/api/agents/:id' : orderId ? '/api/me/orders/:id' : noteId ? '/api/notes/:id' : boardId ? '/api/boards/:id' : myNote ? '/api/me/notes/:id' : copyId ? '/api/me/copies/:id' : callId ? '/api/calls/:id/close' : finalId ? '/api/calls/:id/final' : path}`
         ) {
             case 'GET /api/rounds':
                 return this.rounds();
@@ -4285,6 +4302,14 @@ export class Hunch {
                     boardId,
                     headers.authorization ? await this.#signedIn(headers).catch(() => null) : null
                 );
+            case 'GET /api/me/alerts':
+                return this.#alerts.list(await this.#signedIn(headers));
+            case 'DELETE /api/me/alerts/:id':
+                return this.#alerts.remove(await this.#signedIn(headers), alertId);
+            case 'GET /api/push':
+                return this.#pusher.key();
+            case 'POST /api/me/push':
+                return this.#pusher.add(await this.#signedIn(headers), body);
             case 'GET /api/me/notes':
                 return this.#notes.list(await this.#signedIn(headers));
             case 'POST /api/me/notes': {
@@ -4685,6 +4710,33 @@ export class Hunch {
             goes = wayOf(side?.rule),
             plain =
                 (side?.state === 'on' && (closeIn(text) ? 'close' : !/\d/.test(text) && orderIn(text, goes))) || null;
+        // "Tell me when XLM drops 5%": nothing to think about, and never a trade.
+        const alert = async want => {
+                const set = await this.#alerts.add(owner, want).catch(error => {
+                    if (!error?.writer) throw error;
+                    return { text: error.message };
+                });
+                if (mine)
+                    await this.#say(
+                        mine.id,
+                        { who: 'you', text, t: now },
+                        { who: 'agent', text: set.text, ...(set.id && { alert: set.id }), t: Date.now() }
+                    );
+                return { reply: set.text, draft: null, money: null, ...(set.id && { alert: set.id }) };
+            },
+            want = hearAlert(
+                text,
+                mine
+                    ? mine.playbook
+                        ? 'btc'
+                        : 'xlm'
+                    : body.current
+                      ? body.current.round === 'xlm'
+                          ? 'xlm'
+                          : 'btc'
+                      : null
+            );
+        if (want) return alert(want);
         // Wallets are free, so the bill needs a ceiling of its own, for each and for all. A plain order needs no AI, so it always gets through.
         const said = (plain && plain === (goes ?? plain)) || plain === 'close' ? 0 : await this.#talked(owner, now);
         check(said !== 'all', 'I\'ve talked a lot today. Try again tomorrow. "Open it now" and "close it" still work.');
@@ -4709,13 +4761,15 @@ export class Hunch {
             trade: told,
             exits,
             care,
-            off
+            off,
+            alert: wish
         } = said === 0
             ? { reply: '', draft: null, money: null, trade: plain }
             : await talk(
                   { messages, only: mine?.playbook && !ROUND_SAID.test(text) ? mine.markets[0] : undefined, facts },
                   this.#writer
               );
+        if (wish) return alert(wish);
         if (care || off) {
             // nothing about trading goes with it
             if (mine)

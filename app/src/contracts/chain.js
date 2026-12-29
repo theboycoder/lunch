@@ -1,7 +1,7 @@
 // What Stellar itself says about a round, asked straight from this browser. lunch's server picks the rounds you see, so without this a hacked one could
 // have you sign for a round that ends whenever it likes, or that somebody else decides. It says how new the ledger is too, which is how long a signature
 // lasts, so nobody can stretch that either. No React here: tests/chain.js runs it.
-import { BOOK, JUDGE, USDC } from "./check.js";
+import { BOOK, JUDGE, OLD_JUDGE, USDC } from "./check.js";
 const RPC = "https://soroban-testnet.stellar.org",
   FEED = "0003" + [..."BTC/USD lunch"].map(c => c.charCodeAt(0).toString(16).padStart(2, "0")).join("") + "00";
 const known = new Set(); // rounds that checked out. What a round is never changes
@@ -48,7 +48,7 @@ export async function onStellar(S, round = null) {
   if (!entries?.length) throw new Error("This round isn't on Stellar yet. Try again in a few seconds.");
   const m = S.scValToNative(x.LedgerEntryData.fromXDR(entries[0].xdr, "base64").contractData.val);
   if (
-    m.resolver !== JUDGE ||
+    ![JUDGE, OLD_JUDGE].includes(m.resolver) ||
     m.token !== USDC ||
     hex(m.rules) !== FEED + at(round.open) + at(round.close) ||
     m.close > BigInt(round.close) ||
