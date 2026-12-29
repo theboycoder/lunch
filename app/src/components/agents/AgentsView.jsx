@@ -595,7 +595,10 @@ export default function AgentsView({
   const lines = [...on, ...off].map(a => [a.id, agentLine(a)]),
     first = Math.max(on.length, 3),
     drafts = chats.filter(
-      c => own(c) && (c.draft || !c.lines.some(l => l.note || l.alert)) && !mine.some(a => a.face === c.id),
+      c =>
+        (own(c) || at?.chat === c.id) &&
+        (c.draft || !c.lines.some(l => l.note || l.alert)) &&
+        !mine.some(a => a.face === c.id),
     ); // one that became an agent isn't waiting to start
   const rows = l => (
     <AnimatePresence initial={false}>
@@ -761,7 +764,7 @@ export default function AgentsView({
     </div>
   );
   const racing = run && (
-    <div style={{ padding: "8px 8px 6px" }}>
+    <div style={{ padding: "0 8px 6px" }}>
       <RunRow r={run} here={!!at?.run} onOpen={() => go({ run: true })} />
     </div>
   );

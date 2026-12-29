@@ -172,45 +172,25 @@ export const RunIcon = ({ size = 46, over = 0 }) => (
   </span>
 );
 
-/** The same run in the list beside a chat, in its own green. */
+/** The same run in the list beside a chat: a row like the others, so only what's open stands out. */
 export const RunRow = ({ r, here, onOpen }) => (
-  <button
-    onClick={onOpen}
-    aria-current={here || undefined}
-    style={{
-      display: "flex",
-      alignItems: "center",
-      gap: 12,
-      width: "100%",
-      minHeight: 68,
-      padding: "0 14px 0 10px",
-      border: "none",
-      borderRadius: 18,
-      background: BRAND,
-      boxShadow: here ? "0 0 0 2px #f7f7f8, 0 0 0 4px #5fbf83" : "none",
-      color: "#fff",
-      fontFamily: SF,
-      textAlign: "left",
-      cursor: "pointer",
-      fontVariantNumeric: "tabular-nums",
-      transition: "box-shadow .2s",
-    }}
+  <Row
+    face={<RunIcon size={42} over={r.over} />}
+    title="Lunch run"
+    sub={
+      r.mine?.calls.length && !r.mine.short
+        ? `You're ${nth(rankOf(r, r.mine))} of ${r.run.entries.length}`
+        : r.mine
+          ? "You're in"
+          : `${r.run.entries.length} running`
+    }
+    here={here}
+    onOpen={onOpen}
   >
-    <RunIcon over={r.over} />
-    <span style={{ flex: 1, minWidth: 0 }}>
-      <span style={{ display: "block", fontSize: 15, fontWeight: 700, letterSpacing: "-0.01em" }}>Lunch run</span>
-      <span style={{ display: "block", fontSize: 13.5, color: NIGHT.soft, marginTop: 2 }}>
-        {r.mine?.calls.length && !r.mine.short
-          ? `You're ${nth(rankOf(r, r.mine))} of ${r.run.entries.length}`
-          : r.mine
-            ? "You're in"
-            : `${r.run.entries.length} running`}
-      </span>
-    </span>
-    <span style={{ fontSize: 15, fontWeight: 700, color: NIGHT.number }}>
+    <span style={{ fontSize: 15, fontWeight: 700, color: TEXT, fontVariantNumeric: "tabular-nums" }}>
       <Roll text={clock(Math.max(0, r.run.end - r.t))} />
     </span>
-  </button>
+  </Row>
 );
 
 const DOT = { won: GREEN, lost: RED, tied: "#a9a9b4" };

@@ -148,7 +148,7 @@ export const globalStyles = `
   .bob{animation:bob 2.6s ease-in-out infinite}@keyframes bob{0%,100%{transform:translateY(5px)}50%{transform:translateY(-5px)}}
   @media (prefers-reduced-motion:reduce){.reel,.lick,.bob,.twinkle,.parade,.drift,.eager{animation:none}}
   /* The agents list beside a chat: rounded rows, no rules between them. */
-  .side{--edge:10px;--row:16px;--up:inset 0 0 0 1px #dfe3e0}.side .rows>*+* .rowline{border-top-color:transparent}
+  .side{--edge:10px;--row:16px;--here:#d3e6da}.side .rows>*+* .rowline{border-top-color:transparent}
   .step{animation:step 0.34s cubic-bezier(0.32,0.72,0,1)}
   @keyframes dot{0%,60%,100%{opacity:.28;transform:none}30%{opacity:1;transform:translateY(-3px)}}
   @keyframes ring{to{transform:rotate(360deg)}}.waiting{width:1.2em;height:1.2em;flex-shrink:0;animation:ring .9s linear infinite}.waiting circle{fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}.waiting circle:first-child{opacity:.18}

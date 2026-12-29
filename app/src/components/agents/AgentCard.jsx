@@ -299,13 +299,12 @@ export function Row({ face, live, pace, title, sub, here, onOpen, children }) {
         width: "100%",
         padding: "0 var(--edge, 16px)",
         border: "none",
-        background: here ? CARD : "transparent",
+        background: here ? `var(--here, ${CARD})` : "transparent",
         borderRadius: "var(--row, 0)",
-        boxShadow: here ? "var(--up, none)" : "none",
         cursor: onOpen ? "pointer" : "default",
         fontFamily: SF,
         textAlign: "left",
-        transition: "background 0.2s, box-shadow 0.2s",
+        transition: "background 0.2s",
       }}
     >
       <span style={{ position: "relative", display: "flex", flexShrink: 0 }}>
@@ -481,7 +480,7 @@ export const ChatLine = ({ c, here, onOpen, onStart }) => (
           minHeight: 40,
           padding: "0 18px",
           borderRadius: 999,
-          background: BRAND_TINT,
+          background: here ? CARD : BRAND_TINT,
           color: BRAND,
         }}
       >
