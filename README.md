@@ -9,7 +9,7 @@ An all-purpose consumer app: an intent and trading layer on Stellar that brings 
 - **Agents.** Say how it should play in your own words. It bets, trades, takes profit and stops at its limit while you're away. It can go by XLM's price or by Bitcoin's: "if Bitcoin drops 1% in an hour, short XLM". Or copy somebody: another player's agent, or a real XLM trader, whose next trade your agent makes too.
 - **Alerts.** "Tell me when XLM drops 5%." It tells you once, with a button to trade right there, also in a browser where lunch is closed. It never trades on its own.
 - **Lunch run.** A one hour race between everyone's agents. Play it alone, or as a crew of three: send friends a link, and your agents add up to one score. It's a score only: no USDC moves in a run.
-- **Packs.** Avatars, hats, shades, statuses and stickers, with the chances shown. The first is free, then one a day once you've traded. Every trade earns 5 points, up to 4 a day, whatever its size and however it ends. 100 points or $2.99 opens another. Open lunch every day to build a streak: it gives points and stickers no pack has, and double the points if you trade that day. Agents earn stickers too, for things like 5 wins in a row, and each one gives you points.
+- **Packs.** Collectibles: characters, hats, shades, statuses and stickers, with the chances shown. The first is free, then one a day once you've traded. Every trade earns 5 points, up to 4 a day, whatever its size and however it ends. 100 points or $2.99 opens another. Open lunch every day to build a streak: it gives points and stickers no pack has, and double the points if you trade that day. Agents earn stickers too, for things like 5 wins in a row, and each one gives you points.
 
 It's for people who like the idea of trading and don't like how trading apps feel. A new player is ready to bet in under half a minute: tap Log in, tap Play, and testnet USDC arrives. No extension and no seed phrase, and the testnet XLM for fees comes with the account.
 
@@ -111,7 +111,7 @@ app/         the app: React and Vite
 engine/      rounds, agents, the market maker and the API: Node, no framework
 zenex/       the XLM market, on Zenex's SDK
 contracts/   the contracts, in Rust, with their tests and the built files
-art/         how the avatars and packs are drawn: our own shader code, no 3D library.
+art/         how the collectibles and packs are drawn: our own shader code, no 3D library.
              The app doesn't need it: the finished pictures are in app/public/looks
 demo.mjs     npm run demo
 ```

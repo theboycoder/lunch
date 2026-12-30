@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 
 // Constants
 import { BG, CARD, CARD2, BORDER, TEXT, DIM, SF } from "./constants/theme";
@@ -11,7 +11,7 @@ import ExploreView from "./components/explore/ExploreView";
 import { fmtUSD } from "./utils";
 import { sfxOpen } from "./utils/sfx";
 import turn from "./utils/turn";
-import useWide, { usePhone, useTall } from "./hooks/useWide";
+import useWide, { usePhone, useSeen, useTall } from "./hooks/useWide";
 import { useLanding } from "./components/market/RoundDial";
 
 // Toast
@@ -368,19 +368,8 @@ export default function App() {
     };
   const here = positions.filter(p => p.roundKey === roundKey); // a round's page shows the calls on it; the rest are in the bar, or the pill on a desktop
   // On a phone what's open sits along the bottom. Not over a chat's own box to type in, and not where the page already shows all of it.
-  const [callSeen, setCallSeen] = useState(false),
-    eye = useRef(null); // whether a round's page has your call on screen, clear of the bars at the bottom
-  const callBox = useCallback(
-    el => {
-      eye.current?.disconnect();
-      if (!el) return setCallSeen(false);
-      eye.current = new IntersectionObserver(([e]) => setCallSeen(e.isIntersecting), {
-        rootMargin: mobile ? "-150px 0px -140px 0px" : "-80px 0px -60px 0px",
-      });
-      eye.current.observe(el);
-    },
-    [mobile],
-  );
+  const [callSeen, callBox] = useSeen(mobile ? "-150px 0px -140px 0px" : "-80px 0px -60px 0px"); // whether a round's page has your call on screen, clear of the bars at the bottom
+  const [rowSeen, rowBox] = useSeen("-90px 0px 0px 0px"); // whether Home still has it on screen, under the top bar
   const shown =
     activeView === "xlm"
       ? openNow.perps.length + openNow.waiting.length
@@ -396,12 +385,12 @@ export default function App() {
   const barred = !topped,
     dock = barred && openNow.count > 0 && openNow.count > shown,
     roomy = useWide(860);
-  const inRow =
-      !mobile &&
-      (activeView === "market" ||
-        (activeView === "xlm" && roomy) ||
-        (activeView === "home" && roomy && walletState.me?.cash != null && !walletState.signingIn)),
-    row = inRow && dock && <OpenBar flat open={openNow} {...openGo} />; // on a computer, a market's own page keeps it in the row at its top and Home beside what you have: floating, it was over their buttons
+  const aside = !mobile && roomy && ["home", "market", "xlm"].includes(activeView); // a computer's pages with something to tap on the right: what's along the bottom goes under the left side, so it's never over a button
+  const row = aside && activeView === "home" && dock && walletState.me?.cash != null && !walletState.signingIn && (
+    <div ref={rowBox}>
+      <OpenBar flat open={openNow} {...openGo} />
+    </div>
+  ); // Home has it beside what you have, and once that's scrolled away it comes up at the bottom
   // ── Trade props bundle (passed to TradeForm + Drawer) ──
   const tradeProps = {
     side,
@@ -661,7 +650,6 @@ export default function App() {
             )}
             {activeView === "xlm" && (
               <PerpsView
-                row={row}
                 start={xlmWay}
                 onChat={SOON.agents ? undefined : openChat}
                 mobile={mobile}
@@ -749,7 +737,6 @@ export default function App() {
                   >
                     ← Markets
                   </button>
-                  {row && <div style={{ flex: "0 1 420px", minWidth: 0 }}>{row}</div>}
                   <PinBtn words k="round" id={roundKey} />
                 </div>
 
@@ -1025,7 +1012,13 @@ export default function App() {
         />
       )}
       {/* ── Modals & Overlays ── */}
-      <OpenDock wide={!mobile} on={dock && !inRow && !(mobile && activeView === "market")} open={openNow} {...openGo} />
+      <OpenDock
+        wide={!mobile}
+        aside={aside}
+        on={dock && !(row && rowSeen !== false) && !(mobile && activeView === "market")}
+        open={openNow}
+        {...openGo}
+      />
       <OpenSheet
         open={openNow}
         {...openGo}
@@ -1098,7 +1091,7 @@ export default function App() {
           />
         )}
       </AnimatePresence>
-      <Toasts mobile={mobile} aside={inRow} />
+      <Toasts mobile={mobile} aside={aside} />
       <Stamps />
     </div>
   );

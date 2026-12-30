@@ -230,6 +230,8 @@ export function useDock(on = true, over = false) {
 }
 export const Dock = props => <div ref={useDock()} {...props} />;
 
+/** How far left of the middle the left side's own middle is, on a page with a 370 px card on its right. */
+export const ASIDE = 200;
 /** Where they come in: at the bottom, over the bar or drawer that's there. aside: under the chart, so never over the ticket beside it. All one width, in one column: left to itself each is as wide as its words. */
 export default function Toasts({ mobile, aside }) {
   const low = { bottom: "calc(var(--dock, 0px) + 10px)", left: 10, right: 10 };
@@ -237,13 +239,13 @@ export default function Toasts({ mobile, aside }) {
     <Toaster
       position="bottom-center"
       mobileOffset={low}
-      offset={mobile ? low : { bottom: `calc(var(--dock, 0px) + ${aside ? 20 : 12}px)` }}
+      offset={mobile ? low : { bottom: `calc(max(var(--dock, 0px), 8px) + 12px)` }}
       expand
       gap={10}
       visibleToasts={3}
       style={{
         "--width": mobile ? "calc(100vw - 20px)" : "400px",
-        ...(aside && { left: "max(28px, calc(50% - 532px))", transform: "none" }),
+        ...(aside && { left: `calc(50% - ${ASIDE + 200}px)`, transform: "none" }),
       }}
     />
   );

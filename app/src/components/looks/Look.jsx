@@ -13,7 +13,7 @@ import Thing from "./Thing";
 import { ALL as EARN, collected, near, One, Task, togo } from "../agents/Stickers";
 
 const TABS = [
-    ["Avatar", ["pic"], 3],
+    ["Collectibles", ["pic"], 3],
     ["Accessories", ["hat", "shades", "mouth", "hand"], 3],
     ["Status", ["line"], 2],
     ["Sticker", ["sticker"], 3],
@@ -200,10 +200,7 @@ export default function Look({ me, all, start, agents, onWon, onPack, onClose, z
           background: CARD,
         }}
       >
-        <div
-          role="tablist"
-          style={{ display: "grid", gridTemplateColumns: "1fr 1.4fr 1fr 1fr", gap: 2, padding: "12px 12px 10px" }}
-        >
+        <div role="tablist" style={{ display: "flex", gap: 2, padding: "12px 12px 10px" }}>
           {TABS.map(([name], i) => (
             <button
               key={name}
@@ -214,14 +211,15 @@ export default function Look({ me, all, start, agents, onWon, onPack, onClose, z
                 setTab(i);
               }}
               style={{
+                flex: "1 1 auto",
                 minHeight: 44,
-                padding: 0,
+                padding: "0 clamp(6px, 2vw, 12px)",
                 border: "none",
                 borderRadius: 999,
                 background: tab === i ? BRAND_TINT : "none",
                 color: tab === i ? BRAND : MUTED,
                 fontFamily: SF,
-                fontSize: 15,
+                fontSize: "clamp(14px, 4vw, 15px)",
                 fontWeight: 650,
                 cursor: "pointer",
               }}

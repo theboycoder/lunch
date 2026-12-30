@@ -4,13 +4,15 @@ import { BRAND, BRAND_TINT, BSOFT, DIM, SF, TEXT } from "../../constants/theme";
 import { agentOf, short } from "../../contracts/api";
 import useWide, { useRoomy } from "../../hooks/useWide";
 import { box, Cell, Face as Letter, signed, solid, tone } from "../agents/AgentCard";
-import Circle, { round } from "../common/Face";
+import Circle, { plainOf } from "../common/Face";
 import Status from "../common/Status";
-import { Coin } from "../common/Party";
+import Party from "../common/Party";
 import Reveal from "../common/Reveal";
 import { Settle } from "../common/Slide";
 import { Live } from "../perps/live";
 import { Spark } from "../markets/RoundCard";
+import { Figure } from "../looks/Room";
+import { useLook } from "../../hooks/useLooks";
 
 const nameOf = (e, me) =>
   e.agent ? agentOf(e.who, e.name, me) : me && e.who === me && !e.perps ? "You" : e.name ? "@" + e.name : short(e.who);
@@ -38,15 +40,48 @@ export const Of = ({ e, size = 42, coin = true }) => (
 );
 
 const STEPS = [
-    [1, 118, "#8fdcac"],
-    [0, 166, BRAND],
-    [2, 86, "#8fdcac"],
+    [1, 96, "#6fc795"],
+    [0, 118, "#a9f3c3"],
+    [2, 74, "#6fc795"],
   ],
   RISE = { duration: 0.7, ease: [0.32, 0.72, 0, 1] };
-/** The first three, standing on their steps: first in the middle, with a button to copy them. onCopy(e): null when they can't be copied. */
+const COINS = [
+  [4, 40, 9.5, 2.9, 0.12],
+  [13, 24, 12.4, 2.1, 0.66],
+  [23, 32, 10.6, 3.2, 0.36],
+  [77, 26, 11.8, 2.5, 0.2],
+  [87, 36, 9.1, 3.3, 0.58],
+  [96, 24, 12.9, 2.3, 0.86],
+];
+const FEET = 0.14; // how much of a character's picture is under its feet
+/** Someone standing on their step with everything they've got on. An agent is an orb. */
+function Stand({ e, size }) {
+  const look = useLook(e.who);
+  if (e.agent)
+    return (
+      <span style={{ display: "inline-flex", marginBottom: 12 }}>
+        <Letter name={e.face ?? e.agent} size={Math.round(size * 0.5)} />
+      </span>
+    );
+  return (
+    <span
+      style={{
+        display: "block",
+        width: size,
+        height: size,
+        margin: `0 calc(50% - ${size / 2}px) ${-Math.round(size * FEET)}px`,
+      }}
+    >
+      <Figure id={look.pic ?? plainOf(e.who)} wear={look} max={size} />
+    </span>
+  );
+}
+/** The first three, standing on their steps, with lunch's rays and coins behind them and a button to copy them. onCopy(e): null when they can't be copied. */
 function Podium({ top, me, onOpen, onCopy }) {
   const still = useReducedMotion(),
+    wide = useWide(560),
     copy = onCopy?.(top[0]),
+    look = useLook(top[0].who),
     cut = { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
   return (
     <div
@@ -55,33 +90,34 @@ function Podium({ top, me, onOpen, onCopy }) {
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
-        height: 296,
+        height: wide ? 372 : 316,
         padding: "0 14px",
         borderRadius: 28,
-        background: "#bff3d1",
+        background: BRAND,
         overflow: "hidden",
         isolation: "isolate",
       }}
     >
-      {!still &&
-        [
-          [7, 30, 26, 5.3],
-          [87, 58, 34, 3.6],
-        ].map(([x, y, s, turn]) => (
-          <span key={x} aria-hidden="true" style={{ position: "absolute", left: x + "%", top: y, zIndex: -1 }}>
-            <Coin size={s} turn={turn} />
-          </span>
-        ))}
+      <Party top={wide ? 128 : 104} wide={1300} coins={wide ? COINS : COINS.filter((_, i) => i % 5 === 0 || i === 3)} />
       {STEPS.map(([n, h, bg]) => {
         const e = top[n],
-          first = !n;
+          first = !n,
+          line = first && wide && !e.agent && !copy && look.line,
+          tall = h + (first && copy ? 58 : line ? 22 : 0);
         return (
           <motion.div
             key={e.id}
-            initial={still ? false : { y: h }}
+            initial={still ? false : { y: tall }}
             animate={{ y: 0 }}
             transition={{ ...RISE, delay: first ? 0.16 : n * 0.08 - 0.08 }}
-            style={{ position: "relative", flex: "1 1 0", minWidth: 0, maxWidth: 170, textAlign: "center" }}
+            style={{
+              position: "relative",
+              zIndex: first ? 1 : 0,
+              flex: "1 1 0",
+              minWidth: 0,
+              maxWidth: 220,
+              textAlign: "center",
+            }}
           >
             <button
               className="arow"
@@ -94,35 +130,26 @@ function Podium({ top, me, onOpen, onCopy }) {
                 border: "none",
                 background: "none",
                 fontFamily: SF,
-                color: first ? "#fff" : "#123d25",
+                color: "#0f3520",
                 cursor: "pointer",
               }}
             >
+              <Stand e={e} size={wide ? (first ? 256 : 204) : first ? 188 : 148} />
               <span
                 style={{
-                  display: "inline-flex",
-                  marginBottom: 12,
-                  borderRadius: e.agent ? "50%" : round(first ? 72 : 54),
-                  boxShadow: "0 0 0 4px #fff",
-                  background: "#fff",
-                }}
-              >
-                <Of e={e} size={first ? 72 : 54} coin={false} />
-              </span>
-              <span
-                style={{
+                  position: "relative",
                   display: "block",
-                  height: h,
-                  padding: "13px 8px 0",
+                  height: tall,
+                  padding: "15px 4px 0",
                   boxSizing: "border-box",
-                  borderRadius: "18px 18px 0 0",
+                  borderRadius: "20px 20px 0 0",
                   background: bg,
                 }}
               >
                 <span
                   style={{
                     display: "block",
-                    fontSize: first ? 25 : 20,
+                    fontSize: first ? (wide ? 28 : 23) : wide ? 21 : 19,
                     fontWeight: 800,
                     letterSpacing: "-0.05em",
                     lineHeight: 1.15,
@@ -139,6 +166,11 @@ function Podium({ top, me, onOpen, onCopy }) {
                 <span style={{ ...cut, marginTop: 2, fontSize: 13.5, fontWeight: 600, opacity: 0.8 }}>
                   {nameOf(e, me)}
                 </span>
+                {line && (
+                  <span style={{ display: "flex", justifyContent: "center", marginTop: 9 }}>
+                    <Status who={e.who} h={26} />
+                  </span>
+                )}
               </span>
             </button>
             {first && copy && (
@@ -153,8 +185,8 @@ function Podium({ top, me, onOpen, onCopy }) {
                   padding: "0 24px",
                   border: "none",
                   borderRadius: 999,
-                  background: "#fff",
-                  color: BRAND,
+                  background: BRAND,
+                  color: "#fff",
                   fontFamily: SF,
                   fontSize: 15,
                   fontWeight: 730,

@@ -123,7 +123,6 @@ export default function PerpsView({
   onBar,
   onWho,
   onChat,
-  row /* on a computer: what else you have open */,
 }) {
   const [limit, setLimit] = useState(null); // the price to get in at, or null for now
   const [look, setLook] = useState(cache.perps),
@@ -930,7 +929,6 @@ export default function PerpsView({
       ) : (
         /* The chart and the ticket end on the same line, and everything else has the whole width under them. */
         <div>
-          {row && <div style={{ maxWidth: 420, margin: "0 auto 14px" }}>{row}</div>}
           <div
             style={{
               display: "grid",

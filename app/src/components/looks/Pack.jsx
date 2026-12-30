@@ -754,7 +754,7 @@ export default function Pack({ me, onMe, login, onGo, onClose }) {
                     : !it &&
                       ((open || !me || !mine) && !paid
                         ? `${PACKS.free.length} things inside`
-                        : `${PACKS.paid.length} inside, always an avatar`)}
+                        : `${PACKS.paid.length} inside, always a collectible`)}
                 </div>
               </motion.div>
             )}

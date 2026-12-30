@@ -213,7 +213,7 @@ function Collection({ me, got, big, mobile, onOpen, onBook }) {
             </button>
           }
         >
-          Collection
+          Collectibles
         </Head>
         <div
           style={{
