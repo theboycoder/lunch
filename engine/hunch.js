@@ -286,6 +286,7 @@ export class Hunch {
     #paying = null;
     #payingNow = 0;
     #explore = null;
+    #berserk;
 
     // delay: a call fills this long after it is placed, at the odds then, and only if betting is still open.
     // book: the outcomes book for real USDC calls (book.js); without one, calls are tournament points.
@@ -318,8 +319,11 @@ export class Hunch {
         tests = [],
         sureFor = 20_000,
         door = null,
-        held = () => false
+        held = () => false,
+        berserk = null
     }) {
+        this.#berserk = berserk;
+        if (berserk) berserk.moved = address => this.#stirred(address);
         this.#sureFor = sureFor;
         this.#coins = Object.fromEntries(
             Object.entries({ BTC: { spot, minutes, liveFrom }, ...coins }).map(([name, its]) => [
@@ -4206,6 +4210,16 @@ export class Hunch {
                 return this.#packs.buy(await this.#signedIn(headers), body?.points);
             case 'POST /api/me/pack/open':
                 return this.#packs.bought(await this.#signedIn(headers), String(body.xdr ?? ''));
+            case 'GET /api/berserk':
+                return { on: (await this.#berserk?.on()) ?? false };
+            case 'GET /api/me/berserk':
+                return this.#berserk?.mine(await this.#signedIn(headers)) ?? { on: false };
+            case 'POST /api/me/berserk/in':
+                return this.#berserk?.ask(await this.#signedIn(headers), body?.amount);
+            case 'POST /api/me/berserk/go':
+                return this.#berserk?.bring(await this.#signedIn(headers), String(body?.xdr ?? ''));
+            case 'POST /api/me/berserk/out':
+                return this.#berserk?.leave(await this.#signedIn(headers));
             case 'GET /api/me/board':
                 return this.#boards.mine(await this.#signedIn(headers));
             case 'PATCH /api/me/board':

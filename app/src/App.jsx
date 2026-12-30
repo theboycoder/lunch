@@ -38,6 +38,7 @@ import OnboardingModal from "./components/common/OnboardingModal";
 import Segmented from "./components/common/Segmented";
 import Result from "./components/common/Result";
 import { atMost, costOf, feeOf, pathOf } from "./utils/quote.js";
+import Berserk from "./components/markets/Berserk";
 import Drawer from "./components/layout/Drawer";
 import NavBar from "./components/layout/NavBar";
 import MobileTradeBar from "./components/layout/MobileTradeBar";
@@ -336,7 +337,7 @@ export default function App() {
     }
     if (view === "market") return openRound(ROUNDS.some(r => r.key === id) ? id : roundKey);
     if (view === "agents" && id) return setActiveView(view, undefined, id); // straight to that agent or chat, a refresh included
-    if (["home", "markets", "agents", "agentdocs", "profile", "settings", "explore", "xlm"].includes(view))
+    if (["home", "berserk", "markets", "agents", "agentdocs", "profile", "settings", "explore", "xlm"].includes(view))
       setActiveView(view);
   };
   useEffect(() => {
@@ -368,14 +369,15 @@ export default function App() {
     };
   const here = positions.filter(p => p.roundKey === roundKey); // a round's page shows the calls on it; the rest are in the bar, or the pill on a desktop
   // On a phone what's open sits along the bottom. Not over a chat's own box to type in, and not where the page already shows all of it.
-  const [callSeen, callBox] = useSeen(mobile ? "-150px 0px -140px 0px" : "-80px 0px -60px 0px"); // whether a round's page has your call on screen, clear of the bars at the bottom
-  const [rowSeen, rowBox] = useSeen("-90px 0px 0px 0px"); // whether Home still has it on screen, under the top bar
-  const shown =
-    activeView === "xlm"
-      ? openNow.perps.length + openNow.waiting.length
-      : activeView === "market"
-        ? callSeen && openNow.calls.filter(c => c.roundKey === roundKey).length
-        : 0;
+  // One rule for every page: what you have open goes along the bottom, except while the page itself has all of it on screen. openBox goes on the part of a page that shows it.
+  const [openSeen, openBox] = useSeen(mobile ? "-150px 0px -140px 0px" : "-80px 0px -60px 0px"); // clear of the bars at the top and the bottom
+  const covers =
+    {
+      home: openNow.count,
+      profile: openNow.count,
+      xlm: openNow.perps.length + openNow.waiting.length,
+      market: openNow.calls.filter(c => c.roundKey === roundKey).length,
+    }[activeView] ?? 0; // how much of it that part shows
   const tall = useTall(),
     topped =
       activeView === "agents" ||
@@ -383,14 +385,19 @@ export default function App() {
       (mobile && activeView === "agent") ||
       (activeView === "xlm" && inChat); // something else has the bottom of the page: what's open is the pill at the top
   const barred = !topped,
-    dock = barred && openNow.count > 0 && openNow.count > shown,
+    has = barred && openNow.count > 0,
+    dock = has && !(openSeen && openNow.count <= covers),
     roomy = useWide(860);
-  const aside = !mobile && roomy && ["home", "market", "xlm"].includes(activeView); // a computer's pages with something to tap on the right: what's along the bottom goes under the left side, so it's never over a button
-  const row = aside && activeView === "home" && dock && walletState.me?.cash != null && !walletState.signingIn && (
-    <div ref={rowBox}>
-      <OpenBar flat open={openNow} {...openGo} />
-    </div>
-  ); // Home has it beside what you have, and once that's scrolled away it comes up at the bottom
+  const row = !mobile &&
+    roomy &&
+    activeView === "home" &&
+    has &&
+    walletState.me?.cash != null &&
+    !walletState.signingIn && (
+      <div ref={openBox}>
+        <OpenBar flat open={openNow} {...openGo} />
+      </div>
+    ); // Home has it beside what you have
   // ── Trade props bundle (passed to TradeForm + Drawer) ──
   const tradeProps = {
     side,
@@ -482,9 +489,9 @@ export default function App() {
           style={
             mobile
               ? activeView !== "agents"
-                ? { paddingBottom: dock ? 84 : 20 }
+                ? { paddingBottom: has ? 84 : 20 }
                 : undefined
-              : dock
+              : has
                 ? { paddingBottom: 40 }
                 : undefined
           }
@@ -500,6 +507,7 @@ export default function App() {
                 }}
               >
                 <ProfileView
+                  openBox={openBox}
                   open={openNow}
                   openGo={openGo}
                   onResult={live.showResult}
@@ -650,6 +658,7 @@ export default function App() {
             )}
             {activeView === "xlm" && (
               <PerpsView
+                openBox={openBox}
                 start={xlmWay}
                 onChat={SOON.agents ? undefined : openChat}
                 mobile={mobile}
@@ -665,8 +674,19 @@ export default function App() {
                 onWho={openWho}
               />
             )}
+            {activeView === "berserk" && (
+              <Berserk
+                mobile={mobile}
+                me={walletState.me}
+                onMe={walletState.setMe}
+                login={connect}
+                signingIn={walletState.signingIn}
+                onBack={() => setActiveView("markets")}
+              />
+            )}
             {activeView === "markets" && (
               <MarketsView
+                onBerserk={() => setActiveView("berserk")}
                 coins={coins}
                 rounds={live.rounds}
                 mobile={mobile}
@@ -803,7 +823,9 @@ export default function App() {
                         aria-expanded={rules}
                         onClick={() => setRules(r => !r)}
                         style={{
-                          marginLeft: "auto",
+                          marginLeft: mobile
+                            ? "auto"
+                            : 0 /* on a computer what's open sits in the middle, so these keep to the left of it */,
                           minHeight: 40,
                           padding: "0 16px",
                           borderRadius: 999,
@@ -845,7 +867,7 @@ export default function App() {
                 </div>
                 {/* Positions */}
                 <Reveal show={here.length > 0}>
-                  <div ref={callBox} style={{ paddingBottom: mobile ? 16 : 0 }}>
+                  <div ref={openBox} style={{ paddingBottom: mobile ? 16 : 0 }}>
                     <PositionsPanel
                       feed={feed}
                       positions={here}
@@ -1012,13 +1034,7 @@ export default function App() {
         />
       )}
       {/* ── Modals & Overlays ── */}
-      <OpenDock
-        wide={!mobile}
-        aside={aside}
-        on={dock && !(row && rowSeen !== false) && !(mobile && activeView === "market")}
-        open={openNow}
-        {...openGo}
-      />
+      <OpenDock wide={!mobile} on={dock && !(mobile && activeView === "market")} open={openNow} {...openGo} />
       <OpenSheet
         open={openNow}
         {...openGo}
@@ -1091,7 +1107,7 @@ export default function App() {
           />
         )}
       </AnimatePresence>
-      <Toasts mobile={mobile} aside={aside} />
+      <Toasts mobile={mobile} />
       <Stamps />
     </div>
   );

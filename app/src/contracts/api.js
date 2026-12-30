@@ -365,6 +365,19 @@ export const myLooks = () => mine("GET", "/me/looks");
 export const wearLook = change => mine("PATCH", "/me/looks", change);
 /** Today's pack, or a big one for points. buyPoints: so many (BUNDLES in looks.js), a payment your wallet signs, counted once however often this is asked. */
 export const openPack = big => mine("POST", big ? "/me/pack/big" : "/me/pack");
+// Berserk: dollars in with one signature, and what's left back (engine/berserk.js).
+export const berserkOn = () => api("GET", "/berserk").then(b => b.on),
+  myBerserk = () => mine("GET", "/me/berserk");
+export const joinBerserk = (me, amount, onSigned) =>
+  forTrades(me, amount).then(() =>
+    alone(async () => {
+      const { xdr } = await mine("POST", "/me/berserk/in", { amount }),
+        signed = await signTransaction(xdr, { pay: amount });
+      onSigned?.();
+      return mine("POST", "/me/berserk/go", { xdr: signed }).then(moved);
+    }),
+  );
+export const leaveBerserk = () => alone(() => mine("POST", "/me/berserk/out").then(moved));
 export const buyPoints = (me, points, price, onSigned) =>
   forTrades(me, price).then(() =>
     alone(async () => {

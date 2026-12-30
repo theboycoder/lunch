@@ -280,6 +280,7 @@ function Collection({ me, got, big, mobile, onOpen, onBook }) {
 
 /** Your page, as plain as it gets: who you are, what you have and the line it drew, your pack, your stickers, what's open and what happened. Agents have a page of their own. */
 export default function ProfileView({
+  openBox,
   open,
   openGo,
   onResult,
@@ -372,7 +373,9 @@ export default function ProfileView({
   const now = open.count > 0 && (
     <>
       <Head right={<InPlay open={open} feed={openGo.feed} />}>Open now</Head>
-      <OpenList open={open} wide={!mobile} {...openGo} />
+      <div ref={openBox}>
+        <OpenList open={open} wide={!mobile} {...openGo} />
+      </div>
     </>
   );
   const past = done.length > 0 && (

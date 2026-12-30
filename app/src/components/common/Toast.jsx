@@ -230,10 +230,10 @@ export function useDock(on = true, over = false) {
 }
 export const Dock = props => <div ref={useDock()} {...props} />;
 
-/** How far left of the middle the left side's own middle is, on a page with a 370 px card on its right. */
-export const ASIDE = 200;
-/** Where they come in: at the bottom, over the bar or drawer that's there. aside: under the chart, so never over the ticket beside it. All one width, in one column: left to itself each is as wide as its words. */
-export default function Toasts({ mobile, aside }) {
+/** How wide what sits along the bottom of a computer's page is: in the middle, and clear of the buttons in the card on the right. */
+export const BAR = 340;
+/** Where they come in: at the bottom, over the bar or drawer that's there. All one width, in one column: left to itself each is as wide as its words. */
+export default function Toasts({ mobile }) {
   const low = { bottom: "calc(var(--dock, 0px) + 10px)", left: 10, right: 10 };
   return (
     <Toaster
@@ -243,10 +243,7 @@ export default function Toasts({ mobile, aside }) {
       expand
       gap={10}
       visibleToasts={3}
-      style={{
-        "--width": mobile ? "calc(100vw - 20px)" : "400px",
-        ...(aside && { left: `calc(50% - ${ASIDE + 200}px)`, transform: "none" }),
-      }}
+      style={{ "--width": mobile ? "calc(100vw - 20px)" : BAR + "px" }}
     />
   );
 }

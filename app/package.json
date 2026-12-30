@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "^2.8.0",
+    "@flyby/sdk": "file:vendor/flyby-sdk-d679bde7.tgz",
     "@stellar/stellar-sdk": "^17.5.0",
     "motion": "^12.35.0",
     "react": "^18.2.0",

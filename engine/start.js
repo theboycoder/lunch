@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Keypair, Networks } from '@stellar/stellar-sdk';
+import { Berserk } from './berserk.js';
 import { Book } from './book.js';
 import { Hunch } from './hunch.js';
 import { Live, Stream } from './live.js';
@@ -13,7 +14,7 @@ import { Perps } from './perps.js';
 import { Rounds } from './rounds.js';
 import { sides, spot, steady } from './spot.js';
 import { SqliteStore } from './store/sqlite.js';
-import { BID, Tap } from './usdc.js';
+import { BID, Tap, usdcOf } from './usdc.js';
 
 const at = path => join(import.meta.dirname, '..', path);
 if (!existsSync(at('.lunch/keys.json'))) throw new Error('Run "npm run demo" first: it sets up testnet.');
@@ -74,6 +75,10 @@ perps
     .catch(() => {}); // the first read takes in a week of Zenex trades, so it starts before anyone asks
 
 const rounds = `${book.id}:lunch`;
+// Berserk's ten second bets run on Project Thruput. Its bank and the keys players bet with there come from the tap's own.
+const tap = new Tap(key.tap, store),
+    berserk = packs ? new Berserk({ store, pay: packs.pay, tap, secret: key.tap.secret(), has: usdcOf, held }) : null;
+berserk?.start().catch(error => console.error('berserk:', error.message));
 const hunch = new Hunch({
     store,
     tournament: rounds,
@@ -88,7 +93,8 @@ const hunch = new Hunch({
     held,
     makers,
     edge: EDGE,
-    tap: new Tap(key.tap, store),
+    tap,
+    berserk,
     minutes: minutesSince,
     app: existsSync(at('app/dist/index.html')) ? at('app/dist') : null
 });

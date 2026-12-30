@@ -17,13 +17,13 @@ export default function RoundRow({ r, first, mobile, onEnter }) {
         display: "grid",
         gridTemplateColumns: mobile ? "1fr auto" : "1fr 110px 96px auto",
         alignItems: "center",
-        gap: 14,
+        gap: mobile ? 8 : 14,
         padding: mobile ? "16px" : "18px 22px",
         borderTop: !first ? "1px solid " + BSOFT : "none",
         cursor: "pointer",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: mobile ? 9 : 12, minWidth: 0 }}>
         <img src={coinOf(r.key).logo} alt="" style={{ width: 34, height: 34, borderRadius: "50%", flexShrink: 0 }} />
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 15, fontWeight: 600, color: TEXT, whiteSpace: "nowrap" }}>
@@ -85,9 +85,9 @@ export default function RoundRow({ r, first, mobile, onEnter }) {
                 onEnter(r, side);
               }}
               style={{
-                minWidth: side === "up" ? 78 : 94,
+                minWidth: side === "up" ? (mobile ? 70 : 78) : mobile ? 86 : 94,
                 minHeight: 36,
-                padding: "0 12px",
+                padding: mobile ? "0 9px" : "0 12px",
                 borderRadius: 999,
                 border: "none",
                 background: wash,

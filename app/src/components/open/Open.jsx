@@ -17,7 +17,7 @@ import {
   short,
   stopCopy,
 } from "../../contracts/api";
-import { ASIDE, toast, useDock } from "../common/Toast";
+import { BAR, toast, useDock } from "../common/Toast";
 import Sheet from "../layout/Sheet";
 import { callerOf, saleOf, status, tagOf } from "../market/PositionsPanel";
 import { money } from "../social/CallRow";
@@ -689,8 +689,8 @@ export function OpenBar({ open: all, flat, ...go }) {
     </button>
   );
 }
-/** The bar's place on a page without buttons of its own at the bottom. It comes and goes on the drawer's curve. wide: on a computer it's a card of its own, floating over the page. aside: under the left side of it. */
-export function OpenDock({ on, wide, aside, ...rest }) {
+/** The bar's place on a page without buttons of its own at the bottom. It comes and goes on the drawer's curve. wide: on a computer it's a card of its own, floating over the page. */
+export function OpenDock({ on, wide, ...rest }) {
   const still = useReducedMotion(),
     dock = useDock(on),
     down = { transform: "translateY(120%)" };
@@ -723,18 +723,7 @@ export function OpenDock({ on, wide, aside, ...rest }) {
         >
           <div
             className={wide ? undefined : "tab-row"}
-            style={
-              wide
-                ? {
-                    position: "relative",
-                    left: aside ? -ASIDE : 0,
-                    transition: "left .42s cubic-bezier(.32,.72,0,1)",
-                    width: "min(100%, 400px)",
-                    margin: "0 auto",
-                    pointerEvents: "auto",
-                  }
-                : undefined
-            }
+            style={wide ? { width: `min(100%, ${BAR}px)`, margin: "0 auto", pointerEvents: "auto" } : undefined}
           >
             <OpenBar {...rest} />
           </div>

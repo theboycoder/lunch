@@ -5,6 +5,7 @@ An all-purpose consumer app: an intent and trading layer on Stellar that brings 
 ![lunch on a phone: a bet on a round, the agents, the Lunch run and a pack](docs/lunch.png)
 
 - **Prediction markets.** Will Bitcoin or HYPE be higher when this round ends? Rounds last 5 minutes, 15 minutes or an hour. Send a friend a link and bet on the same one: somebody new is in with one tap, and you see each other live.
+- **Berserk mode.** Every tap is a 10 second bet on Bitcoin, a few at once, and the fire grows while you win in a row. It runs on the engine of Project Thruput, Stellar's preview of a much faster network, through [Flyby](https://flyby.network). You bring testnet USDC in with one payment on Stellar, every tap is $5 of it, and what's left goes back to your cash.
 - **XLM with leverage.** Long or short, on [Zenex](https://zenex.trade)'s contracts. Now, or by itself once XLM gets to a price you pick. Take profit and stop loss are in dollars.
 - **Agents.** Say how it should play in your own words. It bets, trades, takes profit and stops at its limit while you're away. It can go by XLM's price or by Bitcoin's: "if Bitcoin drops 1% in an hour, short XLM". Or copy somebody: another player's agent, or a real XLM trader, whose next trade your agent makes too.
 - **Alerts.** "Tell me when XLM drops 5%." It tells you once, with a button to trade right there, also in a browser where lunch is closed. It never trades on its own.
@@ -52,6 +53,7 @@ The first run takes about two minutes. It installs, puts its own copy of every c
 5. Bet again and tap **Bet with a friend**. Open the link in another browser window to be the friend.
 6. In **Lunch run**, open **Crews** and start one. Its invite link works in another browser window, for a second player.
 7. Open today's pack from Home.
+8. In **Markets**, open **Berserk**, bring $25 in, and tap Up and Down. A bet is locked in until its ten seconds are up. Between bets you can take what's left back to your cash, and leaving does that too.
 
 ## How a bet works
 
@@ -121,6 +123,7 @@ demo.mjs     npm run demo
 - **[Reflx](https://github.com/litemint/reflx)** by Litemint, MIT. `engine/contract.js` and the two small files of `engine/store` started there.
 - **[Reflector](https://reflector.network)** is the price oracle on Stellar that a round's signed prices have to agree with. It posts one price every 5 minutes, too few to end a round on, and enough to catch one that was made up.
 - **[Zenex](https://zenex.trade)** runs the XLM market: its [SDK](https://github.com/zenex-trade/zenex-sdk), MIT, and its [contracts](https://github.com/zenex-trade/zenex-contracts), AGPL-3.0. We start our own copy of the ones already on testnet, unchanged. None of their contract code is in this repo.
+- **[Flyby](https://github.com/FlybyNetwork/flyby)**, Apache-2.0, runs Berserk's bets: its ten second market, its price and its network. Its market takes test XLM, so each dollar you bring in is one free test XLM there. Your USDC stays on Stellar with lunch's bank account, and `engine/berserk.js` reads each result from Flyby's market and keeps count. Its SDK is in `app/vendor` and `engine/vendor`, and `engine/predict.js` is its market's interface. If Flyby is off, Berserk isn't shown, and anybody still playing gets their money back.
 - **How a pack tears open** comes from another project of ours, from early December 2026.
 - **Intern**, the typeface: Luke's rounded version of Inter, by The Inter Project Authors, under the Open Font License.
 - **A few characters in the packs**, like Blendy and Stroopy, are our own drawings of other Stellar projects' mascots. They belong to those projects, which have nothing to do with lunch. So do the logos of Bitcoin, HYPE, USDC, Stellar and the wallets.

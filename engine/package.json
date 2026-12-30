@@ -6,6 +6,7 @@
   "scripts": { "start": "node start.js" },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
+    "@flyby/sdk": "file:vendor/flyby-sdk-d679bde7.tgz",
     "@stellar/stellar-sdk": "^17.4.0"
   },
   "overrides": { "axios": "^1.21.2" }

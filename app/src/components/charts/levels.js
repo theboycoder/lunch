@@ -33,11 +33,12 @@ export function entries(dots, { left, right, top, bottom, beat = null, width }) 
       g.high = Math.min(g.high, d.y);
       g.low = Math.max(g.low, d.y);
       g.n++;
-    } else groups.push({ up: d.up, from: d.x, to: d.x, high: d.y, low: d.y, n: 1 });
+      g.cash += d.cash ?? 0;
+    } else groups.push({ up: d.up, from: d.x, to: d.x, high: d.y, low: d.y, n: 1, cash: d.cash ?? 0 });
   }
   const placed = [];
   for (const g of groups) {
-    const says = g.n > 1 ? `${g.n} entries` : "Entry",
+    const says = g.cash ? `$${g.cash}` : g.n > 1 ? `${g.n} entries` : "Entry",
       w = width(says) + 18,
       x = Math.min(right - w, Math.max(left, (g.from + g.to) / 2 - w / 2));
     const named = y => placed.some(p => x < p.x + p.w + 4 && p.x < x + w + 4 && y < p.y + 28 && p.y < y + 28),

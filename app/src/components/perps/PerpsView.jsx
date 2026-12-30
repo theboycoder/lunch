@@ -112,6 +112,7 @@ const Spread = ({ on, children }) => (on ? children : <span style={{ display: "f
 
 /** XLM, long or short, on Zenex's live price. One price drives the number, the chart, the ticket and the profit. */
 export default function PerpsView({
+  openBox /* for the part that shows your open trades */,
   start /* the side you tapped on the way here, if you did */,
   mobile,
   me,
@@ -883,7 +884,10 @@ export default function PerpsView({
         )}
       </div>
       {stack && ranges}
-      <div style={{ display: "grid", gap: 10, padding: "14px 14px 0", gridTemplateColumns: "minmax(0,1fr)" }}>
+      <div
+        ref={stack ? openBox : undefined}
+        style={{ display: "grid", gap: 10, padding: "14px 14px 0", gridTemplateColumns: "minmax(0,1fr)" }}
+      >
         {stack && late}
         {stack &&
           held.map(h => (
@@ -949,20 +953,22 @@ export default function PerpsView({
               {panel}
             </div>
           </div>
-          <AnimatePresence initial={false}>
-            {late.length > 0 && (
-              <Fold key="late">
-                <div style={{ display: "grid", gap: 10, paddingTop: 20 }}>{late}</div>
-              </Fold>
-            )}
-            {held.length > 0 && (
-              <Fold key="mine">
-                <section aria-label="Your trades" style={{ ...box, borderRadius: 24, marginTop: 20 }}>
-                  {mineRows}
-                </section>
-              </Fold>
-            )}
-          </AnimatePresence>
+          <div ref={openBox}>
+            <AnimatePresence initial={false}>
+              {late.length > 0 && (
+                <Fold key="late">
+                  <div style={{ display: "grid", gap: 10, paddingTop: 20 }}>{late}</div>
+                </Fold>
+              )}
+              {held.length > 0 && (
+                <Fold key="mine">
+                  <section aria-label="Your trades" style={{ ...box, borderRadius: 24, marginTop: 20 }}>
+                    {mineRows}
+                  </section>
+                </Fold>
+              )}
+            </AnimatePresence>
+          </div>
           {copies.length > 0 && (
             <div
               style={{

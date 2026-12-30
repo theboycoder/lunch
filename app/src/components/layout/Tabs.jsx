@@ -74,6 +74,7 @@ const TABS = [
 ];
 export const UNDER = {
   market: "markets",
+  berserk: "markets",
   xlm: "markets",
   bet: "markets",
   agentdocs: "agents",

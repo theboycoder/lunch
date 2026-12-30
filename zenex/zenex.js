@@ -752,12 +752,16 @@ export class Zenex {
         const sent = await this.send(key.publicKey(), tx.toXDR(), true);
         if (!sent.ok) throw new Error(sent.error);
     }
+    /** The wallet a seed opens, as this folder's own copy of Stellar's library knows it: a key from another copy can't sign here. */
+    wallet(seed) {
+        return Keypair.fromRawEd25519Seed(seed);
+    }
     /** A new testnet wallet for a copy: test XLM for its fees, and able to hold the market's USDC. */
     async ready(key) {
         const response = await fetch('https://friendbot.stellar.org?addr=' + key.publicKey(), {
             signal: AbortSignal.timeout(20_000)
         });
-        if (!response.ok) throw new Error(`friendbot: ${response.status}`);
+        if (!response.ok && response.status !== 400) throw new Error(`friendbot: ${response.status}`); // 400: it has its test XLM already, from a try that stopped here
         await this.#pay(key, [Operation.changeTrust({ asset: this.#usdc })]);
     }
     /** Everything a copy has left, back to its owner. */

@@ -4,7 +4,7 @@ import { fmtUSD } from "../../utils";
 import { entries } from "./levels";
 
 /** A line that runs as the price does, from edge to edge. On a round: green over the price to beat, red under it, BTC's price at its end unless the page has
- *  just said it (quiet), and a dot for each of your bets. bare: { ink }, XLM's, in one colour. fmt: how a price reads, for a coin that needs more decimals.
+ *  just said it (quiet), and a dot for each of your bets, with what's on it if it says (calls' cash). bare: { ink }, XLM's, in one colour; up, down, paper and beat (the price to beat's line): other colours for a dark page. fmt: how a price reads, for a coin that needs more decimals.
  *  onHover: the price and time under a finger, or null. */
 export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, now, calls, quiet, bare, onHover }) {
   const bRef = useRef();
@@ -70,6 +70,9 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, now,
       const pts = dRef.current,
         op = oRef.current;
       const B = bRef.current,
+        UP = B?.up ?? GREEN,
+        DOWN = B?.down ?? RED,
+        PAPER = B?.paper ?? "#fff",
         PAD = B ? { t: 16, r: 26, b: 14, l: 0 } : { t: 30, r: 24, b: 26, l: 0 };
       const cW = W - PAD.l - PAD.r,
         cH = H - PAD.t - PAD.b;
@@ -137,8 +140,8 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, now,
         // the price to beat, all the way across
         const y = toY(op);
         ctx.setLineDash([5, 4]);
-        ctx.strokeStyle = "rgba(80,80,90,0.38)";
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = B?.beat ?? "rgba(80,80,90,0.38)";
+        ctx.lineWidth = B?.beat ? 1.5 : 1;
         ctx.beginPath();
         ctx.moveTo(PAD.l, y);
         ctx.lineTo(W, y);
@@ -201,10 +204,10 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, now,
       /* two sides to it: green over the price to beat, red under it */
       if (op) {
         const beat = toY(op);
-        live = lastV >= op ? GREEN : RED;
+        live = lastV >= op ? UP : DOWN;
         for (const [ink, up] of [
-          [GREEN, true],
-          [RED, false],
+          [UP, true],
+          [DOWN, false],
         ]) {
           ctx.save();
           ctx.beginPath();
@@ -280,16 +283,16 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, now,
         .map(c => {
           const f = viewPts.findIndex(p => p.t >= c.t),
             i = f < 0 ? viewPts.length - 1 : f;
-          return { x: Math.max(PAD.l + 7, toX(i)), y: toY(valAt(i)), up: c.up };
+          return { x: Math.max(PAD.l + 7, toX(i)), y: toY(valAt(i)), up: c.up, cash: c.cash };
         });
       for (const { x, y, up } of mine) {
         ctx.beginPath();
         ctx.arc(x, y, 8, 0, Math.PI * 2);
-        ctx.fillStyle = "#fff";
+        ctx.fillStyle = PAPER;
         ctx.fill();
         ctx.beginPath();
         ctx.arc(x, y, 6, 0, Math.PI * 2);
-        ctx.fillStyle = up ? GREEN : RED;
+        ctx.fillStyle = up ? UP : DOWN;
         ctx.fill();
       }
       if (mine.length) {
@@ -303,10 +306,10 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, now,
           beat: op ? toY(op) : null,
           width: s => ctx.measureText(s).width,
         })) {
-          ctx.strokeStyle = "#fff";
+          ctx.strokeStyle = PAPER;
           ctx.lineWidth = 5;
           ctx.lineJoin = "round";
-          ctx.fillStyle = e.up ? GREEN : RED;
+          ctx.fillStyle = e.up ? UP : DOWN;
           ctx.strokeText(e.says, e.x + 9, e.y + 16);
           ctx.fillText(e.says, e.x + 9, e.y + 16);
         }
