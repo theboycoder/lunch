@@ -532,12 +532,13 @@ export class Zenex {
             credit: usd(user.claimable(market)),
             // Orders to get in that haven't filled. Their money is held until they fill or you take it back.
             waiting: resting
-                .filter(({ order: o }) => o.kind === OrderKind.MarketIncrease)
+                .filter(({ order: o }) => o.kind === OrderKind.MarketIncrease || o.kind === OrderKind.LimitIncrease)
                 .map(({ id, order: o }) => ({
                     id,
                     way: o.isLong ? 1 : -1,
                     margin: usd(o.margin + o.execFee),
-                    late: o.expiration < market.ledger
+                    late: o.expiration < market.ledger,
+                    ...(o.kind === OrderKind.LimitIncrease && { at: share(o.triggerPrice), size: usd(o.notional) })
                 }))
         };
     }
@@ -664,25 +665,24 @@ export class Zenex {
     }
 
     /** Up or down with a boost, and where to get out: stop and win are prices, or left out. It fills within 0.3% of the
-     *  price now and about a minute, or not at all. */
-    async open(address, { way, margin, boost, stop, win }) {
+     *  price now and about a minute, or not at all. at: a price to wait for instead. That one waits until it's filled or cancelled. */
+    async open(address, { way, margin, boost, stop, win, at }) {
         const why = this.held();
         if (why) throw Object.assign(new Error(why), { plain: true, status: 503 });
         const [market, price] = await Promise.all([load(TEST), this.#price()]),
             intent = new OrderIntent(market, address, way > 0, 12, 30n);
+        const size = { notional: tokens(margin * boost), margin: tokens(margin) };
         return this.#calls(
             address,
             [
                 this.#create(
-                    intent.openMarket({
-                        notional: tokens(margin * boost),
-                        margin: tokens(margin),
-                        price: sides(price, market)
-                    })
+                    at
+                        ? intent.openLimit({ ...size, triggerPrice: at18(at) })
+                        : intent.openMarket({ ...size, price: sides(price, market) })
                 ),
                 ...(await this.#exits(address, intent, way, { stop, win }))
             ],
-            { kind: 'open', way }
+            { kind: at ? 'limit' : 'open', way }
         );
     }
 
@@ -835,7 +835,7 @@ export class Zenex {
                 hash
             };
         if (made.kind !== 'pay') await this.#filler?.look(address).catch(e => console.error('perps fill:', e.message));
-        if (['pay', 'guard', 'cancel', 'collect'].includes(made.kind))
+        if (['pay', 'guard', 'cancel', 'collect', 'limit'].includes(made.kind))
             return { ok: true, hash, ...(await this.mine(address).catch(() => ({}))) }; // it's done, whether or not Stellar says how things stand now
         for (let i = 0; i < (made.kind === 'close' || made.kind === 'cut' ? 60 : 25); i++) {
             // a close can be waiting for its lock

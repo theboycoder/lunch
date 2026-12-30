@@ -102,10 +102,12 @@ const Twinkle = ({ x, y, s, at, ink }) => (
   </g>
 );
 
+/** Only what can be drawn: the letters are small ones, and not every letter has been. */
+const drawable = word => [...word.toLowerCase()].filter(c => GLYPHS[c]).join("");
 const widthOf = word => [...word].reduce((w, c) => w + GLYPHS[c][0], 0);
 /** lines: what it says, two short words. fat: how thick the letters are. lead: from one line to the next. tag: a few more characters, on a block across the corner. ball: something round, given its size. inks: a colour for each line. day: for a pale card, with a dark edge instead of a mint one. skin: one of SKINS, for the rarer ones from packs. off: before the tag has been slapped on. width: how wide it's drawn, or less if it would get taller than high. */
 export default function Sticker({
-  lines,
+  lines: says,
   tag,
   ball,
   inks,
@@ -150,7 +152,8 @@ export default function Sticker({
       )}
     </linearGradient>
   );
-  const wide = Math.max(...lines.map(widthOf)),
+  const lines = says.map(drawable),
+    wide = Math.max(...lines.map(widthOf)),
     last = widthOf(lines.at(-1)),
     R = 30,
     PAPER = FAT + 17,

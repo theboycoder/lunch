@@ -1,16 +1,12 @@
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect } from "react";
 import { TEXT, MUTED, GREEN, LINE_C, RED, SF } from "../../constants/theme";
 import { fmtUSD } from "../../utils";
-import { apart, entries, nameLine, roomFor, scaleOf } from "./levels";
-import LineTag from "./LineTag";
+import { entries } from "./levels";
 
 /** A line that runs as the price does, from edge to edge. On a round: green over the price to beat, red under it, BTC's price at its end unless the page has
  *  just said it (quiet), and a dot for each of your bets. bare: { ink }, XLM's, in one colour. fmt: how a price reads, for a coin that needs more decimals.
- *  marks: named prices on XLM's, each { key, at, label, tone, since?, quiet?, value?, far?, onMove? }; `since` puts a dot on the line at that time. "win" and
- *  "stop", where it closes by itself, get a handle you can drag; far is about as far as a take profit goes. "in" is always on the chart. "out", where you'd be
- *  liquidated, always has its line too: when it's too far off to fit the price's scale it gets a strip of its own, and moves through it as it nears.
  *  onHover: the price and time under a finger, or null. */
-export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, marks, now, calls, quiet, bare, onHover }) {
+export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, now, calls, quiet, bare, onHover }) {
   const bRef = useRef();
   bRef.current = bare && { ...bare, onHover };
   const cRef = useRef(calls);
@@ -23,29 +19,9 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, mark
   const cvs = useRef(null);
   const hov = useRef({ x: null });
   const raf = useRef(null);
-  const st = useRef({
-    yMin: null,
-    yMax: null,
-    lerpY: null,
-    end: null,
-    span: null,
-    buf: null,
-    from: null,
-    tick: 0,
-    low: null,
-    high: 0,
-    outY: null,
-    ys: {},
-  });
+  const st = useRef({ yMin: null, yMax: null, lerpY: null, end: null, span: null, buf: null, from: null, tick: 0 });
   const dRef = useRef(data);
   const oRef = useRef(openPrice);
-  const mRef = useRef(marks);
-  mRef.current = marks;
-  const chart = useRef({ ys: {} }),
-    pills = useRef({}),
-    [grab, setGrab] = useState(null),
-    gRef = useRef(grab);
-  gRef.current = grab;
   useEffect(() => {
     dRef.current = data;
   }, [data]);
@@ -94,9 +70,9 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, mark
       const pts = dRef.current,
         op = oRef.current;
       const B = bRef.current,
-        PAD = B ? { t: 16 + s.high, r: 26, b: 14, l: 0 } : { t: 30, r: 24, b: 26, l: 0 };
+        PAD = B ? { t: 16, r: 26, b: 14, l: 0 } : { t: 30, r: 24, b: 26, l: 0 };
       const cW = W - PAD.l - PAD.r,
-        cH = H - PAD.t - PAD.b - (s.low || 0); // the price's own part of the chart
+        cH = H - PAD.t - PAD.b;
 
       if (!pts || pts.length < 2) {
         const tt = Date.now() / 700;
@@ -135,16 +111,8 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, mark
       /* the range always includes the price to beat, so its dashed line is always on the chart */
       const vals = viewPts.map(d => d.v);
       if (oRef.current != null) vals.push(oRef.current);
-      const inAt = mRef.current?.find(m => m.key === "in")?.at;
-      if (inAt) vals.push(inAt);
-      let mn = Math.min(...vals),
+      const mn = Math.min(...vals),
         mx = Math.max(...vals);
-      const out = mRef.current?.find(m => m.key === "out")?.at,
-        reach = (mx - mn || mn * 0.0003) * 0.9;
-      if (out > 0 && out > mn - reach && out < mx + reach) {
-        mn = Math.min(mn, out);
-        mx = Math.max(mx, out);
-      } // near enough to share the price's scale
       const sp = mx - mn || mn * 0.0003;
       const tMin = mn - sp * 0.28,
         tMax = mx + sp * 0.28;
@@ -154,17 +122,6 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, mark
       }
       s.yMin += (tMin - s.yMin) * 0.07;
       s.yMax += (tMax - s.yMax) * 0.07;
-      const all = mRef.current || [],
-        [up, down] = all.length
-          ? roomFor(all, viewPts[viewPts.length - 1].v, !(out > 0) ? 0 : out < tMin ? -1 : out > tMax ? 1 : 0, H)
-          : [0, 0];
-      if (s.low === null) {
-        s.low = down;
-        s.high = up;
-      } else {
-        s.low += (down - s.low) * 0.12;
-        s.high += (up - s.high) * 0.12;
-      }
 
       const toX = i =>
         i >= viewPts.length - 1 ? PAD.l + cW : Math.min(PAD.l + cW, PAD.l + ((viewPts[i].t - startT) / s.span) * cW);
@@ -176,51 +133,6 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, mark
       s.yMax = Math.max(s.yMax, s.lerpY + sp * 0.06); // the end of the line never leaves the chart
       const valAt = i => (i === viewPts.length - 1 ? s.lerpY : viewPts[i].v); // the line ends where its dot is
 
-      /* where the named prices sit: at their own height, on the price's scale or in the strips past it, and their names never on top of each other */
-      const sc = all.length
-        ? scaleOf({
-            lo: s.yMin,
-            hi: s.yMax,
-            top: PAD.t,
-            end: PAD.t + cH,
-            up: s.high,
-            down: s.low,
-            price: lastV,
-            out,
-            wide: all.some(m => m.key === "stop"),
-            far: all.find(m => m.key === "win")?.far,
-          })
-        : null;
-      for (const k in s.ys) if (!all.some(m => m.key === k)) delete s.ys[k];
-      const tags = all.map(m => {
-        const want = sc.Y(m.at),
-          was = s.ys[m.key],
-          exit = m.key === "win" || m.key === "stop",
-          y = (s.ys[m.key] =
-            was === undefined || m.key === "in" || gRef.current === m.key ? want : was + (want - was) * 0.2);
-        return {
-          ...m,
-          raw: y,
-          exit,
-          h: exit ? 18 : 30,
-          fixed: m.key === "in",
-          y: Math.min(H - PAD.b - 6, Math.max(exit ? 14 : 20, y)),
-        };
-      });
-      apart(tags, (a, b) => (a.h + b.h) / 2 + 4, 18, H - PAD.b - 6);
-      chart.current.V = sc?.V;
-      chart.current.ys = s.ys;
-      const grips = tags
-        .filter(m => m.exit)
-        .map(m => ({ key: m.key, raw: m.raw, y: Math.min(H - PAD.b - 12, Math.max(16, m.raw)) }));
-      apart(grips, 32, 16, H - PAD.b - 12);
-      for (const m of grips) {
-        const d = pills.current[m.key];
-        if (d) {
-          d.style.transform = `translateY(${(m.y - 22).toFixed(1)}px)`;
-          d.style.opacity = 1;
-        }
-      }
       if (op) {
         // the price to beat, all the way across
         const y = toY(op);
@@ -353,51 +265,13 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, mark
           .padStart(2, "0");
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(lx2, ly2, 4.5, 0, Math.PI * 2);
+      ctx.arc(lx2, ly2, B ? 6 : 4.5, 0, Math.PI * 2);
       ctx.fillStyle = live;
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(lx2, ly2, 1.8, 0, Math.PI * 2);
+      ctx.arc(lx2, ly2, B ? 3.3 : 1.8, 0, Math.PI * 2);
       ctx.fillStyle = "#fff";
       ctx.fill();
-
-      for (const m of tags) {
-        if (!m.quiet) {
-          ctx.setLineDash(m.exit ? [] : [1.5, 5]);
-          ctx.strokeStyle = m.tone + (gRef.current === m.key ? "" : "99");
-          ctx.lineWidth = gRef.current === m.key ? 2 : 1.2;
-          ctx.beginPath();
-          ctx.moveTo(PAD.l, m.raw);
-          ctx.lineTo(PAD.l + cW, m.raw);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-        ctx.fillStyle = m.tone;
-        ctx.textAlign = "left";
-        if (m.exit || m.quiet) continue; // an exit's handle has its name; a trade you haven't opened gets in at the price now
-        if (m.fixed && tags.some(o => o !== m && o.raw <= m.raw && m.raw - o.raw < 20)) continue; // no room for its name: its dot and line are enough
-        nameLine(ctx, {
-          x: 18,
-          y: Math.max(14, Math.min(H - PAD.b, m.raw) - 7),
-          label: m.label,
-          price: fmt(m.at),
-          tone: m.tone,
-          halo: "#fff",
-          font: SF,
-        });
-        for (const when of [m.since, ...(m.dots || [])]) {
-          const i = when ? viewPts.findIndex(p => p.t >= when) : -1;
-          if (i <= 0 || toX(i) < PAD.l) continue;
-          ctx.beginPath();
-          ctx.arc(toX(i), toY(viewPts[i].v), 6.5, 0, Math.PI * 2);
-          ctx.fillStyle = "#fff";
-          ctx.fill();
-          ctx.beginPath();
-          ctx.arc(toX(i), toY(viewPts[i].v), 4.5, 0, Math.PI * 2);
-          ctx.fillStyle = m.tone;
-          ctx.fill();
-        }
-      }
 
       /* where you called: a dot on the line at that moment for every bet, each with its name (`entries` keeps them apart) */
       const mine = (cRef.current || [])
@@ -548,7 +422,7 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, mark
     };
   }, []);
 
-  const canvas = (
+  return (
     <canvas
       ref={cvs}
       style={{
@@ -556,31 +430,8 @@ export default function LiveChart({ data, openPrice, logoB64, fmt = fmtUSD, mark
         height: "100%",
         display: "block",
         cursor: "crosshair",
-        ...(bare && { touchAction: "pan-y" }),
+        ...(bare && { touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }),
       }}
     />
-  );
-  if (!marks) return canvas;
-  return (
-    <div style={{ position: "relative", height: "100%", userSelect: "none", WebkitUserSelect: "none" }}>
-      {canvas}
-      {marks
-        .filter(m => m.key === "win" || m.key === "stop")
-        .map(m => (
-          <LineTag
-            key={m.key}
-            line={m}
-            chart={chart}
-            grab={grab}
-            onGrab={setGrab}
-            fmt={fmt}
-            pad={18}
-            gut={26}
-            put={d => {
-              pills.current[m.key] = d;
-            }}
-          />
-        ))}
-    </div>
   );
 }

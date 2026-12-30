@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ASSET_LOGO, XLM_LOGO } from "../../constants/config";
+import { coinOf, XLM_LOGO } from "../../constants/config";
 import { BRAND, BRAND_TINT, CARD2, CARD3, DIM, GREEN, RED, SF, TEXT } from "../../constants/theme";
 import { agentOf, ago, short } from "../../contracts/api";
 import { box, Face as Letter, quiet, roundLabel, signed, Slots, solid, tone } from "../agents/AgentCard";
@@ -172,9 +172,9 @@ function Ended({ p, bars, price, paths, onOpen }) {
 const Run = ({ p, onOpen }) => (
   <button className="arow" onClick={onOpen} style={calm}>
     <span style={line}>
-      <img src={ASSET_LOGO} alt="" width={38} height={38} style={{ borderRadius: "50%" }} />
+      <img src={coinOf(p.calls[0].round).logo} alt="" width={38} height={38} style={{ borderRadius: "50%" }} />
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: 16.5, fontWeight: 700, letterSpacing: "-0.015em" }}>Bitcoin</span>
+        <span style={{ display: "block", fontSize: 16.5, fontWeight: 700, letterSpacing: "-0.015em" }}>Up or down</span>
         <span style={{ display: "block", fontSize: 13.5, color: DIM, marginTop: 1 }}>Last {p.calls.length} calls</span>
       </span>
       <Made n={p.profit} />
@@ -366,7 +366,7 @@ export default function Posts({
                     {p.did}
                   </>
                 ) : group ? (
-                  `${p.call ? `Bitcoin, ${roundLabel(p.call.round)}` : "Perps"}, ${ago(p.t)}`
+                  `${p.call ? `${coinOf(p.call.round).name}, ${roundLabel(p.call.round)}` : "Perps"}, ${ago(p.t)}`
                 ) : p.trade && !p.trade.from && !p.trade.to ? (
                   p.did
                 ) : (

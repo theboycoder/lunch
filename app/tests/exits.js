@@ -1,8 +1,8 @@
-// Take profit and stop loss, in money and in price (src/components/perps/exits.js), and their lines on a chart (src/components/charts/levels.js). Run: node tests/exits.js
+// Take profit, stop loss and limits, in money and in price (src/components/perps/exits.js), and names kept apart on a chart (src/components/charts/levels.js). Run: node tests/exits.js
 import assert from "node:assert/strict";
 import { mostBoost, position, ZENEX } from "../../engine/perps.js";
-import { apart, scaleOf, entries } from "../src/components/charts/levels.js";
-import { bounds, exitAt, inside, picks, priceAt, span } from "../src/components/perps/exits.js";
+import { apart, entries } from "../src/components/charts/levels.js";
+import { bounds, canWait, exitAt, inside, picks, priceAt, typed } from "../src/components/perps/exits.js";
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`),
   wide = { ...ZENEX, start: 0.02, most: 48, biggest: 50_000, impact: 1e-7 },
@@ -18,7 +18,7 @@ for (const way of [1, -1])
       for (const sign of [1, -1]) {
         const side = of(sign),
           [a, b] = bounds(side),
-          [least, most] = span(put, side),
+          [least, most] = bounds(side).map(at => sign * side.made(at)),
           dir = way * sign;
         // The right side of the price, never past liquidation, and a take profit never loses money.
         for (const pick of [
@@ -67,35 +67,58 @@ for (const way of [1, -1])
 }
 assert.ok(inside(0.1, 0.12) > 0.1 && inside(0.1199, 0.12) < 0.12 && inside(0.14, 0.12) < 0.14);
 
-// Any price has a height, and that height gives the price back: in the chart's own scale, above it, and down to liquidation.
-for (const [out, side] of [
-  [0.098, 1],
-  [0.142, -1],
-])
-  for (const wide of [true, false]) {
-    const s = scaleOf({
-      lo: 0.1195,
-      hi: 0.1205,
-      top: 60,
-      end: 160,
-      up: 50,
-      down: 50,
-      price,
-      out,
-      wide,
-      far: price * (1 + side * 0.4),
-    });
-    for (const v of [
-      0.12,
-      0.1198,
-      0.1203,
-      price * (1 + side * 0.02),
-      price * (1 + side * 0.3),
-      ((0.1195 + 0.098) / 2) * (side > 0) || (0.1205 + 0.142) / 2,
-    ])
-      near(s.V(s.Y(v)), v, 1e-9);
-    assert.ok(side * (s.Y(out) - s.Y(price)) > 0 && s.Y(out) <= 210 && s.Y(out) >= 10);
-  }
+// What to tap: whole amounts on a $50 trade, and once it's up more than those, amounts past what it's made.
+{
+  const of = (sign, up) => ({ way: 1, sign, price: 0.12, out: 0.098, made: at => up + (250 / 0.12) * (at - 0.12) }),
+    says = s => picks(50, s).map(q => [q.money, q.ok]);
+  assert.deepEqual(says(of(1, 3)), [
+    [10, true],
+    [25, true],
+    [50, true],
+    [100, true],
+  ]);
+  assert.deepEqual(says(of(-1, -0.5)), [
+    [10, true],
+    [20, true],
+    [30, true],
+    [40, true],
+  ]);
+  assert.ok(picks(50, of(1, 120)).every(q => q.ok && q.money > 120));
+  assert.deepEqual(
+    says(of(-1, -25)).map(q => q[1]),
+    [false, false, true, true],
+  );
+}
+// Typing, a key at a time.
+assert.deepEqual(
+  [
+    typed("$1,250"),
+    typed("007"),
+    typed("12.5"),
+    typed("12.505", 2),
+    typed(".", 5),
+    typed("0.105367", 5),
+    typed("1.2.3", 5),
+    typed("", 5),
+    typed("abc"),
+  ],
+  ["1250", "7", "12", "12.50", "0.", "0.10536", "1.23", "", ""],
+);
+// A limit waits under the price for a long, over it for a short, and not for a typo.
+assert.deepEqual(
+  [
+    canWait(1, 0.1, 0.12),
+    canWait(1, 0.13, 0.12),
+    canWait(-1, 0.13, 0.12),
+    canWait(-1, 0.1, 0.12),
+    canWait(1, 0.01, 0.12),
+    canWait(-1, 10, 0.12),
+    canWait(1, 0, 0.12),
+    canWait(1, NaN, 0.12),
+  ],
+  [true, false, true, false, false, false, false, false],
+);
+
 {
   const l = [
     { k: "in", y: 100, fixed: true },

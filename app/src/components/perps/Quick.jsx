@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { BSOFT, CARD2, CARD3, DIM, GREEN, RED, SF, TEXT } from "../../constants/theme";
+import { BRAND, BSOFT, CARD2, DIM, GREEN, RED, SF, TEXT } from "../../constants/theme";
 import { XLM_LOGO } from "../../constants/config";
 import { haptic } from "../../utils";
+import Busy from "../common/Busy";
 import Ruler from "../common/Ruler";
 import Slide, { Settle } from "../common/Slide";
-import { signed, tone } from "../agents/AgentCard";
+import { signed } from "../agents/AgentCard";
 import { money } from "../social/CallRow";
-import ExitPick from "./ExitPick";
-import { Cap, Place, Versus, at, holding, sideOf, usd } from "./Ticket";
+import { bounds, exitAt, picks, typed } from "./exits";
+import { gain, near as about } from "./Held";
+import { Cap, Place, Versus, When, at, holding, sideOf, usd, useWaits } from "./Ticket";
 
-export const pill = {
+const pill = {
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -27,9 +29,10 @@ export const pill = {
   whiteSpace: "nowrap",
 };
 const SHARES = [0.25, 0.5, 0.75, 1],
-  KEYS = ["1", "2", "3", 0.25, "4", "5", "6", 0.5, "7", "8", "9", 0.75, "00", "0", "del", 1]; // a phone's keys, with a share of your money at the end of each row
+  KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "del"],
+  onTouch = () => matchMedia("(pointer: coarse)").matches; // a phone's keys
 const tile = {
-  height: "clamp(36px,5.900dvh,54px)",
+  height: "clamp(31px,5.300dvh,52px)",
   display: "grid",
   placeItems: "center",
   padding: 0,
@@ -66,7 +69,7 @@ const Chevron = ({ turn = 0 }) => (
     />
   </svg>
 );
-export const Shut = ({ onClick, disabled }) => (
+const Shut = ({ onClick, disabled }) => (
   <button aria-label="Close" onClick={onClick} disabled={disabled} style={{ ...pill, width: 40, padding: 0 }}>
     <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
       <path d="M2 2l9 9M11 2l-9 9" stroke={DIM} strokeWidth="1.900" strokeLinecap="round" />
@@ -74,7 +77,7 @@ export const Shut = ({ onClick, disabled }) => (
   </button>
 );
 /** One line of facts: what it is, then the number. */
-export const Fact = ({ k, children, ink = TEXT }) => (
+const Fact = ({ k, children, ink = TEXT }) => (
   <div
     style={{
       display: "flex",
@@ -91,32 +94,23 @@ export const Fact = ({ k, children, ink = TEXT }) => (
     <span style={{ fontWeight: 600, letterSpacing: "-0.01em", color: ink }}>{children}</span>
   </div>
 );
-/** What stays at the bottom of a sheet: its button, over whatever scrolls behind it. */
-export const Foot = ({ children, top = 10, fade }) => (
-  <div
-    data-foot=""
-    style={{
-      position: "sticky",
-      bottom: 0,
-      paddingTop: top,
-      background: "#fff",
-      ...(fade && { boxShadow: "0 -10px 10px -2px #fff" }),
-    }}
-  >
+/** What stays at the bottom of a sheet: its button, over whatever scrolls behind it. loose: nothing scrolls, so it just sits there. */
+const Foot = ({ children, top = 10, loose }) => (
+  <div data-foot="" style={{ paddingTop: top, ...(!loose && { position: "sticky", bottom: 0, background: "#fff" }) }}>
     {children}
   </div>
 );
 /** A sheet's own pages: its first one, and a step for each thing you set. They slide, and the sheet's height goes with them. at: the step, or null for the first. */
-export const Pages = ({ at, children }) => (
+const Pages = ({ at, children }) => (
   <Slide at={at ?? "first"} back={!at} style={{ margin: "0 -20px" }}>
     <div style={{ padding: "0 20px", fontFamily: SF, fontVariantNumeric: "tabular-nums", color: TEXT }}>{children}</div>
   </Slide>
 );
 /** One of those steps: the way back, its name, and what it sets. */
-export const Step = ({ name, onBack, action, children }) => (
+const Step = ({ name, onBack, action, children }) => (
   <>
-    <div style={{ display: "flex", alignItems: "center", marginBottom: 10 }}>
-      <button aria-label="Back" onClick={onBack} style={{ ...pill, width: 40, padding: 0, marginRight: 10 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", minHeight: 40 }}>
+      <button aria-label="Back" onClick={onBack} style={{ ...pill, width: 40, padding: 0 }}>
         <svg width="9" height="15" viewBox="0 0 9 15" aria-hidden="true">
           <path
             d="M7.500 1.500 1.500 7.500l6 6"
@@ -128,58 +122,96 @@ export const Step = ({ name, onBack, action, children }) => (
           />
         </svg>
       </button>
-      <span style={{ flex: 1, fontSize: 16.5, fontWeight: 650, letterSpacing: "-0.02em", whiteSpace: "nowrap" }}>
-        {name}
-      </span>
-      {action}
+      <span style={{ fontSize: 16.5, fontWeight: 650, letterSpacing: "-0.02em", whiteSpace: "nowrap" }}>{name}</span>
+      <span style={{ justifySelf: "end" }}>{action}</span>
     </div>
     {children}
   </>
 );
-/** Take profit and stop loss, side by side: add one, or see what it's set to make. made: { win, stop }, null when it's off. */
-export const Exits = ({ made, onOpen, disabled }) => (
-  <div role="group" aria-label="Close by itself" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-    {EXITS.map(([k, name]) => {
-      const n = made[k],
-        on = n !== null,
-        ink = tone(n ?? 0);
-      return (
-        <button
-          key={k}
-          disabled={disabled}
-          aria-label={`${on ? "Change" : "Add"} ${name.toLowerCase()}`}
-          onClick={() => {
-            haptic.light();
-            onOpen(k);
-          }}
-          style={{
-            ...pill,
-            minHeight: 40,
-            padding: "0 6px",
-            gap: 6,
-            fontSize: 14.5,
-            background: on ? ink + "14" : "none",
-            boxShadow: on ? "none" : "inset 0 0 0 1.5px " + CARD3,
-            opacity: disabled ? 0.45 : 1,
-          }}
-        >
-          {!on && (
-            <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true">
-              <path d="M5.500 1v9M1 5.500h9" stroke={DIM} strokeWidth="1.900" strokeLinecap="round" />
-            </svg>
-          )}
-          {name}
-          {on && <span style={{ fontWeight: 700, color: ink }}>{signed(n).replace(".00", "")}</span>}
-        </button>
-      );
-    })}
+const Keys = ({ onKey, point }) => (
+  <div role="group" aria-label="Keypad" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 6 }}>
+    {KEYS.filter(k => point || k !== ".").map(k => (
+      <button
+        key={k}
+        aria-label={k === "del" ? "Delete" : k === "." ? "Point" : k}
+        onClick={() => {
+          haptic.light();
+          onKey(k);
+        }}
+        style={k === "0" && !point ? { ...tile, gridColumn: "span 2" } : tile}
+      >
+        {k === "del" ? (
+          <svg width="25" height="19" viewBox="0 0 24 18" aria-hidden="true">
+            <path
+              d="M8 1.500h13a1.500 1.500 0 0 1 1.500 1.500v12a1.500 1.500 0 0 1-1.500 1.500H8L1.500 9zM12 6l6 6M18 6l-6 6"
+              fill="none"
+              stroke={TEXT}
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        ) : (
+          k
+        )}
+      </button>
+    ))}
+  </div>
+);
+/** Amounts to tap, in a row between the number and its keys. list: { key, says, on, off, onTap }. */
+const Chips = ({ label, list, ink }) => (
+  <div
+    role="group"
+    aria-label={label}
+    style={{
+      display: "grid",
+      gridTemplateColumns: `repeat(${list.length},1fr)`,
+      gap: 6,
+      marginBottom: "clamp(6px,1.300dvh,11px)",
+    }}
+  >
+    {list.map(c => (
+      <button
+        key={c.key}
+        aria-pressed={c.on}
+        disabled={c.off}
+        onClick={() => {
+          haptic.light();
+          c.onTap();
+        }}
+        style={{
+          ...pill,
+          minHeight: "clamp(30px,4.500dvh,38px)",
+          padding: 0,
+          fontSize: 14.5,
+          letterSpacing: "-0.015em",
+          background: c.on ? ink + "1c" : CARD2,
+          color: c.on ? ink : TEXT,
+          opacity: c.off ? 0.45 : 1,
+          transition: "background .2s, color .2s",
+        }}
+      >
+        {c.says}
+      </button>
+    ))}
   </div>
 );
 
-/** The number you're typing, with a bar that blinks where the next digit goes. On a computer any digit you press lands here. */
-function Amount({ value, onSet, ink, touch, sub }) {
+/** The number you're typing, with a bar that blinks where the next digit goes. On a computer any digit you press lands here. text: what's typed so far. onText: what it is now, and what was just put on its end. */
+function Amount({
+  text,
+  onText,
+  ink,
+  num = TEXT,
+  size = "clamp(46px,7.200dvh,62px)",
+  touch,
+  sub,
+  name = "Amount",
+  sign = "",
+}) {
   const field = useRef(null),
-    says = value.toLocaleString("en-US"),
+    [whole, part] = text.split("."),
+    says = text && Number(whole).toLocaleString("en-US") + (part === undefined ? "" : "." + part),
     end = e => {
       const el = e.target,
         n = el.value.length;
@@ -189,9 +221,9 @@ function Amount({ value, onSet, ink, touch, sub }) {
   useEffect(() => {
     if (touch) return;
     const focus = () => field.current?.focus({ preventScroll: true }),
-      typed = e => {
+      key = e => {
         if (
-          /^(\d|Backspace)$/.test(e.key) &&
+          /^([\d.]|Backspace)$/.test(e.key) &&
           !e.metaKey &&
           !e.ctrlKey &&
           !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)
@@ -199,15 +231,15 @@ function Amount({ value, onSet, ink, touch, sub }) {
           focus();
       };
     focus();
-    window.addEventListener("keydown", typed);
-    return () => window.removeEventListener("keydown", typed);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
   }, [touch]);
   return (
     <label
       style={{
         display: "block",
         textAlign: "center",
-        padding: "clamp(2px,1.800dvh - 6px,20px) 0 clamp(6px,1.600dvh - 2px,16px)",
+        padding: "clamp(2px,1.800dvh - 6px,14px) 0 clamp(6px,1.600dvh - 2px,14px)",
         cursor: "text",
       }}
     >
@@ -216,17 +248,17 @@ function Amount({ value, onSet, ink, touch, sub }) {
           display: "flex",
           justifyContent: "center",
           alignItems: "center",
-          fontSize: "clamp(46px,7.200dvh,62px)",
+          fontSize: size,
           fontWeight: 700,
           letterSpacing: "-0.045em",
           lineHeight: 1.05,
-          color: value ? TEXT : "#b4b4bd",
+          color: text ? num : "#b4b4bd",
         }}
       >
-        <span aria-hidden="true">$</span>
+        <span aria-hidden="true">{sign}$</span>
         <span style={{ position: "relative" }}>
           <span aria-hidden="true">
-            {value
+            {text
               ? [...says].map((c, i) => (
                   <span key={c === "," ? "c" + (says.length - i) : digit++} className="typed">
                     {c}
@@ -238,13 +270,16 @@ function Amount({ value, onSet, ink, touch, sub }) {
             ref={field}
             className="amount"
             type="text"
-            inputMode={touch ? "none" : "numeric"}
+            inputMode={touch ? "none" : "decimal"}
             readOnly={touch}
-            aria-label="Amount"
-            value={value ? says : ""}
+            aria-label={name}
+            value={says}
             onFocus={end}
             onSelect={end}
-            onChange={e => onSet(parseInt(e.target.value.split(".")[0].replace(/\D/g, ""), 10))}
+            onChange={e => {
+              const v = e.target.value;
+              onText(v, v.startsWith(says) ? v.slice(says.length) : "");
+            }}
             style={{
               position: "absolute",
               inset: 0,
@@ -260,15 +295,173 @@ function Amount({ value, onSet, ink, touch, sub }) {
             }}
           />
         </span>
-        <i key={value} aria-hidden="true" className="caret" style={{ background: ink }} />
+        <i key={text} aria-hidden="true" className="caret" style={{ background: ink }} />
       </span>
-      <span style={{ display: "block", marginTop: 5, fontSize: 14.5, color: DIM }}>{sub}</span>
+      {sub && <span style={{ display: "block", marginTop: 5, fontSize: 14.5, color: DIM }}>{sub}</span>}
     </label>
   );
 }
 
-/** The amount, on a sheet under the chart: one big number, its keys on a phone, and the button that places it. Leverage opens in place of the keys. Take profit, stop loss and the fees are each a step of their own.
- *  have, then: adding to a trade that's open, and what it becomes. The rest is what Ticket takes. */
+/** One question on a sheet: a number, some to tap, the keys for any other, and the button that sets it. The first key starts the number over. */
+function Ask({
+  name,
+  onBack,
+  action,
+  text,
+  onText,
+  chips,
+  point,
+  sub,
+  says,
+  off,
+  busy,
+  onDone,
+  ink = BRAND,
+  num,
+  sign,
+  size,
+}) {
+  const [touch] = useState(onTouch),
+    fresh = useRef(true);
+  const type = (whole, end) => {
+      onText(fresh.current && end ? end : whole);
+      fresh.current = false;
+    },
+    key = k => (k === "del" ? type(text.slice(0, -1)) : type(text + k, k));
+  return (
+    <div style={{ fontFamily: SF, fontVariantNumeric: "tabular-nums", color: TEXT }}>
+      <Step name={name} onBack={onBack} action={action}>
+        <Amount {...{ text, ink, num, sign, size, touch, sub, name }} onText={type} />
+        <Chips
+          label="Quick picks"
+          ink={ink}
+          list={chips.map(c => ({
+            ...c,
+            onTap: () => {
+              c.onTap();
+              fresh.current = true;
+            },
+          }))}
+        />
+        {touch && <Keys onKey={key} point={point} />}
+        <Foot top={12} loose={!touch}>
+          <button
+            disabled={off || !!busy}
+            onClick={onDone}
+            style={{
+              ...pill,
+              width: "100%",
+              minHeight: 56,
+              fontSize: 17,
+              fontWeight: 700,
+              background: BRAND,
+              color: "#fff",
+              opacity: off ? 0.45 : 1,
+            }}
+          >
+            {busy ? <Busy>{busy}</Busy> : says}
+          </button>
+        </Foot>
+      </Step>
+    </div>
+  );
+}
+
+/** Where an open trade closes by itself, in dollars made or lost. k: win or stop. onSave: the price it comes to, or null to take it off. */
+export function ExitStep({ t, k, price, busy, onSave, onBack }) {
+  const sign = k === "win" ? 1 : -1,
+    ink = sign > 0 ? GREEN : RED,
+    name = EXITS.find(([x]) => x === k)[1],
+    side = { way: t.way, sign, price, out: t.out, made: to => gain(t, to) };
+  const [near, most] = bounds(side).map(to => Math.round(sign * side.made(to) * 100) / 100),
+    least = Math.max(0.01, near),
+    list = picks(t.put, side),
+    says = n => String(Math.round(n * 100) / 100);
+  const [text, setText] = useState(() => {
+      const n = t[k]
+        ? sign * about(gain(t, t[k]))
+        : (list.find(q => q.ok && q.share > 0.3) ?? list.find(q => q.ok))?.money;
+      return n > 0 ? says(n) : "";
+    }),
+    [off, setOff] = useState(false),
+    n = Number(text),
+    ok = n >= least && n <= most,
+    to = ok && exitAt({ money: n }, t.put, side);
+  return (
+    <Ask
+      name={name}
+      onBack={onBack}
+      text={text}
+      onText={v => setText(typed(v, 2))}
+      num={ink}
+      ink={ink}
+      sign={sign > 0 ? "+" : "-"}
+      size="clamp(44px,6.900dvh,58px)"
+      action={
+        t[k] && (
+          <button
+            disabled={!!busy}
+            onClick={() => {
+              setOff(true);
+              onSave(null);
+            }}
+            style={{ ...pill, fontSize: 14.5, padding: "0 13px" }}
+          >
+            Remove
+          </button>
+        )
+      }
+      sub={
+        ok ? (
+          <>
+            Closes by itself when XLM hits <b style={{ fontWeight: 600, color: TEXT }}>{at(to)}</b>
+          </>
+        ) : n > most ? (
+          `It can be ${money(most)} at most`
+        ) : (
+          `It has to be at least ${money(least)}`
+        )
+      }
+      chips={list.map(q => ({
+        key: q.share,
+        says: signed(sign * q.money).replace(".00", ""),
+        on: Math.abs(q.money - n) < 0.005,
+        off: !q.ok,
+        onTap: () => setText(says(q.money)),
+      }))}
+      says={`Set ${name.toLowerCase()}`}
+      off={!ok}
+      busy={busy && !off ? busy : ""}
+      onDone={() => {
+        setOff(false);
+        onSave(to);
+      }}
+    />
+  );
+}
+
+/** The price a limit waits for. */
+function LimitStep({ way, price, limit, onUse, onBack }) {
+  const w = useWaits(way, price, limit);
+  return (
+    <Ask
+      name={`${sideOf(way)} when XLM ${way > 0 ? "drops" : "rises"} to`}
+      onBack={onBack}
+      text={w.text}
+      onText={w.type}
+      chips={w.chips}
+      point
+      sub={w.sub}
+      size="clamp(40px,6.200dvh,52px)"
+      says="Use this price"
+      off={!w.ok}
+      onDone={() => onUse(w.v)}
+    />
+  );
+}
+
+/** The amount, on a sheet under the chart: one big number, some to tap, the keys, and the button that places it. Leverage opens in place of the keys. A limit's price and the fees are each a step of their own.
+ *  have, then: adding to a trade that's open, and what it becomes. now: the price now. price: the one it gets in at, now or a limit's. */
 export default function Quick({
   have,
   then,
@@ -279,19 +472,19 @@ export default function Quick({
   stake,
   onStake,
   most,
-  cash,
   p,
   rules,
   price,
-  outs,
-  onExit,
+  now,
   button,
   busy,
   onClose,
   show,
   onShow: setShow,
+  limit,
+  onLimit,
 }) {
-  const [touch] = useState(() => matchMedia("(pointer: coarse)").matches);
+  const [touch] = useState(onTouch);
   const ink = way > 0 ? GREEN : RED,
     put = Math.max(1, stake),
     fees = put - p.left(price),
@@ -306,54 +499,28 @@ export default function Quick({
     },
     back = () => go("keys");
   const key = k => {
-    haptic.light();
     set(k === "del" ? Math.floor(stake / 10) : Number(`${stake || ""}${k}`));
   };
-  const share = (k, style) => {
-    const v = Math.floor(most * k),
-      on = v > 0 && v === stake;
+  if (show === "limit")
     return (
-      <button
-        key={"of" + k}
-        aria-pressed={on}
-        disabled={v < 1}
-        onClick={() => {
-          haptic.light();
-          set(v);
-        }}
-        style={{
-          ...style,
-          background: on ? ink + "1c" : style.background,
-          color: on ? ink : TEXT,
-          opacity: v < 1 ? 0.45 : 1,
-          transition: "background .2s, color .2s",
-        }}
-      >
-        {k === 1 ? "Max" : k * 100 + "%"}
-      </button>
+      <Pages at={show}>
+        <LimitStep
+          way={way}
+          price={now}
+          limit={limit}
+          onBack={back}
+          onUse={v => {
+            onLimit(v);
+            back();
+          }}
+        />
+      </Pages>
     );
-  };
-  const step = { win: "Take profit", stop: "Stop loss", cost: "Fees", after: "After you add" }[show];
+  const step = { cost: "Fees", after: "After you add" }[show];
   if (step)
     return (
       <Pages at={show}>
-        <Step
-          name={step}
-          onBack={back}
-          action={
-            outs[show]?.at && (
-              <button
-                onClick={() => {
-                  onExit(show, null);
-                  back();
-                }}
-                style={pill}
-              >
-                Remove
-              </button>
-            )
-          }
-        >
+        <Step name={step} onBack={back}>
           {show === "cost" ? (
             <div>
               <Fact k="In and out, up to">{money(fees)}</Fact>
@@ -361,7 +528,7 @@ export default function Quick({
               <Fact k="Breaks even at">{at(p.even)}</Fact>
               <Fact k="Trades like">{usd(p.size)}</Fact>
             </div>
-          ) : show === "after" ? (
+          ) : (
             then && (
               <Versus
                 heads={["", "Now", "After"]}
@@ -372,16 +539,6 @@ export default function Quick({
                   ["Leverage", `${Math.round(have.boost)}x`, `${Math.round(then.boost)}x`],
                   ["Liquidation", at(have.out), at(then.out), RED],
                 ]}
-              />
-            )
-          ) : (
-            outs[show].at && (
-              <ExitPick
-                name={step}
-                put={put}
-                side={outs[show].side}
-                at={outs[show].at}
-                onPick={pick => onExit(show, pick)}
               />
             )
           )}
@@ -395,34 +552,18 @@ export default function Quick({
     );
   return (
     <Pages>
-      <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }}>
         <img src={XLM_LOGO} alt="" width="26" height="26" style={{ borderRadius: "50%" }} />
-        <span style={{ flex: 1, fontSize: 16.5, fontWeight: 650, letterSpacing: "-0.02em", whiteSpace: "nowrap" }}>
-          {then ? `Add to your ${sideOf(way).toLowerCase()}` : `${sideOf(way)} XLM`}
+        <span style={{ flex: 1, fontSize: 16.5, fontWeight: 650, letterSpacing: "-0.02em" }}>
+          {then ? `Add to ${sideOf(way)}` : `${sideOf(way)} XLM`}
         </span>
-        <button
-          aria-expanded={show === "boost"}
-          aria-label={`Leverage, ${boost}x`}
-          onClick={() => go(show === "boost" ? "keys" : "boost")}
-          style={pill}
-        >
-          {boost}x<Chevron turn={show === "boost" ? 180 : 0} />
+        <button aria-expanded={show === "boost"} onClick={() => go(show === "boost" ? "keys" : "boost")} style={pill}>
+          {boost}x leverage
+          <Chevron turn={show === "boost" ? 180 : 0} />
         </button>
         <Shut onClick={onClose} disabled={!!busy} />
       </div>
-      <Amount
-        value={stake}
-        onSet={set}
-        ink={ink}
-        touch={touch}
-        sub={
-          cash === null
-            ? "On testnet"
-            : stake && stake === most && most < Math.floor(cash) - 1
-              ? "The most one trade can take"
-              : `${money(cash)} available`
-        }
-      />
+      <Amount text={stake ? String(stake) : ""} onText={v => set(Number(typed(v)))} ink={ink} touch={touch} />
       <Settle at={show}>
         {show === "boost" ? (
           <div style={{ paddingBottom: 6 }}>
@@ -433,115 +574,67 @@ export default function Quick({
                 {money(five)}
               </b>
             </div>
-            <Ruler label="Leverage" value={boost} max={rules.most} most={top} onChange={onBoost} tone={ink} />
-            <div style={{ padding: "8px 2px 0" }}>
-              <Cap
-                size={(then?.size ?? p.size) - (stake ? 0 : p.size)}
-                more={stake ? p.size : 0}
-                way={way}
-                rules={rules}
-              />
+            <Ruler label="Leverage" value={boost} max={rules.most} most={top} onChange={onBoost} tone={TEXT} />
+            <div style={{ marginTop: 8, textAlign: "center", fontSize: 14.5, color: DIM }}>
+              Liquidation <b style={{ fontWeight: 650, color: TEXT }}>{at((then ?? p).out)}</b>
             </div>
-          </div>
-        ) : touch ? (
-          <div
-            role="group"
-            aria-label="Keypad"
-            style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 6 }}
-          >
-            {KEYS.map(k =>
-              typeof k === "number" ? (
-                share(k, { ...tile, background: CARD3, fontSize: 15.5, fontWeight: 650 })
-              ) : (
-                <button key={k} aria-label={k === "del" ? "Delete" : k} onClick={() => key(k)} style={tile}>
-                  {k === "del" ? (
-                    <svg width="25" height="19" viewBox="0 0 24 18" aria-hidden="true">
-                      <path
-                        d="M8 1.500h13a1.500 1.500 0 0 1 1.500 1.500v12a1.500 1.500 0 0 1-1.500 1.500H8L1.500 9zM12 6l6 6M18 6l-6 6"
-                        fill="none"
-                        stroke={TEXT}
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  ) : (
-                    k
-                  )}
-                </button>
-              ),
+            {(then?.size ?? p.size) > rules.biggest / 2 && (
+              <div style={{ padding: "8px 2px 0" }}>
+                <Cap
+                  size={(then?.size ?? p.size) - (stake ? 0 : p.size)}
+                  more={stake ? p.size : 0}
+                  way={way}
+                  rules={rules}
+                />
+              </div>
             )}
           </div>
         ) : (
-          <div
-            role="group"
-            aria-label="Quick amounts"
-            style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}
-          >
-            {SHARES.map(k => share(k, { ...pill, minHeight: 36, padding: 0, fontSize: 14.5 }))}
-          </div>
+          <>
+            <Chips
+              label="Quick amounts"
+              ink={ink}
+              list={SHARES.map(k => {
+                const v = Math.floor(most * k);
+                return {
+                  key: k,
+                  says: k === 1 ? "Max" : k * 100 + "%",
+                  on: v > 0 && v === stake,
+                  off: v < 1,
+                  onTap: () => set(v),
+                };
+              })}
+            />
+            {touch && <Keys onKey={key} />}
+          </>
         )}
       </Settle>
-      <div style={{ marginTop: 10 }}>
-        {then ? (
-          <button
-            disabled={!stake}
-            onClick={() => go("after")}
-            style={{
-              ...pill,
-              width: "100%",
-              minHeight: 40,
-              fontSize: 14.5,
-              background: "none",
-              boxShadow: "inset 0 0 0 1.5px " + CARD3,
-              opacity: stake ? 1 : 0.45,
-            }}
-          >
-            New average {at(then.entry)}
-            <Chevron turn={-90} />
-          </button>
-        ) : (
-          <Exits
-            disabled={!stake}
-            made={Object.fromEntries(EXITS.map(([k]) => [k, outs[k].at ? outs[k].side.made(outs[k].at) : null]))}
-            onOpen={k => {
-              if (!outs[k].at) onExit(k, { share: 0.5 });
-              setShow(k);
-            }}
-          />
-        )}
-      </div>
       <Foot top={0}>
         <div
           style={{
             display: "flex",
-            justifyContent: "space-between",
+            justifyContent: then ? "center" : "space-between",
             alignItems: "center",
-            height: 38,
-            padding: "0 2px",
-            color: DIM,
-            fontSize: 14,
+            height: "clamp(50px,6.600dvh,60px)",
             whiteSpace: "nowrap",
           }}
         >
-          <span>
-            Liquidation <span style={{ color: RED, fontWeight: 600 }}>{at(then?.out ?? p.out)}</span>
-          </span>
+          {!then && <When limit={limit} onLimit={on => (on ? go("limit") : onLimit(null))} />}
           {stake > 0 && (
             <button
-              onClick={() => go("cost")}
+              onClick={() => go(then ? "after" : "cost")}
               style={{
                 ...pill,
-                gap: 5,
+                gap: 6,
                 minHeight: 42,
-                padding: "0 0 0 14px",
+                padding: "0 4px",
                 background: "none",
                 color: DIM,
                 fontSize: 14,
                 fontWeight: 400,
               }}
             >
-              Fees up to {money(fees)}
+              {then ? `New average ${at(then.entry)}` : `Fees up to ${money(fees)}`}
               <Chevron turn={-90} />
             </button>
           )}

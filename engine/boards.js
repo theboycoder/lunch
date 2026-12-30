@@ -4,6 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { readLink } from './link.js';
 import { offensive, posing } from './names.js';
+import { ROUNDS } from './rounds.js';
 import { fail } from './writer.js';
 
 export const MOST = 24;
@@ -11,7 +12,7 @@ const ID = /^[0-9a-f]{12}$/,
     ADDRESS = /^[GC][A-Z2-7]{55}$/;
 /** What can be on a board, and what its id looks like. rule: a strategy's link code. test: one chart out of a note. */
 const KINDS = {
-    round: id => ['5m', '15m', '1h'].includes(id),
+    round: id => ROUNDS.some(({ key }) => key === id),
     xlm: id => id === 'xlm',
     agent: id => ID.test(id),
     person: id => ADDRESS.test(id),

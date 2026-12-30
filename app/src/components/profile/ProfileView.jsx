@@ -372,7 +372,7 @@ export default function ProfileView({
   const now = open.count > 0 && (
     <>
       <Head right={<InPlay open={open} feed={openGo.feed} />}>Open now</Head>
-      <OpenList open={open} {...openGo} />
+      <OpenList open={open} wide={!mobile} {...openGo} />
     </>
   );
   const past = done.length > 0 && (

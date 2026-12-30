@@ -1116,8 +1116,8 @@ function Chat({
       : x.open.length
         ? [{ say: "Close it now", ask: true }]
         : [
-            r.side !== "down" && r.only !== "short" && { say: "Go long now", ask: true },
-            r.side !== "up" && r.only !== "long" && { say: "Go short now", ask: true },
+            r.side !== "down" && r.only !== "short" && { say: "Go Long now", ask: true },
+            r.side !== "up" && r.only !== "long" && { say: "Go Short now", ask: true },
           ].filter(Boolean);
   const seeBetter = () => {
     setTalk(true);

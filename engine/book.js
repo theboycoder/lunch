@@ -6,7 +6,7 @@
 // and takes the fee. Rounds are markets that settle on two signed prices, BTC at their first and last second (contracts/price-rounds).
 import * as S from '@stellar/stellar-sdk';
 import { Contract, QUICK } from './contract.js';
-import { FEED } from './live.js';
+import { feedOf } from './live.js';
 import { submitSigned, USDC_SAC } from './usdc.js';
 import { betArgs, meetArgs, upPrice, word } from './word.js';
 
@@ -54,9 +54,9 @@ export function terms(amount, chance, gap, fee = 0) {
 
 /** A round's rule as the 32 bytes its market carries: the first 16 of the price feed's id, then the round's first and
  *  last second. */
-export function rulesOf({ open, close }) {
+export function rulesOf({ open, close, coin = 'BTC' }) {
     const rules = Buffer.alloc(32);
-    FEED.copy(rules, 0, 0, 16);
+    feedOf(coin).copy(rules, 0, 0, 16);
     rules.writeBigUInt64BE(BigInt(open), 16);
     rules.writeBigUInt64BE(BigInt(close), 24);
     return rules;
@@ -171,7 +171,7 @@ export class Book extends Contract {
     }
 
     /** Opens a round's market; it takes calls until `stop` seconds before the close. */
-    async openRound({ open, close, stop }) {
+    async openRound({ open, close, stop, coin }) {
         const { result } = await this.send('open_market', {
             creator: BigInt(await this.accountOf(this.fees)),
             resolver: this.#judge.id,
@@ -179,7 +179,7 @@ export class Book extends Contract {
             close: BigInt(close - stop),
             void_at: BigInt(close + VOID),
             fee: FEE,
-            rules: rulesOf({ open, close })
+            rules: rulesOf({ open, close, coin })
         });
         return Number(result);
     }

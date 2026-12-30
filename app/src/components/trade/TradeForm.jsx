@@ -315,7 +315,9 @@ export default function TradeForm({
               {pending ? "Opens in a moment" : "Betting closed"}
             </div>
             {!pending && (
-              <div style={{ fontSize: 12.5, color: MUTED, marginTop: 3 }}>It stops {stop} seconds before the end</div>
+              <div style={{ fontSize: 12.5, color: MUTED, marginTop: 3 }}>
+                It stops {stop < 100 ? `${stop} seconds` : `${Math.round(stop / 60)} minutes`} before the end
+              </div>
             )}
             {onNext && <NextRound onClick={onNext} />}
           </div>

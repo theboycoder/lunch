@@ -289,7 +289,7 @@ export async function barsOf(seconds) {
 
 /** One minute closes from `from` (seconds) to now, oldest first. Coinbase gives 300 at a time and refuses many at once, so
  *  it's one page after another. have: what's already read, so later passes only ask for what's new. */
-export async function minutesSince(from, have = [], gap = 350) {
+export async function minutesSince(from, have = [], gap = 350, coin = 'BTC') {
     const end = Math.floor(Date.now() / 60_000) * 60,
         step = 300 * 60,
         spans = have.length
@@ -302,10 +302,10 @@ export async function minutesSince(from, have = [], gap = 350) {
     for (const [start, stop] of spans)
         for (let to = stop; to > start; to -= step) {
             const iso = s => new Date(s * 1000).toISOString();
-            const response = await fetch(`${CANDLES}&start=${iso(Math.max(start, to - step))}&end=${iso(to - 60)}`, {
-                headers: { 'User-Agent': 'api-check/1.0' },
-                signal: AbortSignal.timeout(8_000)
-            });
+            const response = await fetch(
+                `${CANDLES.replace('BTC', coin)}&start=${iso(Math.max(start, to - step))}&end=${iso(to - 60)}`,
+                { headers: { 'User-Agent': 'api-check/1.0' }, signal: AbortSignal.timeout(8_000) }
+            );
             if (!response.ok) throw new Error(`coinbase candles: ${response.status}`);
             fresh.push(...(await response.json()));
             await new Promise(done => setTimeout(done, gap));

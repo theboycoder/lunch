@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ASSET_LOGO, XLM_LOGO } from "../../constants/config";
+import { coinOf, XLM_LOGO } from "../../constants/config";
 import { BG, BORDER, BRAND, BRAND_TINT, BSOFT, CARD, DIM, GREEN, NIGHT, RED, SF, TEXT } from "../../constants/theme";
 import { haptic } from "../../utils";
 import {
@@ -21,10 +21,11 @@ import { toast, useDock } from "../common/Toast";
 import Sheet from "../layout/Sheet";
 import { callerOf, saleOf, status, tagOf } from "../market/PositionsPanel";
 import { money } from "../social/CallRow";
-import { quiet, signed } from "../agents/AgentCard";
+import { box, quiet, signed } from "../agents/AgentCard";
 import Orb from "../common/Orb";
 import { at, sideOf } from "../perps/Ticket";
-import { gain } from "../perps/Held";
+import { Cell, gain } from "../perps/Held";
+import useWide from "../../hooks/useWide";
 import useXlm, { Live, every } from "../perps/live";
 import Busy, { Usdc } from "../common/Busy";
 import Raised, { kindOf } from "../common/Tag";
@@ -135,6 +136,7 @@ export function useOpen(me, calls, onXlm) {
     close: way => end("perp" + way, () => doPerp({ do: "close", way }))(),
     stop: id => end(id, () => stopCopy(id))(),
     cancel: id => end(id, () => cancelOrder(id))(),
+    unwait: id => end("w" + id, () => doPerp({ do: "cancel", id }))(),
     show,
     setShow,
     ended,
@@ -253,7 +255,7 @@ function Line({ logo, face, part, title, sub, main, tone = TEXT, small, onOpen, 
 }
 
 /** How to end it, right where you see it. */
-function Act({ label, value, run, busy }) {
+function Act({ label, value, run, busy, tight }) {
   return (
     <button
       disabled={!!busy}
@@ -265,8 +267,10 @@ function Act({ label, value, run, busy }) {
         justifyContent: "center",
         gap: 7,
         width: "100%",
-        minHeight: 48,
-        marginBottom: 14,
+        minHeight: tight ? 46 : 48,
+        padding: "0 12px",
+        marginBottom: tight ? 0 : 14,
+        whiteSpace: "nowrap",
         borderRadius: 999,
         background: BRAND_TINT,
         color: BRAND,
@@ -346,7 +350,7 @@ function useRows({ open: all, feed, onRound, onXlm, onAgent, onSell }) {
           made = p.value == null ? null : Math.round((p.value - p.amt) * 100) / 100;
         return {
           key: p.id,
-          logo: ASSET_LOGO,
+          logo: coinOf(p.roundKey).logo,
           face: its?.face,
           part: p.start <= now && left > 0 ? left / ((p.settlesAt - p.start) / 1000) : null,
           title: (
@@ -367,11 +371,21 @@ function useRows({ open: all, feed, onRound, onXlm, onAgent, onSell }) {
             ),
           tone: made !== null ? ink(made) : flat ? TEXT : s.color,
           small: flat ? "" : `Pays ${money(p.toWin)}`,
+          under: its ? whose(its.name) : `${coinOf(p.roundKey).name} round`,
+          cells: [
+            ["Bought at", `${Math.round(p.entryPct)}%`],
+            ["Time left", left > 0 ? clock(left) : "Over"],
+            made !== null
+              ? ["Profit", signed(made), ink(made)]
+              : flat
+                ? ["Pays", money(p.toWin)]
+                : ["Now", s.main, s.color],
+          ],
           act: p.selling
             ? { busy: "Closing it" }
             : p.late
               ? null
-              : made !== null && { label: "Close for", value: p.value, run: () => onSell(p, p.value) },
+              : made !== null && { label: "Close", value: p.value, run: () => onSell(p, p.value) },
           go: () => onRound({ key: p.roundKey, early: p.start > now, start: p.start }),
         };
       }),
@@ -389,10 +403,16 @@ function useRows({ open: all, feed, onRound, onXlm, onAgent, onSell }) {
       tone: ink(p.profit),
       small: `${p.profit < 0 ? "-" : "+"}${Math.abs((p.profit / p.put) * 100).toFixed(1)}%`,
       go: onXlm,
+      under: `${money(Math.round(p.put)).replace(".00", "")} in`,
+      cells: [
+        ["Entry", at(p.entry)],
+        ["Now", at(open.price)],
+        ["Profit", signed(p.profit), ink(p.profit)],
+      ],
       act:
         open.closing === "perp" + p.way
           ? { busy: p.free > now ? `Closing in ${Math.ceil((p.free - now) / 1000)}s` : "Closing it" }
-          : { label: "Close for", value: Math.max(0, p.put + p.profit), run: () => open.close(p.way) },
+          : { label: "Close", value: Math.max(0, p.put + p.profit), run: () => open.close(p.way) },
     })),
     ...open.copies.map(c => {
       const made = Math.round((c.worth + (c.taken ?? 0) - c.budget) * 100) / 100,
@@ -405,7 +425,7 @@ function useRows({ open: all, feed, onRound, onXlm, onAgent, onSell }) {
         face: agent?.face ?? c.agent,
         title: p ? (
           <>
-            {money(p.size).replace(".00", "")} <Way up={p.way > 0}>{sideOf(p.way).toLowerCase()}</Way> on XLM
+            {money(p.size).replace(".00", "")} <Way up={p.way > 0}>{sideOf(p.way)}</Way> on XLM
           </>
         ) : (
           `Copying ${short(c.who ?? "")}`
@@ -425,6 +445,10 @@ function useRows({ open: all, feed, onRound, onXlm, onAgent, onSell }) {
         main: signed(made),
         tone: ink(made),
         small: `Worth ${money(c.worth)}`,
+        cells: [
+          ["Worth", money(c.worth)],
+          ["Profit", signed(made), ink(made)],
+        ],
         go: () => onAgent(c.agent),
         act:
           !c.who || c.agent || c.state === "stopping"
@@ -434,38 +458,137 @@ function useRows({ open: all, feed, onRound, onXlm, onAgent, onSell }) {
               : { label: "Stop agent", run: () => open.stop(c.id) },
       };
     }),
-    ...open.waiting.map(w => ({
-      key: "w" + w.id,
-      logo: XLM_LOGO,
-      title: `${sideOf(w.way)} XLM`,
-      sub: w.late ? "Didn't fill. Take your money back" : <Busy>Placing it</Busy>,
-      main: money(w.margin),
-      small: "Held",
-      go: onXlm,
-    })),
+    ...open.waiting.map(w =>
+      w.at && !w.late
+        ? {
+            key: "w" + w.id,
+            logo: XLM_LOGO,
+            title: (
+              <>
+                <Way up={w.way > 0}>{sideOf(w.way)}</Way> XLM at {at(w.at)}
+              </>
+            ),
+            sub: "Waiting for that price",
+            main: money(w.margin),
+            small: "Limit order",
+            name: (
+              <>
+                <Way up={w.way > 0}>{sideOf(w.way)}</Way> XLM
+              </>
+            ),
+            cells: [
+              ["Opens at", at(w.at)],
+              ["Now", at(open.price)],
+              ["Held", money(w.margin)],
+            ],
+            act:
+              open.closing === "w" + w.id
+                ? { busy: "Taking it back" }
+                : { label: "Cancel it", run: () => open.unwait(w.id) },
+            go: onXlm,
+          }
+        : {
+            key: "w" + w.id,
+            logo: XLM_LOGO,
+            title: `${sideOf(w.way)} XLM`,
+            sub: w.late ? "Didn't fill. Take your money back" : <Busy>Placing it</Busy>,
+            main: money(w.margin),
+            small: "Held",
+            cells: [["Held", money(w.margin)]],
+            go: onXlm,
+          },
+    ),
     ...open.orders.map(o => ({
       key: o.id,
-      logo: ASSET_LOGO,
+      logo: coinOf(o.round).logo,
       title: `${o.side} at ${Math.round(o.maxChance / 100)}% or less`,
       sub: "Waiting for that price",
       main: money(o.amount),
       small: "Limit order",
+      cells: [["Held", money(o.amount)]],
       act: open.closing === o.id ? { busy: "Taking it back" } : { label: "Cancel it", run: () => open.cancel(o.id) },
       go: () => onRound(o.round),
     })),
   ];
 }
 /** Only what's open: one that's waiting for its next trade is on the Agents page, unless this is the only place to stop it. */
-export function OpenList({ most = 99, ...rest }) {
-  return useRows(rest)
-    .filter(r => !r.idle || r.act)
-    .slice(0, most)
-    .map(({ key, go, act, idle, ...r }, i) => (
-      <div key={key}>
-        <Line {...r} first={!i} onOpen={go} />
-        {act && <Act {...act} />}
+export function OpenList({ most = 99, wide, ...rest }) {
+  const rows = useRows(rest)
+      .filter(r => !r.idle || r.act)
+      .slice(0, most),
+    roomy = useWide(1000);
+  if (wide)
+    return (
+      <div style={{ ...box, overflow: "hidden" }}>
+        {rows.map((r, i) => (
+          <Across key={r.key} {...r} first={!i} roomy={roomy} />
+        ))}
       </div>
-    ));
+    );
+  return rows.map(({ key, go, act, idle, ...r }, i) => (
+    <div key={key}>
+      <Line {...r} first={!i} onOpen={go} />
+      {act && <Act {...act} />}
+    </div>
+  ));
+}
+/** One of them on a computer, like a trade under XLM's chart: its numbers in columns and its button at the end. roomy: there's space for all of them, not only the last. */
+function Across({ logo, face, part, title, name, sub, under, cells, act, go, first, roomy }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 14,
+        padding: "0 14px 0 18px",
+        borderTop: first ? "none" : "1px solid " + BSOFT,
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      <button
+        onClick={go}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          flex: 1,
+          minWidth: 0,
+          minHeight: 82,
+          padding: 0,
+          border: "none",
+          background: "none",
+          color: TEXT,
+          fontFamily: SF,
+          textAlign: "left",
+          whiteSpace: "nowrap",
+          cursor: "pointer",
+        }}
+      >
+        <Pic {...{ logo, face, part }} size={40} />
+        <span style={{ flex: roomy ? "0 0 190px" : 1, minWidth: 0 }}>
+          <span style={{ display: "block", fontSize: 16, fontWeight: 650, letterSpacing: "-0.015em" }}>
+            {(roomy && name) || title}
+          </span>
+          <span style={{ display: "block", marginTop: 3, fontSize: 13.5, color: DIM }}>{(roomy && under) || sub}</span>
+        </span>
+        {(roomy
+          ? [
+              ...cells.slice(0, -1),
+              ...Array(3 - cells.length).fill([]),
+              cells.at(-1),
+            ] /* always three, so they line up down the card */
+          : cells.slice(-1)
+        ).map(([k, v, tone], i) => (
+          <span key={i} style={roomy ? { display: "flex", flex: "1 1 0", minWidth: 0 } : { display: "flex" }}>
+            <Cell k={k} ink={tone}>
+              {v}
+            </Cell>
+          </span>
+        ))}
+      </button>
+      <span style={{ display: "flex", flex: "0 0 196px" }}>{act && <Act {...act} tight />}</span>
+    </div>
+  );
 }
 
 /** What you have open, live, along the bottom of every page. A tap slides the whole list up. One thing shows itself; more
@@ -485,15 +608,16 @@ export function OpenBar({ open: all, flat, ...go }) {
     pics = many
       ? [...new Set(rows.map(r => r.logo))].map(logo => ({ logo }))
       : [{ logo: one.logo, face: one.face, part: one.part }];
-  const show = many
-    ? {
-        title: `${rows.length} open`,
-        sub: `${money(inPlay(open))} in play`,
-        main: counted ? signed(Math.round(made * 100) / 100) : "",
-        tone: ink(made),
-        small: "",
-      }
-    : one;
+  const waits = rows.every(r => r.small === "Limit order"),
+    show = many
+      ? {
+          title: `${rows.length} ${waits ? "limits" : "open"}`,
+          sub: waits ? "Waiting for your price" : `${money(inPlay(open))} in play`,
+          main: counted ? signed(Math.round(made * 100) / 100) : "",
+          tone: ink(made),
+          small: "",
+        }
+      : one;
   const line = { display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
   return (
     <button
@@ -501,7 +625,7 @@ export function OpenBar({ open: all, flat, ...go }) {
         haptic.light();
         open.setShow(true);
       }}
-      aria-label={`${rows.length} open. See ${many ? "them" : "it"}`}
+      aria-label={`${rows.length} ${waits ? "waiting" : "open"}. See ${many ? "them" : "it"}`}
       style={{
         display: "flex",
         alignItems: "center",
@@ -685,53 +809,71 @@ export const Today = ({ n, good = GREEN, bad = RED, soft = DIM }) => {
 };
 
 /** The same, as the green card on Home. */
-export function Worth({ onOpen, ...of }) {
+export function Worth({ onOpen, row, ...of }) {
+  // row: what you have open, on its empty side
   const { all, today } = useWorth(of);
   return (
-    <button
-      onClick={onOpen}
-      aria-label="Account value. See your profile"
-      style={{
-        display: "block",
-        width: "100%",
-        marginBottom: 14,
-        padding: "18px 22px 20px",
-        border: "none",
-        borderRadius: 26,
-        background: BRAND,
-        color: "#fff",
-        fontFamily: SF,
-        textAlign: "left",
-        whiteSpace: "nowrap",
-        fontVariantNumeric: "tabular-nums",
-        cursor: "pointer",
-      }}
-    >
-      <span style={{ display: "block", fontSize: 15, color: NIGHT.soft }}>Account value</span>
-      <span style={{ display: "block", fontSize: 46, fontWeight: 760, letterSpacing: "-0.05em", lineHeight: 1.12 }}>
-        <Live value={all} format={money} />
-      </span>
-      <span
+    <div style={{ position: "relative" }}>
+      <button
+        onClick={onOpen}
+        aria-label="Account value. See your profile"
         style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          minHeight: 28,
-          marginTop: 7,
-          fontSize: 15,
-          color: NIGHT.soft,
+          display: "block",
+          width: "100%",
+          marginBottom: 14,
+          padding: "18px 22px 20px",
+          border: "none",
+          borderRadius: 26,
+          background: BRAND,
+          color: "#fff",
+          fontFamily: SF,
+          textAlign: "left",
+          whiteSpace: "nowrap",
+          fontVariantNumeric: "tabular-nums",
+          cursor: "pointer",
         }}
       >
-        {kindOf(today) === "flat" ? (
-          "$0.00 "
-        ) : (
-          <Raised kind={kindOf(today)}>
-            <Live value={today} format={v => signed(Math.round(v * 100) / 100)} />
-          </Raised>
-        )}
-        today
-      </span>
-    </button>
+        <span style={{ display: "block", fontSize: 15, color: NIGHT.soft }}>Account value</span>
+        <span style={{ display: "block", fontSize: 46, fontWeight: 760, letterSpacing: "-0.05em", lineHeight: 1.12 }}>
+          <Live value={all} format={money} />
+        </span>
+        <span
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            minHeight: 28,
+            marginTop: 7,
+            fontSize: 15,
+            color: NIGHT.soft,
+          }}
+        >
+          {kindOf(today) === "flat" ? (
+            "$0.00 "
+          ) : (
+            <Raised kind={kindOf(today)}>
+              <Live value={today} format={v => signed(Math.round(v * 100) / 100)} />
+            </Raised>
+          )}
+          today
+        </span>
+      </button>
+      {row && (
+        <div
+          style={{
+            position: "absolute",
+            right: 20,
+            top: 0,
+            bottom: 14,
+            width: "min(50%, 300px)",
+            display: "flex",
+            alignItems: "center",
+          }}
+        >
+          {row}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -800,13 +942,13 @@ export function Finished({ p, first, pad = "0", onOpen }) {
       }}
     >
       <img
-        src={p.xlm ? XLM_LOGO : ASSET_LOGO}
+        src={p.xlm ? XLM_LOGO : coinOf(p.roundKey).logo}
         alt=""
         style={{ width: 34, height: 34, borderRadius: "50%", flexShrink: 0 }}
       />
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: 15.5, fontWeight: 650, color: TEXT }}>
-          {p.xlm ? p.name : "Bitcoin, " + (p.round || "5 min")}
+          {p.xlm ? p.name : `${coinOf(p.roundKey).name}, ${p.round || "5 min"}`}
         </span>
         <span style={{ display: "block", fontSize: 13.5, color: DIM, marginTop: 2 }}>{said}</span>
       </span>

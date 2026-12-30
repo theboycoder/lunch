@@ -12,7 +12,7 @@ import {
   short,
   who as nameOf,
 } from "../../contracts/api";
-import { ASSET_LOGO, XLM_LOGO } from "../../constants/config";
+import { coinOf, XLM_LOGO } from "../../constants/config";
 import { BRAND, BSOFT, CARD2, DIM, GREEN, RED, SF, TEXT } from "../../constants/theme";
 import { box, Face as Letter, quiet, riding, roundLabel, signed, solid, tone } from "../agents/AgentCard";
 import { ruleFor } from "../agents/plays";
@@ -70,8 +70,8 @@ const Did = ({ title, sub, right, made, first }) => (
 /** How they usually play, in a few words. */
 const leans = (s, r, perps) =>
   (s.long > 0.005 && s.long < 0.995
-    ? `${Math.round(s.long * 100)}% ${perps ? "long" : "Up"}`
-    : `${(r?.closed ?? 0) < 3 ? "" : perps ? "Only goes " : "Only calls "}${perps ? (s.long > 0.5 ? "long" : "short") : s.long > 0.5 ? "Up" : "Down"}`
+    ? `${Math.round(s.long * 100)}% ${perps ? "Long" : "Up"}`
+    : `${(r?.closed ?? 0) < 3 ? "" : perps ? "Only goes " : "Only calls "}${perps ? (s.long > 0.5 ? "Long" : "Short") : s.long > 0.5 ? "Up" : "Down"}`
   ).replace(/^./, l => l.toUpperCase());
 /** Anyone who plays or trades, small enough for a chat: who it is, what they've made and the line it drew, what you can do, the numbers behind it, what's open and what came last.
  *  r: their record (callsRecord and recordOf in the engine's week.js). perps: trades, not calls. children: what you can do. bare: the name is said already. */
@@ -208,7 +208,7 @@ const Title = ({ children }) => (
   </h2>
 );
 /** One bet or trade, plain: the coin, what it was, and what it made. */
-const Line = ({ title, sub, right, made, xlm, first }) => (
+const Line = ({ title, sub, right, made, round, first }) => (
   <div
     style={{
       display: "flex",
@@ -219,7 +219,7 @@ const Line = ({ title, sub, right, made, xlm, first }) => (
     }}
   >
     <img
-      src={xlm ? XLM_LOGO : ASSET_LOGO}
+      src={round ? coinOf(round).logo : XLM_LOGO}
       alt=""
       width={34}
       height={34}
@@ -413,7 +413,7 @@ function Profile({ seed, orb, name, address, what, perps, r, now = [], did = [],
         <>
           <Title>Open now</Title>
           {now.map((o, i) => (
-            <Line key={o.title + i} xlm={perps} first={!i} {...o} />
+            <Line key={o.title + i} first={!i} {...o} />
           ))}
         </>
       )}
@@ -481,6 +481,7 @@ const calls = d => {
     .map(c => ({
       key: c.id ?? c.time,
       t: c.time,
+      round: c.round,
       title: `${c.side} ${usd(c.amount)}`,
       sub: `${roundLabel(c.round)} round, ${c.result === "sold" ? "closed early, " : ""}${ago(c.time)}`,
       made: c.profit,
@@ -490,6 +491,7 @@ const calls = d => {
     now: d.calls
       .filter(riding)
       .map(c => ({
+        round: c.round,
         title: `${c.side} ${usd(c.amount)}`,
         sub: `${roundLabel(c.round)} round, in at ${Math.round(c.chance / 100)}%`,
         right: left(c),
@@ -502,7 +504,6 @@ const calls = d => {
         title: sideOf(l.way) + " on perps",
         sub: `Closed ${ago(l.t)}`,
         made: l.profit,
-        xlm: true,
         rose: l.way * l.profit > 0,
       })),
     ]

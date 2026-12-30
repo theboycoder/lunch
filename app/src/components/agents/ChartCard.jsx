@@ -154,7 +154,6 @@ export default function ChartCard({ k }) {
             name={NAME[coin]}
             candles={{ every: bars.every, bars: list }}
             price={price}
-            levels={[]}
             onHover={setOver}
             fmt={fmt}
             fit={list.length}

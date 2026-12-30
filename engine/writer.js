@@ -89,7 +89,7 @@ days: with study, how many days to keep watching and testing it on new prices, 0
 A running Bitcoin agent can change its round length: write the rule with the new one. If one message asks for a rule on both markets, write the first and say you'll add the other once they ask again. One agent can play both markets, a rule for each. When a running agent is asked for the other market, write that rule and say you'll add it: the one you play now goes on until they stop you.
 
 change: true when this reply comes with a new or changed rule, false when it is only an answer. When false, still fill in the rule; it is ignored.
-reply: short, plain sentences, like a text to a friend. No dashes, no jargon, no lists. With a new or changed rule, one or two sentences, under 28 words: what you'd do and why you like it. A picture right under it already shows the rounds, the leverage, the sizes, take profit and the stops, so leave those numbers out unless they asked for that one. Anything else: one to three sentences, under 45 words.
+reply: short, plain sentences, like a text to a friend. No dashes, no jargon, no lists. A side is always written Long, Short, Up or Down, with a capital. With a new or changed rule, one or two sentences, under 28 words: what you'd do and why you like it. A picture right under it already shows the rounds, the leverage, the sizes, take profit and the stops, so leave those numbers out unless they asked for that one. Anything else: one to three sentences, under 45 words.
 name: a short, fun name for yourself that fits the idea, at most three words, letters and spaces only. Keep the current name unless they ask for another.`;
 
 const maybe = properties => ({
@@ -280,16 +280,53 @@ export function moneyOf(out) {
 export const rethink = (round, most) =>
     `I let you adjust yourself, and I'm away. Look at how your own trades went and at the market now, then decide: keep your ${round === 'xlm' ? 'XLM' : 'Bitcoin'} rule, or change it. Stay on ${round === 'xlm' ? `XLM, at ${most}x or less` : 'the same rounds'}. Change it when something is clearly not working: three or more losses in a row, being down a tenth or more of what you were given, or the market moving hard against the way you trade. Then really adjust: turn around, wait for a moment, or use less leverage.${round === 'xlm' ? ` When a trade is open you can manage it too: trade "exits" with a new win or stop in the rule moves them on it now, and your stop can only move nearer; trade "close" gets out now.` : ''} Keep it when it's working, or when it's only had a loss or two. Keeping it: change false. Changing it: say in one or two sentences what you changed and why. I read it when I'm back, so no questions and no buttons.`;
 
+// The most the AI may cost in a day, for everyone together. Over it the app reads typed ideas itself, as it does with no AI at all.
+// Known limit: counted in memory, so a restart starts the day over. Keep it in the store if lunch ever restarts more than once a day.
+const A_DAY = 1,
+    spent = { day: 0, dollars: 0, calls: 0 };
+/** What one answer cost, in dollars: Haiku 5.5's prices for a million tokens, the instructions cheaper when they were read before. */
+export const costOf = ({
+    input_tokens = 0,
+    cache_creation_input_tokens = 0,
+    cache_read_input_tokens = 0,
+    output_tokens = 0
+} = {}) =>
+    (input_tokens * 0.1 + cache_creation_input_tokens * 0.125 + cache_read_input_tokens * 0.01 + output_tokens * 0.5) /
+    1e6;
+/** Adds an answer to today's bill, and says what the day has come to. */
+export function bill(usage, now = Date.now()) {
+    const day = Math.floor(now / 86_400_000);
+    if (spent.day !== day) Object.assign(spent, { day, dollars: 0, calls: 0 });
+    if (usage) {
+        spent.dollars += costOf(usage);
+        if (++spent.calls % 10 === 0) console.log(`AI today: $${spent.dollars.toFixed(3)} for ${spent.calls} answers`);
+    }
+    return spent.dollars;
+}
+
 let client;
 // One request to Claude. Throws { status: 503 } when this server has no way to reach it.
 const OFF = "I can't read typed ideas on this server yet. Tap one of the ideas below and we'll build from there.";
-export async function claude(params) {
+export async function claude({ system, ...params }) {
+    if (bill() >= A_DAY)
+        throw Object.assign(
+            fail(503, "I've talked a lot today. Tap one of the ideas below, or try me again tomorrow."),
+            { noAI: true }
+        );
     // One for everybody, also when several ask at once: two signing in at the same moment turn each other away.
     const own = (client ??= import('@anthropic-ai/sdk').then(({ default: Anthropic }) => new Anthropic()));
     let response;
     try {
         // Haiku: quick, and cheap enough to talk to all day. It has no server-side fallback, so a refusal is answered below. Its thinking counts towards max_tokens.
-        response = await (await own).messages.create({ model: 'claude-haiku-5-5', max_tokens: 4000, ...params });
+        response = await (
+            await own
+        ).messages.create({
+            model: 'claude-haiku-5-5',
+            max_tokens: 4000,
+            ...params,
+            system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }]
+        }); // the instructions are the same every time, and most of what's sent
+        bill(response.usage);
     } catch (error) {
         // No status at all is the SDK finding no sign-in, before anything was sent. Out of credit is the same to a player: the app reads them itself.
         if (

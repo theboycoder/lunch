@@ -5,7 +5,7 @@ import Busy from "../common/Busy";
 import { useState } from "react";
 import { toast } from "../common/Toast";
 import { BRAND, BRAND_TINT, CARD, CARD2, BORDER, TEXT, MUTED, DIM, GREEN, SF } from "../../constants/theme";
-import { ROUNDS } from "../../constants/config";
+import { AGENT_ROUNDS, ROUNDS } from "../../constants/config";
 import { getMe, makeAgent } from "../../contracts/api";
 import { money } from "../social/CallRow";
 import Segmented from "../common/Segmented";
@@ -24,7 +24,7 @@ const field = {
 };
 const label = { fontSize: 13, fontWeight: 600, color: DIM, margin: "16px 0 8px", display: "block" };
 const STAKES = [1, 5, 10]; // USDC a call
-const ROUND_OPTIONS = ROUNDS.map(r => [r.key, r.label]);
+const ROUND_OPTIONS = AGENT_ROUNDS.map(r => [r.key, r.label]);
 const CODE_SHARE = 100;
 const date = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 

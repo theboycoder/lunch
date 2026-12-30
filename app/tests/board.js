@@ -40,4 +40,6 @@ assert.equal(
   "XLM and Bitcoin's hourly round are on your board.",
 );
 assert.equal(pinSays({ off: true, pins: [now] }), "This strategy is off your board.");
+assert.equal(ids("put hype 15 min on my board"), "+hype15m");
+assert.equal(ids("add hype to my board"), "+hype5m");
 console.log("board: all checks pass");

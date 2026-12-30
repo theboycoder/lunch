@@ -128,7 +128,8 @@ function levels(rule, bars, n = bars.length) {
     }
     return { long: rule.only === 'short' ? null : long, short: rule.only === 'long' ? null : short };
 }
-const sideName = way => (way > 0 ? 'long' : 'short');
+const sideName = way => (way > 0 ? 'long' : 'short'),
+    Named = side => (side === 'long' ? 'Long' : 'Short'); // the second is how people read it
 const always = rule => (rule.side === 'up' ? 1 : rule.side === 'down' ? -1 : 0);
 const rises = (rule, way) => way > 0 === (rule.side !== 'dip'); // the price has to come up to the level, or down to it
 /** What it wants at this price, of what it watches: 1 for long, -1 for short, 0 to wait. */
@@ -219,19 +220,19 @@ export function waiting(rule, bars, price, { now = Date.now(), after = 0, held =
     const hour = Math.floor(now / 1000 / HOUR) * HOUR,
         left = Math.ceil((hour + HOUR - now / 1000) / 60);
     if (hour <= after) return `Just closed one. Looks again in ${left} minute${left === 1 ? '' : 's'}`;
-    if (always(rule)) return `Going ${rule.side === 'up' ? 'long' : 'short'}`;
+    if (always(rule)) return `Going ${rule.side === 'up' ? 'Long' : 'Short'}`;
     if (rule.side === 'paid') {
         const { way, day } = payOf(carry),
             go = wants(rule, bars, price, carry);
         return go
-            ? `Going ${sideName(go)}`
-            : `Waiting for ${rule.only ? rule.only + 's' : 'a side'} to get paid ${pct(rule.move)} a day. ${way ? `${way > 0 ? 'Longs' : 'Shorts'} get ${pct(day)} now` : 'Nobody gets paid now'}`;
+            ? `Going ${Named(sideName(go))}`
+            : `Waiting for ${rule.only ? Named(rule.only) + 's' : 'a side'} to get paid ${pct(rule.move)} a day. ${way ? `${way > 0 ? 'Longs' : 'Shorts'} get ${pct(day)} now` : 'Nobody gets paid now'}`;
     }
     const go = levels(rule, bars),
         at = rule.watch ? btc : price;
     if (!go || bars.length <= rule.look || !(at > 0)) return 'Reading past prices';
     const way = wants(rule, bars, at);
-    if (way) return `Going ${sideName(way)}`;
+    if (way) return `Going ${Named(sideName(way))}`;
     if (rule.side === 'break') {
         const usd = n => '$' + (rule.watch ? Math.round(n).toLocaleString('en-US') : n.toFixed(4)),
             over = go.long && `pass ${usd(go.long)}`,
@@ -299,7 +300,7 @@ export function tells(text) {
 /** What a rule that doesn't trade right away waits for: "a 4.5% drop in 6 hours", "Bitcoin to drop 1% in an hour". */
 export const waitsFor = r =>
     r.side === 'paid'
-        ? `${r.only ? r.only + 's' : 'a side'} to get paid ${pct(r.move)} a day`
+        ? `${r.only ? Named(r.only) + 's' : 'a side'} to get paid ${pct(r.move)} a day`
         : r.watch && r.only && r.side !== 'break'
           ? `Bitcoin to ${moveOf(r)} ${pct(r.move)} in ${span(r.look)}`
           : r.side === 'break'
@@ -548,16 +549,16 @@ export function describePerp(r) {
                 ? `Goes against a ${pct(r.move)} Bitcoin move in ${span(r.look)}`
                 : `Bets a ${pct(r.move)} move in ${span(r.look)} turns back`,
             break: `Follows a new ${b}high or low in ${span(r.look)}`,
-            up: 'Always long',
-            down: 'Always short',
-            paid: r.only ? `Goes ${r.only} while it gets paid` : 'Goes with the side that gets paid'
+            up: 'Always Long',
+            down: 'Always Short',
+            paid: r.only ? `Goes ${Named(r.only)} while it gets paid` : 'Goes with the side that gets paid'
         }[r.side],
         one =
             r.only &&
             r.side !== 'paid' &&
             (r.side === 'break'
-                ? `Goes ${r.only} on a new ${b}${r.only === 'long' ? 'high' : 'low'} in ${span(r.look)}`
-                : `Goes ${r.only} after ${b ? `Bitcoin ${moveOf(r)}s ${pct(r.move)}` : `a ${pct(r.move)} ${moveOf(r)}`} in ${span(r.look)}`);
+                ? `Goes ${Named(r.only)} on a new ${b}${r.only === 'long' ? 'high' : 'low'} in ${span(r.look)}`
+                : `Goes ${Named(r.only)} after ${b ? `Bitcoin ${moveOf(r)}s ${pct(r.move)}` : `a ${pct(r.move)} ${moveOf(r)}`} in ${span(r.look)}`);
     return [
         { k: 'side', text: one || when },
         { k: 'boost', text: `${r.boost}x` },
@@ -1034,7 +1035,7 @@ export class Perps {
     }
 
     /** A transaction for your wallet to sign: open or close. */
-    async make(address, { do: what, way, margin, boost, amount, id, stop, win } = {}) {
+    async make(address, { do: what, way, margin, boost, amount, id, stop, win, at } = {}) {
         if (what === 'collect') return this.#zenex.collect(address);
         if (what === 'cancel') {
             if (!Number.isInteger(id)) fail('which order?');
@@ -1063,13 +1064,21 @@ export class Perps {
         if (boost > mostBoost(margin, test)) fail(`$${margin} can use up to ${mostBoost(margin, test)}x`);
         if (margin * boost > test.biggest)
             fail(`The biggest trade is $${test.biggest.toLocaleString('en-US')}. Put in less, or use less leverage`);
-        const { out } = position({ way, price, margin, boost }, test);
+        // A limit: it gets in once the price is as good as `at`, so it's below the price for a long and above it for a short.
+        if (at != null) {
+            if (!(typeof at === 'number' && at > price * 0.2 && at < price * 5 && (price - at) * way > 0))
+                fail(`Your price has to be ${way > 0 ? 'under' : 'over'} the price now`);
+            if (stop != null || win != null) fail('Set take profit and stop loss once it opens');
+            if ((await this.#zenex.mine(address)).waiting.filter(w => w.at).length >= 5)
+                fail('You have 5 limits waiting. Cancel one first');
+        }
+        const { out } = position({ way, price: at ?? price, margin, boost }, test);
         if (stop && (stop - out) * way <= 0) fail('That stop is past your liquidation price');
         if (margin * boost > test.room[way > 0 ? 'up' : 'down'])
             fail(
-                `There's only room for $${Math.floor(test.room[way > 0 ? 'up' : 'down'])} more ${way > 0 ? 'long' : 'short'}`
+                `There's only room for $${Math.floor(test.room[way > 0 ? 'up' : 'down'])} more ${way > 0 ? 'Long' : 'Short'}`
             );
-        return this.#zenex.open(address, { way, margin, boost, stop, win });
+        return this.#zenex.open(address, { way, margin, boost, stop, win, at });
     }
 
     async send(address, { xdr } = {}) {

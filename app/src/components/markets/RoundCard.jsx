@@ -1,6 +1,6 @@
 import { motion } from "motion/react";
 import { CARD, CARD2, BORDER, TEXT, MUTED, GREEN, RED, SF } from "../../constants/theme";
-import { ASSET_LOGO } from "../../constants/config";
+import { coinOf } from "../../constants/config";
 import { pad, fmtT } from "../../utils";
 import { oddsOf } from "../../hooks/useLive";
 import RoundDial from "../market/RoundDial";
@@ -50,7 +50,7 @@ export function roundNow(r, price, now, engine) {
   };
 }
 
-/** What a round's chart draws: BTC's own price, the one the page says is Now. from: how far back to show. */
+/** What a round's chart draws: its coin's own price, the one the page says is Now. from: how far back to show. */
 export const lineOf = (data, from) => {
   // The chart draws 300 points, so a long round is thinned to fit the whole of it. By the clock, so the ones kept don't change every second.
   const all = data.filter(p => p.t >= from),
@@ -72,7 +72,8 @@ const passed = {};
 
 /** The round a card offers: the running one, or the next once the running one stops taking calls. Adds its small chart.
  *  mine: when the rounds you have money in started. Those stay until they're over. */
-export function liveRound(r, data, price, now, engine, mine) {
+export function liveRound(r, coins, now, engine, mine) {
+  const { data, price } = coins[coinOf(r.key).id];
   let round = roundNow(r, price, now, engine);
   if (round.shut && !round.pending && !round.early) passed[r.key] = round.start;
   if (engine?.next && passed[r.key] === round.start && !mine?.includes(round.start))
@@ -133,7 +134,8 @@ function Side({ label, pct, color, known }) {
   );
 }
 
-export function Spark({ pts, up, quiet, w = 96, h = 30 }) {
+export function Spark({ pts, up, quiet, w = 96, h = 30, fill }) {
+  // fill: as big as what it's in
   if (pts.length < 2) return null;
   const lo = Math.min(...pts),
     hi = Math.max(...pts);
@@ -147,9 +149,17 @@ export function Spark({ pts, up, quiet, w = 96, h = 30 }) {
     )
     .join("");
   return (
-    <svg width={w} height={h} style={{ display: "block" }} aria-hidden>
+    <svg
+      width={w}
+      height={h}
+      viewBox={fill ? `0 0 ${w} ${h}` : undefined}
+      preserveAspectRatio="none"
+      style={{ display: "block", ...(fill && { width: "100%", height: "100%" }) }}
+      aria-hidden
+    >
       <path
         d={d}
+        vectorEffect="non-scaling-stroke"
         fill="none"
         stroke={quiet ? "#b4b4bd" : up ? GREEN : RED}
         strokeWidth="1.75"
@@ -161,7 +171,7 @@ export function Spark({ pts, up, quiet, w = 96, h = 30 }) {
 }
 
 /** The live round card used on Markets and under a market as a related market. */
-export default function RoundCard({ r, onClick, whole }) {
+export default function RoundCard({ r, onClick }) {
   return (
     <motion.button
       onClick={onClick}
@@ -169,7 +179,6 @@ export default function RoundCard({ r, onClick, whole }) {
       style={{
         textAlign: "left",
         padding: 22,
-        gridColumn: whole ? "1 / -1" : undefined,
         borderRadius: 26,
         border: "1px solid " + BORDER,
         background: CARD,
@@ -182,9 +191,11 @@ export default function RoundCard({ r, onClick, whole }) {
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <img src={ASSET_LOGO} alt="" style={{ width: 36, height: 36, borderRadius: "50%" }} />
+        <img src={coinOf(r.key).logo} alt="" style={{ width: 36, height: 36, borderRadius: "50%" }} />
         <span style={{ flex: 1, minWidth: 0 }}>
-          <span style={{ display: "block", fontSize: 17, fontWeight: 600, color: TEXT }}>{r.name}</span>
+          <span style={{ display: "block", fontSize: 17, fontWeight: 600, color: TEXT }}>
+            {coinOf(r.key).id} {r.label}
+          </span>
           <span
             style={{
               display: "block",

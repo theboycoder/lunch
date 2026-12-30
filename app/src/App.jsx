@@ -2,7 +2,7 @@ import { useCallback, useState, useEffect, useMemo, useRef } from "react";
 
 // Constants
 import { BG, CARD, CARD2, BORDER, TEXT, DIM, SF } from "./constants/theme";
-import { ASSET_LOGO, ROUNDS, SOON } from "./constants/config";
+import { AGENT_ROUNDS, coinOf, ROUNDS, SOON } from "./constants/config";
 import PerpsView from "./components/perps/PerpsView";
 import OpenSheet, { OpenBar, OpenDock, useOpen } from "./components/open/Open";
 import ExploreView from "./components/explore/ExploreView";
@@ -96,23 +96,24 @@ export default function App() {
 
   // ── Core hooks ──
   const priceStream = usePriceStream();
-  const { chartData, price } = priceStream;
+  const { coins, chartData, price } = priceStream;
 
   const walletState = useWallet();
   const { wallet, connect, disconnect } = walletState;
 
   const [roundKey, setRoundKey] = useState(ROUNDS[0].key);
   const round = ROUNDS.find(r => r.key === roundKey);
+  const its = coins[coinOf(roundKey).id]; // the coin it's on: its line and its price now
   const live = useLive(walletState);
   priceIs(price); // so "moved $40" in a chat is counted from today's price
-  const feed = { rounds: live.rounds, price, data: chartData }; // what an agent's open call is drawn from
+  const feed = { rounds: live.rounds, price, data: chartData, coins }; // what an agent's open call is drawn from
   // The round on the page: the running one, or the next if that's the one picked. It's followed by its start time, so
   // when it starts the page stays with it.
   const [picked, setPicked] = useState(null);
   const running = live.rounds[roundKey],
     upcoming = running?.next;
   const engineRound = upcoming && upcoming.open === picked ? upcoming : running;
-  const [yPct, nPct] = oddsOf(engineRound, price);
+  const [yPct, nPct] = oddsOf(engineRound, its.price);
   const { side, setSide, orderType, setOrderType, amt, setAmt, positions, closedPositions, doTrade, placing, sell } =
     useTrading(priceStream, walletState, live, engineRound);
 
@@ -122,9 +123,9 @@ export default function App() {
     return () => clearInterval(t);
   }, []); // the clocks go on when no price comes in
 
-  const view = roundNow(round, price, Date.now(), engineRound);
+  const view = roundNow(round, its.price, Date.now(), engineRound);
   // Two rounds of a length can take calls at once, the running one and the next. The page lists whichever it isn't showing.
-  const other = upcoming && roundNow(round, price, Date.now(), engineRound === upcoming ? running : upcoming);
+  const other = upcoming && roundNow(round, its.price, Date.now(), engineRound === upcoming ? running : upcoming);
   const landed = useLanding(view.start, view.landing);
   useEffect(() => {
     if (landed && activeView === "market") sfxOpen();
@@ -272,8 +273,8 @@ export default function App() {
     chartRange === "30s"
       ? Date.now() - 30000
       : sinceOf(view.early || !view.open ? Date.now() - 30000 : view.start, positions, view);
-  const chartIn = useMemo(() => lineOf(chartData, chartCut), [chartData, view.start, view.early, chartRange]);
-  const chartView = chartIn.length > 1 ? chartIn : chartData.slice(-30);
+  const chartIn = useMemo(() => lineOf(its.data, chartCut), [its.data, view.start, view.early, chartRange]);
+  const chartView = chartIn.length > 1 ? chartIn : its.data.slice(-30);
 
   // Trade a round length. Its price to beat is the price when its current window opened.
   // which: a round length, or the round a card shows (that one opens, running or next).
@@ -382,7 +383,7 @@ export default function App() {
   );
   const shown =
     activeView === "xlm"
-      ? openNow.perps.length
+      ? openNow.perps.length + openNow.waiting.length
       : activeView === "market"
         ? callSeen && openNow.calls.filter(c => c.roundKey === roundKey).length
         : 0;
@@ -395,8 +396,12 @@ export default function App() {
   const barred = !topped,
     dock = barred && openNow.count > 0 && openNow.count > shown,
     roomy = useWide(860);
-  const inRow = !mobile && (activeView === "market" || (activeView === "xlm" && roomy)),
-    row = inRow && dock && <OpenBar flat open={openNow} {...openGo} />; // on a computer, a market's own page keeps it in the row at its top: floating, it was over the chart's buttons
+  const inRow =
+      !mobile &&
+      (activeView === "market" ||
+        (activeView === "xlm" && roomy) ||
+        (activeView === "home" && roomy && walletState.me?.cash != null && !walletState.signingIn)),
+    row = inRow && dock && <OpenBar flat open={openNow} {...openGo} />; // on a computer, a market's own page keeps it in the row at its top and Home beside what you have: floating, it was over their buttons
   // ── Trade props bundle (passed to TradeForm + Drawer) ──
   const tradeProps = {
     side,
@@ -425,12 +430,12 @@ export default function App() {
     usdcBalance: walletState.me?.cash ?? 0,
     me: walletState.me,
     onMe: walletState.setMe,
-    fee: (s, amount) => feeOf(engineRound, s, amount, chanceOf(engineRound, price)),
-    quote: (s, amount) => quote(engineRound, s, amount, chanceOf(engineRound, price)),
+    fee: (s, amount) => feeOf(engineRound, s, amount, chanceOf(engineRound, its.price)),
+    quote: (s, amount) => quote(engineRound, s, amount, chanceOf(engineRound, its.price)),
     atMost: (percent, amount) => atMost(engineRound, percent, amount),
-    costs: s => engineRound && costOf(engineRound, s, chanceOf(engineRound, price)),
+    costs: s => engineRound && costOf(engineRound, s, chanceOf(engineRound, its.price)),
     onAutopilot:
-      SOON.agents || (mobile && !tall)
+      SOON.agents || !AGENT_ROUNDS.includes(round) || (mobile && !tall)
         ? undefined
         : () => {
             setDrawer(false);
@@ -524,14 +529,7 @@ export default function App() {
                   onLook={kind => setLooks("look:" + (kind ?? ""))}
                   onBook={k => setLooks("book:" + (k ?? ""))}
                   play={
-                    <PlayNow
-                      data={chartData}
-                      price={price}
-                      rounds={live.rounds}
-                      mobile={!full}
-                      onEnter={openRound}
-                      onXlm={openXlm}
-                    />
+                    <PlayNow coins={coins} rounds={live.rounds} mobile={!full} onEnter={openRound} onXlm={openXlm} />
                   }
                   signIn={<AccountPanel walletState={walletState} />}
                 />
@@ -595,6 +593,7 @@ export default function App() {
 
             {activeView === "home" && (
               <HomeView
+                row={row}
                 posters={posters}
                 onPack={() => setLooks("pack")}
                 onBoard={() => openBoard()}
@@ -615,8 +614,7 @@ export default function App() {
                   if (id) showAgent(id);
                   setActiveView("agents");
                 }}
-                data={chartData}
-                price={price}
+                coins={coins}
                 rounds={live.rounds}
                 mobile={mobile}
                 me={walletState.me}
@@ -681,8 +679,7 @@ export default function App() {
             )}
             {activeView === "markets" && (
               <MarketsView
-                data={chartData}
-                price={price}
+                coins={coins}
                 rounds={live.rounds}
                 mobile={mobile}
                 onEnter={openRound}
@@ -704,8 +701,7 @@ export default function App() {
                 code={betCode}
                 walletState={walletState}
                 live={live}
-                price={price}
-                data={chartData}
+                coins={coins}
                 positions={positions}
                 doTrade={doTrade}
                 mobile={mobile}
@@ -787,7 +783,7 @@ export default function App() {
                       }),
                     }}
                   >
-                    <MarketHead logo={ASSET_LOGO} r={view} price={price} mobile={mobile} />
+                    <MarketHead r={view} price={its.price} mobile={mobile} />
                     <div style={{ height: mobile ? 14 : 20 }} />
                     <div
                       className="chart-wrap"
@@ -799,10 +795,10 @@ export default function App() {
                     >
                       <LiveChart
                         calls={callsOn(positions, view)}
-                        now={price}
+                        now={its.price}
                         data={chartView}
                         openPrice={view.open}
-                        logoB64={ASSET_LOGO}
+                        logoB64={coinOf(roundKey).logo}
                         quiet
                       />
                     </div>
@@ -837,10 +833,10 @@ export default function App() {
                     </div>
                     <Reveal show={rules}>
                       <div style={{ paddingTop: 14, fontSize: 14.5, lineHeight: 1.55, color: DIM }}>
-                        <b style={{ color: TEXT, fontWeight: 650 }}>Up</b> wins if BTC ends above the price to beat.{" "}
-                        <b style={{ color: TEXT, fontWeight: 650 }}>Down</b> wins if it ends below. A tie pays each side
-                        half. Both prices are BTC's last trade on Coinbase, at the second the round starts and the
-                        second it ends.
+                        <b style={{ color: TEXT, fontWeight: 650 }}>Up</b> wins if {coinOf(roundKey).id} ends above the
+                        price to beat. <b style={{ color: TEXT, fontWeight: 650 }}>Down</b> wins if it ends below. A tie
+                        pays each side half. Both prices are {coinOf(roundKey).id}'s last trade on Coinbase, at the
+                        second the round starts and the second it ends.
                       </div>
                     </Reveal>
                   </div>
@@ -885,19 +881,23 @@ export default function App() {
                       display: "grid",
                       gridTemplateColumns: mobile
                         ? "repeat(auto-fill, minmax(min(100%, 260px), 1fr))"
-                        : "repeat(auto-fit, minmax(260px, 1fr))",
+                        : "repeat(2, minmax(0, 1fr))",
                       gap: 14,
                     }}
                   >
                     {other && other.key !== roundKey && <RoundCard r={other} onClick={() => openRound(other)} />}
-                    {ROUNDS.filter(r => r.key !== roundKey).map((r, i) => (
-                      <RoundCard
-                        key={r.key}
-                        i={i}
-                        r={liveRound(r, chartData, price, Date.now(), live.rounds[r.key])}
-                        onClick={() => openRound(liveRound(r, chartData, price, Date.now(), live.rounds[r.key]))}
-                      />
-                    ))}
+                    {[...ROUNDS]
+                      .filter(r => r.key !== roundKey)
+                      .sort((a, b) => (b.coin === round.coin) - (a.coin === round.coin))
+                      .slice(0, other && other.key !== roundKey ? 3 : 4)
+                      .map((r, i) => (
+                        <RoundCard
+                          key={r.key}
+                          i={i}
+                          r={liveRound(r, coins, Date.now(), live.rounds[r.key])}
+                          onClick={() => openRound(liveRound(r, coins, Date.now(), live.rounds[r.key]))}
+                        />
+                      ))}
                   </div>
                 </div>
                 {!mobile && (
@@ -1048,8 +1048,15 @@ export default function App() {
             line={
               live.result.line ??
               (live.result.early
-                ? pathOf(chartData, live.result.open, live.result.early)
-                : [...pathOf(chartData, live.result.open, live.result.close), [live.result.close, live.result.ended]])
+                ? pathOf(coins[live.result.coin?.toUpperCase() ?? "BTC"].data, live.result.open, live.result.early)
+                : [
+                    ...pathOf(
+                      coins[live.result.coin?.toUpperCase() ?? "BTC"].data,
+                      live.result.open,
+                      live.result.close,
+                    ),
+                    [live.result.close, live.result.ended],
+                  ])
             }
           />
         )}

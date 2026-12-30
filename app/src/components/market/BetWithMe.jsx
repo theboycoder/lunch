@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ASSET_LOGO, ROUNDS } from "../../constants/config";
+import { coinOf, ROUNDS } from "../../constants/config";
 import { BG, BORDER, BRAND, BRAND_TINT, CARD, CARD2, DIM, GREEN, NIGHT, RED, SF, TEXT } from "../../constants/theme";
 import { forCalls, getDuel, getMe, joinDuel, makeDuel } from "../../contracts/api";
 import { GUEST_WALLET } from "../../contracts/wallet";
@@ -48,11 +48,11 @@ const nameOf = (p, me) => (p.address === me ? "You" : (p.name ?? p.address.slice
 /** Sends the link to a round you're on. */
 export const send = (d, me, phone, quiet) => {
   const mine = d.people.find(p => p.address === me),
-    side = (mine ?? d.people[0]).side.toLowerCase();
+    side = (mine ?? d.people[0]).side;
   return share(
     {
       title: "Bet with me",
-      text: mine ? `Bet you ${whole(mine.put)} Bitcoin goes ${side}` : undefined,
+      text: mine ? `Bet you ${whole(mine.put)} ${coinOf(d.round).name} goes ${side}` : undefined,
       url: `${location.origin}/b/${d.code}`,
     },
     phone,
@@ -130,8 +130,7 @@ export default function BetWithMe({
   code,
   walletState,
   live,
-  price,
-  data,
+  coins,
   positions,
   doTrade,
   mobile,
@@ -162,6 +161,8 @@ export default function BetWithMe({
 
   const now = Date.now(),
     len = ROUNDS.find(r => r.key === d?.round),
+    { id, name: coin, logo } = coinOf(d?.round),
+    { data, price } = coins[id],
     running = live.rounds[d?.round],
     both = [running, running?.next].filter(r => r?.question),
     theirs = both.find(r => r.question === d?.question);
@@ -487,12 +488,7 @@ export default function BetWithMe({
         }}
       >
         {view && (
-          <LiveChart
-            data={line.length > 1 ? line : data.slice(-30)}
-            openPrice={view.open}
-            now={price}
-            logoB64={ASSET_LOGO}
-          />
+          <LiveChart data={line.length > 1 ? line : data.slice(-30)} openPrice={view.open} now={price} logoB64={logo} />
         )}
       </div>
     );
@@ -500,11 +496,12 @@ export default function BetWithMe({
     <h1 style={{ ...title, textAlign: wide ? "left" : "center" }}>
       {view.early ? (
         <>
-          Will Bitcoin go up from <span style={{ whiteSpace: "nowrap" }}>{times(view)}?</span>
+          Will {coin} go up from <span style={{ whiteSpace: "nowrap" }}>{times(view)}?</span>
         </>
       ) : view.open ? (
         <>
-          Will Bitcoin be above <span style={{ whiteSpace: "nowrap" }}>{whole(view.open)}</span>{" "}
+          Will {coin} be above{" "}
+          <span style={{ whiteSpace: "nowrap" }}>{id === "BTC" ? whole(view.open) : money(view.open)}</span>{" "}
           <span style={{ whiteSpace: "nowrap" }}>at {at(shows.close)}?</span>
         </>
       ) : (

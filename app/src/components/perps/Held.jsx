@@ -1,17 +1,15 @@
 import { useEffect, useState } from "react";
-import { BSOFT, RED, BRAND, CARD2, DIM, TEXT } from "../../constants/theme";
-import { solid, quiet, signed, tone } from "../agents/AgentCard";
-import Busy, { Usdc } from "../common/Busy";
+import { BRAND, BRAND_TINT, BSOFT, CARD2, DIM, RED, TEXT } from "../../constants/theme";
+import { box, solid, quiet, signed, tone } from "../agents/AgentCard";
+import Busy from "../common/Busy";
 import { money } from "../social/CallRow";
 import useWide from "../../hooks/useWide";
 import InfoTip from "../common/InfoTip";
 import Reveal from "../common/Reveal";
-import ExitPick from "./ExitPick";
-import { nice } from "./exits";
 import { Live } from "./live";
-import { Move, Side } from "./People";
-import { EXITS, Exits, Fact, Foot, Pages, Shut, Step, pill } from "./Quick";
-import { at, holding, Rows, usd } from "./Ticket";
+import { Side } from "./People";
+import { EXITS } from "./Quick";
+import { at, holding, sideOf, usd } from "./Ticket";
 import { XLM_LOGO } from "../../constants/config";
 
 /** The two things you do with an open trade. No onAdd: just closing it, small, at the end of its row. bar: they're along the bottom of the page, in reach wherever you've scrolled to. */
@@ -32,10 +30,9 @@ export function EndIt({ t, value, old, busy, mobile, onAdd, onClose, bar }) {
   ) : old ? (
     "Close it"
   ) : (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-      Close for {onAdd && !(bar && long) && <Usdc size={tight ? 17 : 19} />}
-      <Live value={Math.max(0, t.put + value)} format={money} />
-    </span>
+    <>
+      Close <Live value={Math.max(0, t.put + value)} format={money} />
+    </>
   );
   if (!onAdd)
     return (
@@ -74,7 +71,7 @@ export function EndIt({ t, value, old, busy, mobile, onAdd, onClose, bar }) {
             color: TEXT,
           }}
         >
-          Add more
+          Add
         </button>
         <button
           disabled={!!busy}
@@ -101,6 +98,8 @@ export function EndIt({ t, value, old, busy, mobile, onAdd, onClose, bar }) {
   );
 }
 
+/** What a take profit or stop loss comes to, as the amount you set: the fees move it a cent or two after. */
+export const near = n => (Math.abs(n) < 4 ? Math.round(n * 100) / 100 : Math.round(n * 2) / 2);
 export const Cell = ({ k, ink = TEXT, children }) => (
   <span style={{ flex: "1 1 0", minWidth: 0, whiteSpace: "nowrap" }}>
     <span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 13.5, color: DIM }}>{k}</span>
@@ -146,7 +145,7 @@ export function HeldRow({ t, value, look, old, busy, first, onExit, onClose }) {
           XLM
           <Side way={t.way} boost={t.boost} />
         </span>
-        <span style={{ display: "block", marginTop: 3, fontSize: 13.5, color: DIM }}>{money(t.put)} in</span>
+        <span style={{ display: "block", marginTop: 3, fontSize: 13.5, color: DIM }}>{usd(Math.round(t.put))} in</span>
       </span>
       {room && <Cell k={many ? "Average" : "Entry"}>{at(t.entry)}</Cell>}
       <Cell k="Liquidation" ink={RED}>
@@ -157,7 +156,7 @@ export function HeldRow({ t, value, look, old, busy, first, onExit, onClose }) {
           key={k}
           className="soft"
           disabled={!!busy}
-          aria-label={`${t[k] ? "Change" : "Add"} ${name.toLowerCase()}`}
+          aria-label={`${t[k] ? "Change" : "Set"} ${name.toLowerCase()}`}
           onClick={() => onExit(k)}
           style={{
             flex: "1 1 0",
@@ -174,7 +173,21 @@ export function HeldRow({ t, value, look, old, busy, first, onExit, onClose }) {
           }}
         >
           <Cell k={name} ink={t[k] ? tone(gain(t, t[k])) : BRAND}>
-            {t[k] ? signed(gain(t, t[k])).replace(".00", "") : "+ Add"}
+            {t[k] ? (
+              signed(near(gain(t, t[k]))).replace(".00", "")
+            ) : (
+              <span
+                style={{
+                  display: "inline-block",
+                  margin: "-2px 0 -2px -2px",
+                  padding: "2px 12px",
+                  borderRadius: 999,
+                  background: BRAND_TINT,
+                }}
+              >
+                Set
+              </span>
+            )}
           </Cell>
         </button>
       ))}
@@ -196,142 +209,77 @@ export function HeldRow({ t, value, look, old, busy, first, onExit, onClose }) {
   );
 }
 
-/** What you have open: add to it, close it, and where it gets out by itself. Its profit is the big number over the chart.
- *  moved: exits you're setting that aren't on the trade yet. outs: { win, stop }, each { at, side }, as on the ticket. onShut: it's on a sheet. */
-export default function Held({
-  t,
-  value,
-  look,
-  old,
-  moved,
-  outs,
-  onMove,
-  onSave,
-  onClose,
-  onAdd,
-  onShut,
-  busy,
-  mobile,
-}) {
-  const [saving, setSaving] = useState("");
-  const fees = Math.max(0, t.way * t.size * (t.seenAt / t.entry - 1) - t.profit),
-    carry = t.size * look.rules.carry[t.way > 0 ? "up" : "down"] * 24,
-    buys = t.buys ?? [];
-  const step = Object.keys(moved ?? {})
-      .filter(k => k in outs)
-      .at(-1),
-    name = EXITS.find(([k]) => k === step)?.[1]; // the one you're setting, or whose line you just dragged
-  const save = price => {
-      setSaving(price ? "set" : "off");
-      onSave({ [step]: price }, name, step);
-    },
-    says = (id, words) => (busy && saving === id ? <Busy>{busy}</Busy> : words);
-  if (step)
-    return (
-      <Pages at={step}>
-        <Step
-          name={name}
-          onBack={() => onMove(step)}
-          action={
-            t[step] && (
-              <button disabled={!!busy} onClick={() => save(null)} style={pill}>
-                {says("off", "Remove")}
-              </button>
-            )
-          }
-        >
-          <ExitPick
-            name={name}
-            put={t.put}
-            side={outs[step].side}
-            at={outs[step].at}
-            onPick={pick => onMove(step, pick)}
-          />
-          <Foot top={6}>
-            <button
-              disabled={!!busy}
-              onClick={() => save(outs[step].at)}
-              style={{
-                ...solid,
-                width: "100%",
-                minHeight: 56,
-                borderRadius: 999,
-                fontSize: 17,
-                fontWeight: 700,
-                background: BRAND,
-              }}
-            >
-              {says("set", `Set ${name.toLowerCase()}`)}
-            </button>
-          </Foot>
-        </Step>
-      </Pages>
-    );
-  const added = buys.length > 1 && (
-      <div style={{ borderRadius: 16, background: CARD2, padding: "8px 14px", margin: "4px 0 12px" }}>
-        <Rows rows={buys.map((b, i) => [`${i ? "Added" : "First"} ${usd(b.size)}`, at(b.price)])} />
-      </div>
-    ),
-    entry = buys.length > 1 ? "Average entry" : "Entry";
+/** An open trade on a phone, on the page under its chart: what it's made, and where it closes by itself. children: its own buttons, when there are two and the bottom of the page can't speak for both. */
+export function HeldCard({ t, value, old, busy, onExit, children }) {
+  const row = {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 58,
+    borderTop: "1px solid " + BSOFT,
+    fontSize: 16.5,
+    fontWeight: 600,
+    letterSpacing: "-0.015em",
+  };
   return (
-    <Pages>
+    <section
+      aria-label={`Your ${sideOf(t.way)}`}
+      style={{
+        ...box,
+        borderRadius: 26,
+        padding: "18px 18px 4px",
+        fontVariantNumeric: "tabular-nums",
+        color: TEXT,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <div style={{ fontSize: 15, color: DIM }}>
+        Your {sideOf(t.way)}, {usd(Math.round(t.put)) /* without the cent it costs to place */} at {Math.round(t.boost)}
+        x
+      </div>
       <div
+        data-big=""
         style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 9,
-          minHeight: 40,
-          fontSize: 16.5,
-          fontWeight: 650,
-          letterSpacing: "-0.02em",
+          margin: "2px 0 14px",
+          fontSize: 46,
+          lineHeight: 1.12,
+          fontWeight: 760,
+          letterSpacing: "-0.05em",
+          color: old ? DIM : tone(value),
         }}
       >
-        <img src={XLM_LOGO} alt="" width="26" height="26" style={{ borderRadius: "50%" }} />
-        XLM
-        <Side way={t.way} boost={t.boost} />
-        {onShut && (
-          <span style={{ marginLeft: "auto" }}>
-            <Shut onClick={onShut} disabled={!!busy} />
-          </span>
-        )}
+        <Live value={value} format={v => signed(Math.round(v * 100) / 100)} />
       </div>
-      <div style={{ margin: "6px 0 14px", whiteSpace: "nowrap" }}>
-        <div
-          data-big=""
-          style={{
-            fontSize: 48,
-            fontWeight: 700,
-            letterSpacing: "-0.05em",
-            lineHeight: 1.05,
-            color: old ? DIM : tone(value),
-          }}
-        >
-          <Live value={value} format={v => signed(Math.round(v * 100) / 100)} />
+      {EXITS.map(([k, name]) => (
+        <div key={k} style={row}>
+          {name}
+          <button
+            disabled={!!busy}
+            aria-label={`${t[k] ? "Change" : "Set"} ${name.toLowerCase()}`}
+            onClick={() => onExit(k)}
+            style={{
+              minHeight: 40,
+              padding: "0 17px",
+              border: "none",
+              borderRadius: 999,
+              background: BRAND_TINT,
+              color: BRAND,
+              fontFamily: "inherit",
+              fontSize: 15,
+              fontWeight: 680,
+              letterSpacing: "inherit",
+              cursor: "pointer",
+            }}
+          >
+            {t[k] ? signed(near(gain(t, t[k]))).replace(".00", "") : "Set"}
+          </button>
         </div>
-        <div style={{ marginTop: 5, fontSize: 15, color: DIM }}>
-          <Move n={(value / t.put) * 100} size={15} /> after fees
-        </div>
+      ))}
+      <div style={row}>
+        Liquidation<span style={{ fontWeight: 560, color: DIM }}>{at(t.out)}</span>
       </div>
-      <div style={{ marginBottom: 12 }}>
-        <Exits
-          disabled={!!busy}
-          made={Object.fromEntries(EXITS.map(([k]) => [k, t[k] ? gain(t, t[k]) : null]))}
-          onOpen={k => onMove(k, t[k] ? { at: t[k] } : { money: nice(0.5, t.put) })}
-        />
-      </div>
-      <Fact k="You put in">{money(t.put)}</Fact>
-      <Fact k={entry}>{at(t.entry)}</Fact>
-      {added}
-      <Fact k="Liquidation" ink={RED}>
-        {at(t.out)}
-      </Fact>
-      <Fact k="Trades like">{usd(t.size)}</Fact>
-      <Fact k="Fees, in and out">{money(fees)}</Fact>
-      <Fact k="Holding it">{holding(carry)}</Fact>
-      <Foot fade>
-        <EndIt {...{ t, value, old, busy, mobile, onAdd, onClose }} bar />
-      </Foot>
-    </Pages>
+      {children && <div style={{ padding: "8px 0 14px" }}>{children}</div>}
+    </section>
   );
 }
 /** What closing at a price would make, from what it's worth where it was last read. */

@@ -178,6 +178,7 @@ export const globalStyles = `
   .cp-w{overflow:hidden;line-height:1.35}.cp-w>*{transition:transform .36s cubic-bezier(.32,.72,0,1)}
   .cp-w>:last-child,.cp[data-on=true] .cp-w>:first-child{transform:translateY(-105%)}.cp-w>:last-child{transform:translateY(105%)}
   .cp[data-on=true] .cp-w>:last-child{transform:none}
+  .menu{transition:margin-top .42s cubic-bezier(.32,.72,0,1),top .42s cubic-bezier(.32,.72,0,1)}[data-trading] .menu{margin-top:-52px;top:-52px!important}
   .hush,.dial{scrollbar-width:none}.hush::-webkit-scrollbar,.dial::-webkit-scrollbar{display:none}
   .dial{overscroll-behavior-x:contain;-webkit-mask:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent);mask:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent)}
 

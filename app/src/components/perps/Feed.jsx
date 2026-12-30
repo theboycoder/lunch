@@ -3,7 +3,7 @@ import Face from "../common/Face";
 import { AnimatePresence, motion } from "motion/react";
 import { BSOFT, DIM, GREEN, RED, SF, TEXT } from "../../constants/theme";
 import { cache, agentOf, ago, getCalls, getCopies, getFeed, getMe, short } from "../../contracts/api";
-import { ASSET_LOGO, XLM_LOGO } from "../../constants/config";
+import { coinOf, XLM_LOGO } from "../../constants/config";
 import { box, Face as Agent, riding, roundLabel, signed, tone } from "../agents/AgentCard";
 import Skeleton from "../common/Skeleton";
 import { CopySheet } from "./Copy";
@@ -23,8 +23,8 @@ const Who = ({ e }) => (
   <span style={{ position: "relative", flexShrink: 0, display: "inline-flex" }}>
     {e.agent ? <Agent name={e.face} size={40} /> : <Face seed={e.who} />}
     <img
-      src={e.call ? ASSET_LOGO : XLM_LOGO}
-      alt={e.call ? "Bitcoin" : "XLM"}
+      src={e.call ? coinOf(e.call.round).logo : XLM_LOGO}
+      alt={e.call ? coinOf(e.call.round).name : "XLM"}
       width={18}
       height={18}
       style={{

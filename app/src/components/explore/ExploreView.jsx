@@ -57,8 +57,7 @@ function Hero({ label, a, b, words, faces, facts, mobile }) {
   const all = a + b,
     part = all ? a / all : 0.5,
     pad = mobile ? 20 : 28;
-  const lean = n =>
-    `${Math.round(Math.max(n, 1 - n) * 100)}% ${words[n >= 0.5 ? 0 : 1].toLowerCase().replace("up", "Up").replace("down", "Down")}`; // read off the bar as it moves, so the two always agree
+  const lean = n => `${Math.round(Math.max(n, 1 - n) * 100)}% ${words[n >= 0.5 ? 0 : 1]}`; // read off the bar as it moves, so the two always agree
   return (
     <section
       aria-label={label}
@@ -294,7 +293,7 @@ export default function ExploreView({
         ],
       }
     : {
-        label: "In 24 hours, Bitcoin calls went",
+        label: "In 24 hours, calls went",
         a: week.day.up,
         b: week.day.down,
         words: ["Up", "Down"],

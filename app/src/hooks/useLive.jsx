@@ -5,7 +5,6 @@ import {
   cache,
   getCalls,
   getRounds,
-  getMarks,
   getOrders,
   getPerson,
   getMe,
@@ -16,7 +15,7 @@ import {
 import { roundOf } from "../components/agents/events";
 import { money } from "../components/social/CallRow";
 import { sfxWin, sfxLoss } from "../utils/sfx";
-import { ASSET_LOGO, ROUNDS } from "../constants/config";
+import { coinOf, ROUNDS } from "../constants/config";
 import { quote, EVEN, fairChance } from "../utils/quote.js";
 
 export { quote };
@@ -37,9 +36,10 @@ export function oddsOf(round, price, now) {
   return [up, 100 - up];
 }
 
-const untilMark = () => 300_000 - (Date.now() % 300_000); // rounds start and end on 5 minute marks
+const untilMark = () => Math.min(...ROUNDS.map(r => r.ms - (Date.now() % r.ms))); // to the next second a round starts or ends on
 
 const label = key => ROUNDS.find(r => r.key === key)?.label ?? key;
+const onIt = c => `${c.side} on ${coinOf(c.round).name}, ${label(c.round)}`;
 
 // Who a round's close favours, from the two prices it settles on; null until both are known. A tie settles void.
 const leanOf = c =>
@@ -83,7 +83,7 @@ const asPosition = c => ({
   collectedVal: c.result === "open" ? 0 : c.amount + c.profit,
 });
 
-/** How a round went for you, as a result card. ended: your calls on it. path: BTC's price through it, [[s, price]], when it's known. */
+/** How a round went for you, as a result card. ended: your calls on it. path: the price through it, [[s, price]], when it's known. */
 export function cardOf(ended, path) {
   const [c] = ended,
     sides = new Set(ended.map(e => e.side)),
@@ -91,6 +91,7 @@ export function cardOf(ended, path) {
     sum = f => ended.reduce((s, e) => s + f(e), 0);
   return {
     id: c.close,
+    coin: coinOf(c.round).id.toLowerCase(),
     tx: c.closeTx ?? c.fillTx ?? c.tx,
     open: c.open * 1000,
     close: c.close * 1000,
@@ -99,7 +100,7 @@ export function cardOf(ended, path) {
       Math.round(
         sum(e => (e.result === "open" ? ((e.side === "Up") === up ? e.shares : 0) - e.amount : e.profit)) * 100,
       ) / 100,
-    title: `${sides.size > 1 ? "Both sides" : c.side} on Bitcoin, ${label(c.round)}`,
+    title: onIt(sides.size > 1 ? { ...c, side: "Both sides" } : c),
     entry: c.openPrice,
     ended: c.closePrice,
     way: sides.size > 1 ? (up ? 1 : -1) : c.side === "Up" ? 1 : -1,
@@ -130,7 +131,6 @@ const SEEN = "lunch.seen:"; // when you last had lunch open, by wallet
 export default function useLive(walletState) {
   const { me, setMe } = walletState;
   const [rounds, setRounds] = useState({});
-  const [marks, setMarks] = useState({}); // BTC's price at each 5-minute mark, by its time in ms
   const [calls, setCalls] = useState([]);
   const [result, setResult] = useState(null); // how your last call ended, until you close it
   const seen = useRef(null);
@@ -152,20 +152,6 @@ export default function useLive(walletState) {
     return () => {
       live = false;
       clearTimeout(id);
-    };
-  }, []);
-
-  useEffect(() => {
-    let live = true;
-    const pull = () =>
-      getMarks()
-        .then(({ points }) => live && setMarks(Object.fromEntries(points.map(p => [p.t, p.v]))))
-        .catch(() => {});
-    pull();
-    const id = setInterval(pull, 15_000);
-    return () => {
-      live = false;
-      clearInterval(id);
     };
   }, []);
 
@@ -208,8 +194,8 @@ export default function useLive(walletState) {
                   toast(
                     {
                       title: titleFor(agent),
-                      sub: lean === "tie" ? "Tied" : `${c.side} on Bitcoin, ${label(c.round)}`,
-                      logo: ASSET_LOGO,
+                      sub: lean === "tie" ? "Tied" : onIt(c),
+                      logo: coinOf(c.round).logo,
                       ...(lean !== "tie" && {
                         amount: c.side === (lean === "up" ? "Up" : "Down") ? c.shares - c.amount : -c.amount,
                       }),
@@ -242,34 +228,28 @@ export default function useLive(walletState) {
               if (before && before.result === "open" && c.result !== "open") {
                 if (c.result === "won") {
                   if (!before.lean) {
-                    toast.success({
-                      title: "You won",
-                      sub: `${c.side} on Bitcoin, ${label(c.round)}`,
-                      amount: c.profit,
-                      logo: ASSET_LOGO,
-                    });
+                    toast.success({ title: "You won", sub: onIt(c), amount: c.profit, logo: coinOf(c.round).logo });
                     sfxWin();
                   }
                 } else if (c.result === "lost" && !before.lean) {
-                  toast({
-                    title: "Lost",
-                    sub: `${c.side} on Bitcoin, ${label(c.round)}`,
-                    amount: -c.amount,
-                    logo: ASSET_LOGO,
-                  });
+                  toast({ title: "Lost", sub: onIt(c), amount: -c.amount, logo: coinOf(c.round).logo });
                   sfxLoss();
                 } else if (c.result === "void")
                   toast({
                     title: "A tie",
                     sub: "Each side gets half back",
                     amount: c.amount + c.profit,
-                    logo: ASSET_LOGO,
+                    logo: coinOf(c.round).logo,
                   });
                 fresh = true;
               }
             }
             if (ended.length) {
-              setResult(cardOf(ended));
+              setResult(
+                new Set(ended.map(c => c.question)).size > 1
+                  ? { ...cardOfAll(ended), title: `${ended.length} bets` }
+                  : cardOf(ended),
+              ); // two rounds can end in the same second
             }
             if (fresh)
               getMe()
@@ -360,25 +340,20 @@ export default function useLive(walletState) {
     if (was.openPrice)
       setResult({
         id: c.sold.time,
+        coin: coinOf(c.round).id.toLowerCase(),
         tx: c.closeTx,
         open: c.open * 1000,
         close: c.sold.time,
         early: c.close * 1000,
         put: c.amount,
         amount: made,
-        title: `${c.side} on Bitcoin, ${label(c.round)}`,
+        title: onIt(c),
         entry: was.openPrice,
         ended: c.sold.btc,
         way: c.side === "Up" ? 1 : -1,
         note: less,
       });
-    else
-      toast.success({
-        title: "Closed",
-        sub: less ?? `${c.side} on Bitcoin, ${label(c.round)}`,
-        amount: made,
-        logo: ASSET_LOGO,
-      });
+    else toast.success({ title: "Closed", sub: less ?? onIt(c), amount: made, logo: coinOf(c.round).logo });
     getMe()
       .then(setMe)
       .catch(() => {});
@@ -395,7 +370,6 @@ export default function useLive(walletState) {
   return {
     on: !!address,
     rounds,
-    marks,
     positions: mine.filter(p => p.closedAt == null),
     closed: mine.filter(p => p.closedAt != null),
     place,
@@ -414,6 +388,7 @@ export default function useLive(walletState) {
             put: p.amt,
             amount: p.pnl,
             title: p.name,
+            coin: "xlm",
             entry: p.from.price,
             ended: p.price,
             way: p.way,

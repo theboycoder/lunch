@@ -20,10 +20,11 @@ impl Feed {
         env.storage().instance().set(&symbol_short!("last"), &data);
     }
     pub fn price(env: Env, asset: Asset, timestamp: u64) -> Option<PriceData> {
-        assert_eq!(asset, Asset::Other(symbol_short!("BTC")));
+        if asset != Asset::Other(symbol_short!("BTC")) { return None; } // the only coin it carries
         env.storage().instance().get(&timestamp)
     }
-    pub fn lastprice(env: Env, _asset: Asset) -> Option<PriceData> {
+    pub fn lastprice(env: Env, asset: Asset) -> Option<PriceData> {
+        if asset != Asset::Other(symbol_short!("BTC")) { return None; }
         env.storage().instance().get(&symbol_short!("last"))
     }
 }
@@ -180,4 +181,31 @@ fn a_reflector_that_is_gone_holds_up_nobody() {
     let market = s.book.open_market(&0, &gone.address, &s.token, &(CLOSE - 20), &(CLOSE + 7 * 86_400), &0, &rules(&s.env, &FEED, OPEN, CLOSE));
     s.env.ledger().set_timestamp(CLOSE + 1);
     assert_eq!(gone.settle(&market, &s.b(&OPENED), &s.b(&HIGHER), &vec![&s.env, 0, 1]), 1000);
+}
+
+/// A signed report with another coin's name in its feed id, the way lunch signs HYPE's.
+fn named(report: &[u8; 352], coin: &[u8]) -> [u8; 352] {
+    let mut r = *report;
+    r[2..32].fill(0);
+    r[2..2 + coin.len()].copy_from_slice(coin);
+    r
+}
+
+#[test]
+fn each_coin_goes_by_its_own_price() {
+    // Bitcoin's price on Reflector is nowhere near what was signed: that stops Bitcoin's round, and has nothing to say about HYPE's.
+    for (coin, want) in [(&b"BTC/USD lunch"[..], Err(Error::FarOff)), (b"HYPE/USD lunch", Ok(1000))] {
+        let s = setup();
+        let rounds = PriceRoundsClient::new(&s.env, &s.env.register(PriceRounds, (&s.book.address, &s.env.register(Passes, ()), &s.feed.address)));
+        let (open, close) = (named(&OPENED, coin), named(&HIGHER, coin));
+        s.env.ledger().set_timestamp(OPEN);
+        let market = s.book.open_market(&0, &rounds.address, &s.token, &(CLOSE - 20), &(CLOSE + 7 * 86_400), &0, &rules(&s.env, &open[..32], OPEN, CLOSE));
+        s.env.ledger().set_timestamp(CLOSE + 1);
+        s.feed.post(&48_000_00, &OPEN);
+        s.feed.post(&48_000_00, &CLOSE);
+        let go = |open: &[u8], close: &[u8]| rounds.try_settle(&market, &s.b(open), &s.b(close), &vec![&s.env, 0, 1]).map(|r| r.unwrap()).map_err(|e| e.unwrap());
+        // One coin's round is never settled on another's price.
+        assert_eq!(go(&named(&OPENED, b"ETH/USD lunch"), &close), Err(Error::WrongFeed));
+        assert_eq!(go(&open, &close), want);
+    }
 }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Keypair } from '@stellar/stellar-sdk';
 import { OrderKind as K } from '@zenex-trade/zenex-sdk';
-import { due, jobs, moot, report } from '../filler.js';
+import { again, due, jobs, moot, report } from '../filler.js';
 const at = (bid, ask) => ({ bid, ask }),
     o = (kind, isLong, triggerPrice = 100n) => ({ kind, isLong, triggerPrice });
 assert.ok(due(o(K.MarketIncrease, true), at(1n, 1n)) && due(o(K.MarketDecrease, false), at(1n, 1n)));
@@ -18,6 +18,13 @@ assert.ok(
         !due(o(K.LimitIncrease, true), at(99n, 101n)) &&
         due(o(K.StopIncrease, true), at(100n, 101n))
 );
+assert.ok(due(o(K.LimitIncrease, false), at(100n, 105n)) && !due(o(K.LimitIncrease, false), at(99n, 105n))); // a short gets in at the bid, once it's up there
+// a limit that keeps failing is tried every minute, one that had to fill right away is given up on
+assert.deepEqual(
+    [K.LimitIncrease, K.StopDecrease, K.MarketIncrease].map(k => again(o(k, true), 9)),
+    [60_000, 60_000, 86_400_000]
+);
+assert.equal(again(o(K.LimitIncrease, true), 1), 4_000);
 // a stop with no trade behind it is left alone, one with a trade isn't, and getting in never needs one
 assert.ok(
     moot(o(K.StopDecrease, true), []) &&

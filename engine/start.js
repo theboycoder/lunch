@@ -47,7 +47,8 @@ setInterval(keep, DAY);
 const makers = new Makers(network.rpc, book.id);
 makers.start(); // anyone's resting orders, read from the book's events
 const stream = new Stream().start(),
-    oracle = new Live(key.prices, stream); // Bitcoin's price, signed second by second
+    hype = new Stream('HYPE').start(),
+    oracle = new Live(key.prices, stream, hype); // each coin's price, signed second by second
 
 /** XLM with leverage, on a testnet copy of Zenex's market. Without it lunch still runs, with Bitcoin rounds only. */
 async function xlm() {
@@ -78,6 +79,9 @@ const hunch = new Hunch({
     tournament: rounds,
     oracle,
     spot: async () => stream.now() ?? spot(),
+    coins: {
+        HYPE: { spot: async () => hype.now() ?? spot('HYPE'), minutes: from => minutesSince(from, [], 350, 'HYPE') }
+    },
     perps,
     packs,
     book,
@@ -108,5 +112,5 @@ await hunch.listen(PORT, '127.0.0.1').catch(error => {
 });
 const open = async () =>
     new Set((await hunch.rounds()).filter(r => r?.chance && r.close * 1000 > Date.now()).map(r => r.key)).size;
-for (let i = 0; i < 150 && (await open()) < 3; i++) await new Promise(done => setTimeout(done, 500)); // ready once all three round lengths can be bet on
+for (let i = 0; i < 150 && (await open()) < 5; i++) await new Promise(done => setTimeout(done, 500)); // ready once every round can be bet on
 console.log(`lunch is on http://localhost:${PORT}`);

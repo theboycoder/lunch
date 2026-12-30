@@ -74,6 +74,12 @@ assert.equal(
 assert.equal(await new Live(null, fresh(['match', -1, 8, 101], ['match', 0, 9, 102])).priceAt(MARK), 101);
 assert.deepEqual(fresh(['match', -1, 8, 101], ['match', 0, 9, 102]).now(), { price: 102, timestamp: MARK * 1000 });
 assert.equal(new Stream().now(), null);
+// A quiet coin: ten seconds without a trade, and each second Coinbase says so. One it missed isn't vouched for.
+assert.deepEqual(fresh(['match', 0, 9, 102], ['heartbeat', 9_000, 9]).now(), {
+    price: 102,
+    timestamp: MARK * 1000 + 9_000
+});
+assert.equal(fresh(['match', 0, 9, 102], ['heartbeat', 9_000, 10]).now().timestamp, MARK * 1000);
 Date.now = real;
 
 // Chainlink's layout: nine words, then the signature over them.

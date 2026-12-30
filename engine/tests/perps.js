@@ -190,7 +190,7 @@ assert.match(
     [one] = trades(plan, [...past, hour(6, 0.94, 0.95, 0.93, 0.94), hour(7, 0.94, 0.94, 0.9, 0.9)], 10, z);
     assert.equal(one.why, 'stop');
     assert.ok(Math.abs(one.profit + 1) < 1e-9); // opened past it: in at 0.94
-    assert.equal(waiting(rule, bars, 0.114), 'Going long');
+    assert.equal(waiting(rule, bars, 0.114), 'Going Long');
     assert.match(waiting(rule, bars, 0.1164), /^Waiting for a 4% move in 6 hours\. It's -3\.0% now$/);
 }
 {
@@ -415,10 +415,10 @@ assert.match(
             waiting(short, past, 0.1, { now, btc: 99_600 }),
             "Waiting for Bitcoin to drop 1% in an hour. It's -0.4% now"
         );
-        assert.equal(describePerp(short)[0].text, 'Goes short after Bitcoin drops 1% in an hour');
+        assert.equal(describePerp(short)[0].text, 'Goes Short after Bitcoin drops 1% in an hour');
         assert.equal(
             waiting(readPerp({ ...short, side: 'break', look: 2 }).rule, past, 0.1, { now, btc: 99_600 }),
-            'Going short'
+            'Going Short'
         );
         assert.equal(
             waiting(readPerp({ ...short, side: 'break', look: 2 }).rule, past, 0.1, { now, btc: 100_400 }),
@@ -456,7 +456,7 @@ assert.match(
     }
     assert.match(readPerp({ side: 'dip', only: 'up' }).error, /long or short/);
     assert.equal('only' in readPerp({ side: 'up', only: 'short' }).rule, false);
-    assert.equal(describePerp(dip('long'))[0].text, 'Goes long after a 4% drop in an hour');
+    assert.equal(describePerp(dip('long'))[0].text, 'Goes Long after a 4% drop in an hour');
     assert.ok(versions(dip('long'), 9).every(v => v.only === 'long'));
 }
 {
@@ -599,5 +599,42 @@ for (const t of [
     assert.deepEqual([(await q.live()).price, (await q.live()).t], [0.31, first]);
     await assert.rejects(new Perps({ zenex: {}, price: give }).live());
     Date.now = real;
+}
+{
+    // A limit: a long waits under the price and a short over it, take profit and stop loss come later, and five can wait at once.
+    let sent = null,
+        waiting = [];
+    const test = { ...ZENEX, least: 1, biggest: 50_000, most: 20, room: { up: 50_000, down: 50_000 } },
+        p = new Perps({
+            zenex: { rules: async () => ({ test }), open: async (_, o) => (sent = o), mine: async () => ({ waiting }) },
+            price: async () => ({ price: 0.1, bid: 0.1, ask: 0.1 })
+        }),
+        go = more => p.make('G', { do: 'open', way: 1, margin: 50, boost: 5, ...more });
+    await go({ at: 0.095 });
+    assert.equal(sent.at, 0.095);
+    await go({ way: -1, at: 0.105 });
+    assert.equal(sent.at, 0.105);
+    await go({});
+    assert.equal(sent.at, undefined);
+    for (const bad of [
+        { at: 0.105 },
+        { at: 0.1 },
+        { way: -1, at: 0.095 },
+        { at: 0 },
+        { at: -1 },
+        { at: 0.001 },
+        { at: '0.095' },
+        { at: NaN }
+    ]) {
+        sent = null;
+        await assert.rejects(go(bad), /Your price has to be/);
+        assert.equal(sent, null);
+    }
+    await assert.rejects(go({ at: 0.095, win: 0.11 }), /once it opens/);
+    await assert.rejects(go({ at: 0.095, stop: 0.09 }), /once it opens/);
+    waiting = Array(5).fill({ at: 0.09 });
+    await assert.rejects(go({ at: 0.095 }), /5 limits/);
+    waiting = [...Array(4).fill({ at: 0.09 }), {}];
+    await go({ at: 0.095 });
 }
 console.log('perps: all checks pass');

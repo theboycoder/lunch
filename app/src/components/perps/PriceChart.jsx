@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useReducedMotion } from "motion/react";
 import { BRAND, CARD2, DIM, SF, TEXT } from "../../constants/theme";
-import LineTag from "../charts/LineTag";
-import { apart, nameLine, roomFor, scaleOf } from "../charts/levels";
 import { at as usd } from "./Ticket";
 
 const GUT = 72,
@@ -35,46 +33,18 @@ const clock = (t, ms) =>
         : { month: "short", day: "numeric" },
   );
 
-/** XLM as candles, the last one moving with the live price. Drag to look back. candles: { every, bars }. levels: a trade's lines, each { key, at, label, value, tone,
- *  quiet?, far?, onMove? }; one with onMove can be dragged. onHover: the time and price under a finger, or null. short: no clock, for a small one.
+/** XLM as candles, the last one moving with the live price. Drag to look back. candles: { every, bars }.onHover: the time and price under a finger, or null. short: no clock, for a small one.
  *  name, fmt: another coin, and how its price is written. fit: show exactly this many. line: a line through the closes. scale: prices down the side. */
-export default function PriceChart({
-  candles,
-  price,
-  levels,
-  onHover,
-  short,
-  name = "XLM",
-  fmt = usd,
-  fit,
-  line,
-  scale,
-}) {
+export default function PriceChart({ candles, price, onHover, short, name = "XLM", fmt = usd, fit, line, scale }) {
   const cvs = useRef(null),
-    tags = useRef({}),
-    chart = useRef({ ys: {} }),
     still = useReducedMotion(),
-    aim = useRef({}),
-    [grab, setGrab] = useState(null);
-  aim.current = { candles, price, levels, still, onHover, grab, short, fmt, fit, line, scale };
+    aim = useRef({});
+  aim.current = { candles, price, still, onHover, short, fmt, fit, line, scale };
 
   useEffect(() => {
     const el = cvs.current,
       ctx = el.getContext("2d"),
-      s = {
-        lo: null,
-        hi: null,
-        p: null,
-        show: 0,
-        span: null,
-        hx: null,
-        back: 0,
-        pitch: 1,
-        room: 0,
-        low: null,
-        high: 0,
-        ys: {},
-      };
+      s = { lo: null, hi: null, p: null, show: 0, span: null, hx: null, back: 0, pitch: 1, room: 0 };
     let raf,
       last = 0;
     const frame = now => {
@@ -124,14 +94,6 @@ export default function PriceChart({
         lo = m - least / 2;
         hi = m + least / 2;
       }
-      const reach = (hi - lo) * 1.1,
-        [a, b] = [lo, hi];
-      const out = q.levels.find(l => l.key === "out"); // where it's liquidated always has its line: too far off for this scale, it gets a strip of its own
-      for (const l of q.levels)
-        if (l.key !== "win" && l.key !== "stop" && l.at > a - reach && l.at < b + reach) {
-          lo = Math.min(lo, l.at);
-          hi = Math.max(hi, l.at);
-        }
       const pad = (hi - lo) * 0.11;
       lo -= pad;
       hi += pad;
@@ -141,58 +103,15 @@ export default function PriceChart({
       }
       s.lo += (lo - s.lo) * ease(9);
       s.hi += (hi - s.hi) * ease(9);
-      const [above, below] = roomFor(
-          q.levels,
-          q.price,
-          !out || (out.at >= lo && out.at <= hi) ? 0 : out.at < lo ? -1 : 1,
-          H,
-        ),
-        first = s.low === null;
-      if (first) s.low = 0;
-      s.low += (below - s.low) * (first ? 1 : ease(8));
-      s.high += (above - s.high) * (first ? 1 : ease(8));
-      const top = TOP + s.high,
-        end = H - FOOT - s.low,
-        { Y, V } = scaleOf({
-          lo: s.lo,
-          hi: s.hi,
-          top,
-          end,
-          up: s.high,
-          down: s.low,
-          price: q.price,
-          out: out?.at,
-          wide: q.levels.some(l => l.key === "stop"),
-          far: q.levels.find(l => l.key === "win")?.far,
-        });
-      for (const k in s.ys) if (!q.levels.some(l => l.key === k)) delete s.ys[k];
-      for (const l of q.levels) {
-        const want = Y(l.at),
-          was = s.ys[l.key];
-        s.ys[l.key] = was === undefined || l.key === "in" || q.grab === l.key ? want : was + (want - was) * ease(14);
-      }
-      const place = l => s.ys[l.key];
-      chart.current = { V, ys: s.ys };
+      const top = TOP,
+        end = H - FOOT,
+        Y = v => top + ((s.hi - v) / (s.hi - s.lo)) * (end - top);
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
       ctx.textBaseline = "middle";
       ctx.lineJoin = ctx.lineCap = "round";
       const inside = y => clamp(y, TOP + 2, H - FOOT - 2);
-
-      // One thin line each: dotted where it's gone or got in, solid for the ones you set.
-      for (const l of q.levels) {
-        if (l.quiet) continue;
-        const y = place(l);
-        ctx.strokeStyle = l.tone + (l.key === q.grab ? "" : "99");
-        ctx.lineWidth = l.key === q.grab ? 2 : 1.2;
-        ctx.setLineDash(l.key === "in" || l.key === "out" ? [1.5, 5] : []);
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(right, y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
 
       ctx.globalAlpha = s.show;
       ctx.save();
@@ -269,7 +188,7 @@ export default function PriceChart({
         );
       }
 
-      if (!q.levels.length) {
+      {
         ctx.strokeStyle = "rgba(0,0,0,.22)";
         ctx.setLineDash([1.5, 5]);
         ctx.lineWidth = 1;
@@ -308,7 +227,7 @@ export default function PriceChart({
           if (Math.abs(y - clear) > 20) ctx.fillText(q.fmt(v).replace(/\.00$/, ""), right + 1 + GUT / 2, y);
         }
       }
-      // The price now is the only tag. The lines say their own names; off the edge, they wait there with an arrow.
+      // The price now is the only tag.
       const tag = inside(Y(s.p));
       ctx.beginPath();
       ctx.roundRect(right + 2, tag - 12, GUT - 2, 24, 12);
@@ -319,26 +238,6 @@ export default function PriceChart({
       ctx.font = `700 ${says.length > 9 ? 11 : 12}px ${SF}`;
       ctx.textAlign = "center";
       ctx.fillText(says, right + 1 + GUT / 2, tag + 0.5);
-      const names = q.levels.filter(l => !l.quiet).map(l => ({ l, y: inside(place(l)), raw: place(l) }));
-      apart(names, 24, TOP + 4, H - FOOT - 2);
-      for (const m of names) {
-        const d = tags.current[m.l.key];
-        if (d) {
-          d.style.transform = `translateY(${(m.y - 22).toFixed(1)}px)`;
-          d.style.opacity = 1;
-          continue;
-        }
-        const off = m.l.key !== "in" ? "" : m.l.at > s.hi && s.high < 1 ? "↑ " : m.l.at < s.lo && s.low < 1 ? "↓ " : "";
-        nameLine(ctx, {
-          x: 1,
-          y: m.y - 7,
-          label: m.l.label && off + m.l.label,
-          price: usd(m.l.at),
-          tone: m.l.tone,
-          halo: "#fff",
-          font: SF,
-        });
-      }
     };
     raf = requestAnimationFrame(frame);
     let held = null; // where a drag began
@@ -387,22 +286,6 @@ export default function PriceChart({
         aria-label={`${name} ${line ? "line" : "candles"}, now ${fmt(price)}`}
         style={{ width: "100%", height: "100%", display: "block", touchAction: "pan-y", cursor: "crosshair" }}
       />
-      {levels
-        .filter(l => l.key === "win" || l.key === "stop")
-        .map(l => (
-          <LineTag
-            key={l.key}
-            line={l}
-            chart={chart}
-            grab={grab}
-            onGrab={setGrab}
-            fmt={usd}
-            gut={GUT}
-            put={d => {
-              tags.current[l.key] = d;
-            }}
-          />
-        ))}
     </div>
   );
 }

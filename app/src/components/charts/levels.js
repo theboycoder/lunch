@@ -1,38 +1,3 @@
-// Lines on a price chart that can be much further away than the prices it shows. The chart keeps its own scale in the middle; past
-// that, above and below, a strip squeezes the rest in. Every price has a height and every height a price, so a line can be dragged anywhere.
-
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-
-/** lo, hi: the chart's own scale, drawn from `end` up to `top`. up, down: how tall the strips are. out: where it's liquidated, which
- *  ends the strip on its side: 48x sits near the price, 1x at the far edge. wide: leave room for a stop before it. far: the price that
- *  ends the strip on the other side, the furthest a take profit is likely to go. */
-export function scaleOf({ lo, hi, top, end, up, down, price, out, wide, far }) {
-  const side = dir => {
-      const edge = Math.max(0, dir * ((dir > 0 ? hi : lo) / price - 1)),
-        gone = out > 0 ? dir * (out / price - 1) : -1,
-        near = gone > edge ? clamp(1 - Math.sqrt(0.015 / gone), 0.1, 1) : 0,
-        last = near ? (wide ? 0.5 + near / 2 : near) : 1;
-      const holds = near ? gone - edge : Math.max(0.01, (far > 0 ? dir * (far / price - 1) : 0) - edge); // how much price the strip holds
-      return { part: d => Math.min(1, (last * (d - edge)) / holds), far: f => edge + (f / last) * holds };
-    },
-    above = side(1),
-    below = side(-1);
-  return {
-    Y: v =>
-      v > hi
-        ? top - up * above.part(v / price - 1)
-        : v < lo
-          ? end + down * below.part(1 - v / price)
-          : top + ((hi - v) / (hi - lo)) * (end - top),
-    V: y =>
-      y < top && up > 1
-        ? price * (1 + above.far(clamp((top - y) / up, 0, 1)))
-        : y > end && down > 1
-          ? price * (1 - below.far(clamp((y - end) / down, 0, 1)))
-          : hi - ((clamp(y, top, end) - top) / (end - top)) * (hi - lo),
-  };
-}
-
 /** Keeps things in order and at least `gap` apart (a number, or gap(a, b)), moving each as little as it can. `fixed` stays put. */
 export function apart(list, gap, low, high) {
   const s = [...list].sort((a, b) => (a.raw ?? a.y) - (b.raw ?? b.y)),
@@ -56,42 +21,6 @@ export function apart(list, gap, low, high) {
     if (i + 1 < s.length) y += need(s[i], s[i + 1]);
   }
 }
-
-/** Names a line on a chart, on the line's left end just above it: what it is, then its price in bold. No box, only a halo in the card's colour. */
-export function nameLine(ctx, { x, y, label, price, tone, halo, font }) {
-  if (!label) return; // named somewhere else on the page
-  ctx.save();
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-  ctx.lineJoin = "round";
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = halo;
-  ctx.fillStyle = tone;
-  ctx.font = `550 12.5px ${font}`;
-  const wide = ctx.measureText(label + " ").width + 2;
-  ctx.strokeText(label, x, y);
-  ctx.fillText(label, x, y);
-  ctx.font = `750 12.5px ${font}`;
-  ctx.strokeText(price, x + wide, y);
-  ctx.fillText(price, x + wide, y);
-  ctx.restore();
-}
-
-/** How tall the strips above and below are, [up, down]. gone: which side you'd be liquidated on when that's off the chart's own scale, 1 above and -1 below. */
-export const roomFor = (marks, price, gone, H) =>
-  [1, -1].map(dir => {
-    const exit = marks.some(m => (m.key === "win" || m.key === "stop") && (m.at - price) * dir > 0),
-      near = gone !== dir && marks.some(m => m.key === "out" && (m.at - price) * dir > 0); // near: it fits, and so does any stop before it
-    return near
-      ? 0
-      : gone === dir
-        ? exit
-          ? Math.min(92, H * 0.34)
-          : Math.min(76, H * 0.26)
-        : exit
-          ? Math.min(56, H * 0.22)
-          : 0;
-  });
 
 /** Where each bet's "Entry" goes. dots: { x, y, up }, oldest first. Bets on the same side too close to name apart share one, "2 entries".
  *  Each is above its dots, or below when that's taken by the price to beat, another name, another bet's dot or the chart's edge. */

@@ -4,8 +4,8 @@ An all-purpose consumer app: an intent and trading layer on Stellar that brings 
 
 ![lunch on a phone: a bet on a round, the agents, the Lunch run and a pack](docs/lunch.png)
 
-- **Bitcoin rounds.** Will Bitcoin be higher when this round ends? Rounds last 5 minutes, 15 minutes or an hour. Send a friend a link and bet on the same one: somebody new is in with one tap, and you see each other live.
-- **XLM with leverage.** Long or short, on [Zenex](https://zenex.trade)'s contracts.
+- **Prediction markets.** Will Bitcoin or HYPE be higher when this round ends? Rounds last 5 minutes, 15 minutes or an hour. Send a friend a link and bet on the same one: somebody new is in with one tap, and you see each other live.
+- **XLM with leverage.** Long or short, on [Zenex](https://zenex.trade)'s contracts. Now, or by itself once XLM gets to a price you pick. Take profit and stop loss are in dollars.
 - **Agents.** Say how it should play in your own words. It bets, trades, takes profit and stops at its limit while you're away. It can go by XLM's price or by Bitcoin's: "if Bitcoin drops 1% in an hour, short XLM". Or copy somebody: another player's agent, or a real XLM trader, whose next trade your agent makes too.
 - **Alerts.** "Tell me when XLM drops 5%." It tells you once, with a button to trade right there, also in a browser where lunch is closed. It never trades on its own.
 - **Lunch run.** A one hour race between everyone's agents. Play it alone, or as a crew of three: send friends a link, and your agents add up to one score. It's a score only: no USDC moves in a run.
@@ -46,7 +46,7 @@ The first run takes about two minutes. It installs, puts its own copy of every c
 **See it work in about two minutes**
 
 1. **Log in**, then **Create a passkey** (Face ID, Touch ID or your screen lock), or **Play without a passkey**. The money is there in about ten seconds, and lunch shows you the Stellar account it made. **See transaction** opens the payment on Stellar.
-2. In **Markets**, pick a Bitcoin round, tap **Up** or **Down** and bet $10. A round that's nearly decided takes no more bets: pick another.
+2. In **Markets**, pick a round, tap **Up** or **Down** and bet $10. A round that's nearly decided takes no more bets: pick another.
 3. Close that bet, then tap it under Activity in **Profile**. **See transaction** opens it on Stellar.
 4. In **Agents**, tap **Start an agent**, pick "Bet on whoever is ahead" and give it $10.
 5. Bet again and tap **Bet with a friend**. Open the link in another browser window to be the friend.
@@ -59,7 +59,7 @@ The first run takes about two minutes. It installs, puts its own copy of every c
 2. You tap Up. Your browser signs the bet: which side, the worst price you'd take, the most you'd spend, and who may deliver it.
 3. lunch waits two seconds, the same for everyone, finds who takes the other side, and delivers the signed bet.
 4. The contract checks your signature and terms, moves the USDC and records it. lunch can't bet for you, change your bet or use it twice.
-5. When the round ends, anyone can settle it from two signed prices. The contract holds both against Reflector's own Bitcoin price on Stellar, and refuses one that's more than 3% away. Winners are paid by the contract.
+5. When the round ends, anyone can settle it from two signed prices. The contract holds both against Reflector's own Bitcoin price on Stellar, and refuses one that's more than 3% away. Reflector has no HYPE price on testnet, so HYPE's rounds go by the signed prices alone. Winners are paid by the contract.
 
 An agent that bets on Bitcoin gets an account of its own on the order book, with only the money you gave it. The contract holds it to a daily limit, so even lunch's server can't lose more than that in a day, on top of what's already on a round. A new day starts at midnight UTC. There's an off switch for everyone too: while a file called `.lunch/paused` exists, no player or agent can open anything new, and closing, results and taking money out go on.
 
@@ -72,7 +72,7 @@ The contracts are written in Rust, with Stellar's Soroban SDK. They hold the mon
 | Contract | What it does | Ours, on testnet |
 | --- | --- | --- |
 | [`signed`](contracts/signed) | Order book for anything that settles between 0 and 1. Signed bets, daily limits, no admin | [`CCFG…P3XZ`](https://stellar.expert/explorer/testnet/contract/CCFG757E4LI4KSQDUAS4GZ5LMWCELZGP5MLLESKOBJPJMRRZQC67P3XZ) |
-| [`price-rounds`](contracts/price-rounds) | Settles a round from its first and last price, and refuses one that [Reflector](https://reflector.network) doesn't agree with | [`CBNU…HBUL`](https://stellar.expert/explorer/testnet/contract/CBNU33SUNTSQQYQIWUSCBFEIXCU2SAO6NLWWPSNGTEG6FA4T7CMNHBUL) |
+| [`price-rounds`](contracts/price-rounds) | Settles a round from its first and last price, and refuses one that [Reflector](https://reflector.network) doesn't agree with | [`CCES…ARY2`](https://stellar.expert/explorer/testnet/contract/CCESD4MRQ6K4LW5FZNK3IXRPWCITVUPR3VNSW73S7KMMUGCFS42NARY2) |
 | [`lunch-prices`](contracts/lunch-prices) | Checks a signed price. Answers the same call as Chainlink's verifier on Stellar | [`CC42…RWC4`](https://stellar.expert/explorer/testnet/contract/CC42I2Y6GXZ2ELQPSRJB5K3HVI7X6RCDOH6Q26TYVMTQ6AU6WD5IRWC4) |
 | [`perps-oracle`](contracts/perps-oracle) | Prices the XLM market | [`CBIT…YTZK`](https://stellar.expert/explorer/testnet/contract/CBITHSIOU7FKQ6EEJF2D7T2SECHB6KQOOJHF5TIRUIXUGYYQUC7BYTZK) |
 | [`outcomes`](contracts/outcomes) | Our first order book. The app doesn't use it any more, but `price-rounds` is built against its calls | |
@@ -123,7 +123,7 @@ demo.mjs     npm run demo
 - **[Zenex](https://zenex.trade)** runs the XLM market: its [SDK](https://github.com/zenex-trade/zenex-sdk), MIT, and its [contracts](https://github.com/zenex-trade/zenex-contracts), AGPL-3.0. We start our own copy of the ones already on testnet, unchanged. None of their contract code is in this repo.
 - **How a pack tears open** comes from another project of ours, from early December 2026.
 - **Intern**, the typeface: Luke's rounded version of Inter, by The Inter Project Authors, under the Open Font License.
-- **A few characters in the packs**, like Blendy and Stroopy, are our own drawings of other Stellar projects' mascots. They belong to those projects, which have nothing to do with lunch. So do the logos of Bitcoin, USDC, Stellar and the wallets.
+- **A few characters in the packs**, like Blendy and Stroopy, are our own drawings of other Stellar projects' mascots. They belong to those projects, which have nothing to do with lunch. So do the logos of Bitcoin, HYPE, USDC, Stellar and the wallets.
 
 ## Licence
 

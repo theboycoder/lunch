@@ -23,7 +23,7 @@ import { added, mostBoost, position } from "../../../../engine/perps.js";
 import useWide from "../../hooks/useWide";
 import { haptic } from "../../utils";
 import { sfxPick, sfxTrade } from "../../utils/sfx";
-import { box, quiet, signed, solid, tone } from "../agents/AgentCard";
+import { box, quiet, solid } from "../agents/AgentCard";
 import LiveChart from "../charts/LiveChart";
 import Busy from "../common/Busy";
 import Result from "../common/Result";
@@ -32,15 +32,15 @@ import Slide, { toTop } from "../common/Slide";
 import Skeleton from "../common/Skeleton";
 import { money } from "../social/CallRow";
 import { Copies } from "./Copy";
-import { exitAt, nice, span } from "./exits";
+import { canWait } from "./exits";
 import Owed from "./Paid";
-import Held, { EndIt, gain, HeldRow } from "./Held";
+import { EndIt, gain, HeldCard, HeldRow } from "./Held";
 import useXlm, { Live, every, useLine } from "./live";
 import PriceChart, { Sizes, SIZES } from "./PriceChart";
 import Drawer from "../layout/Drawer";
-import People, { Move, Side } from "./People";
-import Quick from "./Quick";
-import Ticket, { at, sideOf } from "./Ticket";
+import People, { Move } from "./People";
+import Quick, { ExitStep } from "./Quick";
+import Ticket, { at, sideOf, usd } from "./Ticket";
 import { Dock } from "../common/Toast";
 import { useCopying } from "./Feed";
 import { cashIn, logo, stamp } from "../common/Stamp";
@@ -125,6 +125,7 @@ export default function PerpsView({
   onChat,
   row /* on a computer: what else you have open */,
 }) {
+  const [limit, setLimit] = useState(null); // the price to get in at, or null for now
   const [look, setLook] = useState(cache.perps),
     [noCandles, setNoCandles] = useState(""),
     now = useXlm(),
@@ -139,8 +140,7 @@ export default function PerpsView({
   const [way, setWay] = useState(start ?? 1),
     [picking, setPicking] = useState(!!start) /* a side is picked, so you're setting up a trade */,
     [wanted, setBoost] = useState(5),
-    [picked, setStake] = useState(10),
-    [exits, setExits] = useState({ win: null, stop: null }); // null: off, until you turn it on. Then what you picked: { share } of what you put in, { money }, or { at } a price
+    [picked, setStake] = useState(10);
   const [collecting, setCollecting] = useState(false),
     [mode, setMode] = useState(() => (localStorage.getItem(MODE) === "candles" ? "candles" : "line")),
     [size, setSize] = useState(() =>
@@ -151,8 +151,7 @@ export default function PerpsView({
     [busy, setBusy] = useState(""),
     [adding, setAdding] = useState(false),
     [ending, setEnding] = useState(null) /* the side being closed */,
-    [side, setSide] = useState(null),
-    [moved, setMoved] = useState(null),
+    [setting, setSetting] = useState(null) /* { way, k }: the take profit or stop loss being set, and on which trade */,
     [result, setResult] = useState(null);
   const wide = useWide(860),
     stack = mobile || !wide; // stack: the chart on top, the ticket under it. Side by side only where both get real room.
@@ -207,6 +206,12 @@ export default function PerpsView({
               guess = gain(t, ends),
               back = next.usdc - was.usdc - t.put;
             finish(t, Math.abs(back - guess) < Math.max(1, t.put * 0.5) ? back : guess);
+          }
+      if (was && !last.current.busy)
+        for (const w of was.waiting ?? [])
+          if (w.at && !next.waiting?.some(o => o.id === w.id) && next.open.some(o => o.way === w.way)) {
+            haptic.success();
+            toast.success({ title: `Your ${sideOf(w.way)} opened`, sub: `XLM got to ${at(w.at)}`, logo: XLM_LOGO });
           }
       last.current.mine = next;
       setMine(next);
@@ -268,15 +273,14 @@ export default function PerpsView({
 
   // On a phone the amount is a sheet under the chart. The page goes to its top, and the chart takes what's left above the sheet.
   const setup = stack && (adding || (picking && !mine?.open.length)),
-    [detail, setDetail] = useState(false),
     [tall, setTall] = useState(0),
     sheet = useRef(null),
     kept = useRef(null);
-  const [show, setShow] = useState("keys") /* what the amount sheet has open */,
+  const [show, setShow] = useState("keys") /* the page of the amount sheet */,
     [range, setRange] = useState("1D"),
     [spans, setSpans] = useState({});
   const ready = !!(look && price) && !!(mine || asked || !session()); // never the page for someone with nothing open while it's still asking what you have
-  const above = setup || detail,
+  const above = setup || (stack && !!setting),
     [up, setUp] = useState(false); // up: a sheet is still sliding away, so it keeps what it said
   useEffect(() => {
     if (above) {
@@ -291,9 +295,9 @@ export default function PerpsView({
     return () => clearTimeout(id);
   }, [above]);
   useEffect(() => {
-    if (mine && !mine.open.length) setDetail(false);
+    if (mine) setSetting(s => (mine.open.some(o => o.way === s?.way) ? s : null));
   }, [mine]);
-  // Beside the chart, the page starts on the side you're already in, so its lines are your trade's.
+  // Beside the chart, the ticket starts on the side you're already in.
   useEffect(() => {
     if (!mine || last.current.sided) return;
     last.current.sided = true;
@@ -310,10 +314,12 @@ export default function PerpsView({
       id = setTimeout(() => window.scrollTo(0, 0), 460);
     root.overflow = "hidden";
     root.scrollbarGutter = "stable";
+    document.documentElement.dataset.trading = ""; // and the menu makes way for the chart
     return () => {
       o.disconnect();
       clearTimeout(id);
       root.overflow = root.scrollbarGutter = "";
+      delete document.documentElement.dataset.trading;
     };
   }, [above, ready]);
   useEffect(() => {
@@ -339,11 +345,10 @@ export default function PerpsView({
 
   const rules = look.rules,
     held = (mine?.open ?? []).map(t => ({ ...t, seenAt: mine.price })),
-    t = (!stack && held.find(h => h.way === way)) || held.find(h => h.way === side) || held[0] || null,
+    t = held.find(h => h.way === way) || held[0] || null,
     more = !!t && (adding || !stack) /* beside the chart the ticket is always there for one more */,
     onto = more && way === t.way ? t : null,
     waiting = mine?.waiting ?? [];
-  const looking = stack && !t && !picking; // just the price and who's trading, until you tap Long or Short
   // One balance for everything. Never more than you have, or than one trade can be. The amount wins: leverage stops at what Zenex fills for it.
   const cash = me ? Math.max(0, me.cash - rules.order * 4) : null,
     side0 = way > 0 ? "up" : "down",
@@ -354,97 +359,16 @@ export default function PerpsView({
     put = Math.max(1, stake);
   const top = Math.max(1, Math.min(mostBoost(put, rules, onto ?? undefined), Math.floor(fits / put))),
     boost = Math.min(wanted, top);
-  const p = position({ way, price, margin: put, boost }, rules),
+  const lim = onto ? null : limit,
+    waits = lim !== null && canWait(way, lim, price),
+    enter = waits ? lim : price;
+  const p = position({ way, price: enter, margin: put, boost }, rules),
     then = onto && added(onto, p, put, rules);
-  // Take profit and stop loss for a side: what closing at a price makes, and the price that what you picked comes to.
-  const outsOf = (trade, picks, set) =>
-    Object.fromEntries(
-      [
-        ["win", 1],
-        ["stop", -1],
-      ].map(([k, sign]) => {
-        const side = { ...trade, sign, price },
-          pick = picks?.[k];
-        return [k, { side, at: pick ? exitAt(pick, trade.put, side) : (set?.[k] ?? null) }];
-      }),
-    );
-  const outs = outsOf({ way, put, out: p.out, made: v => p.left(v) - put }, exits),
-    stop = outs.stop.at,
-    win = outs.win.at;
-  const pickExit = (name, pick) => setExits(e => ({ ...e, [name]: pick }));
-  // A price you picked is on the wrong side once you switch: the money it stood for is kept instead.
   const turn = w => {
     setWay(w);
-    setExits(e =>
-      Object.fromEntries(
-        Object.entries(e).map(([k, pick]) => [
-          k,
-          pick?.at ? { money: Math.max(0.01, outs[k].side.sign * outs[k].side.made(outs[k].at)) } : pick,
-        ]),
-      ),
-    );
+    setLimit(l => l && price * 2 - l);
   };
-
-  // The one that's open: its own exits, or what you're setting them to but haven't saved yet.
-  const mv = moved?.way === t?.way ? moved : null,
-    value = t && gain(t, price),
-    has = t && outsOf({ way: t.way, put: t.put, out: t.out, made: v => gain(t, v) }, mv, t);
-  // Dragged on the chart with no sheet up: the sheet comes once you let go, to set it.
-  const move = (name, pick) => {
-    clearTimeout(last.current.drag);
-    if (stack && !detail && pick) last.current.drag = setTimeout(() => setDetail(true), 700);
-    setMoved(m => {
-      const { way: _, ...rest } = m?.way === t.way ? m : {};
-      if (pick) rest[name] = pick;
-      else delete rest[name];
-      return Object.keys(rest).length ? { way: t.way, ...rest } : null;
-    });
-  };
-  const buys = t?.buys ?? [],
-    fresh = !t || (more && !onto); // fresh: the ticket is a new trade, so the lines are that one's
-  const of = fresh ? outs : has,
-    change = fresh ? pickExit : more && stack ? null : move,
-    after = stack ? then : null;
-  const farOf = key => {
-    const { at, side } = of[key],
-      end = exitAt({ money: span(fresh ? put : t.put, side)[1] }, 0, side);
-    return (end - at) * side.way * side.sign > 0 ? end : at;
-  };
-  const levels = looking
-    ? []
-    : [
-        fresh
-          ? { key: "in", at: p.entry, label: "Entry", tone: TEXT, quiet: true }
-          : {
-              key: "in",
-              at: after?.entry ?? t.entry,
-              label: after ? "New average" : buys.length > 1 ? "Average" : "Entry",
-              tone: TEXT,
-              since: opened[t.way] ?? buys[0]?.t,
-              dots: buys.slice(1).map(b => b.t),
-            },
-        ...[
-          ["win", "Take profit", GREEN],
-          ["stop", "Stop loss", RED],
-        ].map(
-          ([key, label, tone]) =>
-            of[key].at && {
-              key,
-              label,
-              tone,
-              at: of[key].at,
-              value: signed(cents(of[key].side.made(of[key].at))),
-              far: farOf(key),
-              ...(change && { onMove: v => change(key, { at: v }) }),
-            },
-        ),
-        {
-          key: "out",
-          at: fresh ? p.out : (after?.out ?? t.out),
-          label: setup && /keys|boost/.test(show) ? "" /* the sheet says it, right under */ : "Liquidation",
-          tone: RED,
-        },
-      ].filter(Boolean);
+  const exiting = setting && held.find(h => h.way === setting.way);
 
   const go = async (act, first, done) => {
     setBusy(act.do === "close" ? "Closing it" : signing());
@@ -493,31 +417,31 @@ export default function PerpsView({
   const open = () =>
     Date.now() - (last.current.picked ?? 0) > 700 /* a second tap on Long isn't a trade */ &&
     go(
-      { do: "open", way, margin: stake, boost, ...(!onto && stop && { stop }), ...(!onto && win && { win }) },
+      { do: "open", way, margin: stake, boost, ...(waits && { at: Number(lim.toFixed(5)) }) },
       onto ? "Adding it" : "Placing it",
       next => {
-        if (onto)
+        const set = waits && next.waiting?.some(w => w.at);
+        if (set) toast.success({ title: `Your ${sideOf(way)} is set`, sub: `It opens at ${at(lim)}`, logo: XLM_LOGO });
+        else if (onto)
           toast.success({
-            title: `Added to your ${sideOf(way).toLowerCase()}`,
+            title: `Added to your ${sideOf(way)}`,
             sub: `Average entry ${at(next.open.find(o => o.way === way)?.entry ?? then.entry)}`,
             logo: XLM_LOGO,
           });
         else {
           since.current[way] = Date.now();
           stamp({
-            lines: ["going", sideOf(way).toLowerCase()],
+            lines: ["going", sideOf(way)],
             tag: boost + "x",
             ball: logo(XLM_LOGO),
-            says: `Your ${sideOf(way).toLowerCase()} is open`,
+            says: `Your ${sideOf(way)} is open`,
           });
         }
         haptic.success();
         sfxTrade();
-        setExits({ win: null, stop: null });
+        setLimit(null);
         setAdding(false);
         setPicking(false);
-        setSide(way);
-        setRange("Live");
         toTop();
       },
     );
@@ -533,13 +457,17 @@ export default function PerpsView({
           ? ["Pick an amount"]
           : old
             ? ["Waiting for the price"]
-            : [
-                onto
-                  ? `Add $${stake.toLocaleString("en-US")}`
-                  : `${sideOf(way)} with $${stake.toLocaleString("en-US")}`,
-                open,
-                way > 0 ? GREEN : RED,
-              ];
+            : lim !== null && !waits
+              ? [`Pick a ${way > 0 ? "lower" : "higher"} price`, stack ? () => setShow("limit") : null]
+              : lim
+                ? [`${sideOf(way)} $${stake.toLocaleString("en-US")} at ${at(lim)}`, open, way > 0 ? GREEN : RED]
+                : [
+                    onto
+                      ? `Add $${stake.toLocaleString("en-US")}`
+                      : `${sideOf(way)} with $${stake.toLocaleString("en-US")}`,
+                    open,
+                    way > 0 ? GREEN : RED,
+                  ];
   const day = look.day,
     today = day.length ? (price / day[0][1] - 1) * 100 : 0,
     path = result && [
@@ -581,10 +509,42 @@ export default function PerpsView({
     ...waiting
       .filter(w => w.late || !busy)
       .map(w =>
-        !w.late ? (
+        w.at && !w.late ? (
+          <div
+            key={w.id}
+            style={{
+              ...box,
+              borderRadius: 20,
+              padding: "14px 14px 14px 18px",
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+              fontSize: 13.5,
+              color: TEXT,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <img src={XLM_LOGO} alt="" width="38" height="38" style={{ borderRadius: "50%" }} />
+            <span style={{ flex: 1, minWidth: 0, lineHeight: 1.4 }}>
+              <b style={{ display: "block", fontSize: 16, fontWeight: 650, letterSpacing: "-0.01em" }}>
+                {sideOf(w.way)} at {at(w.at)}
+              </b>
+              <span style={{ color: DIM }}>{money(w.margin)} held until then</span>
+            </span>
+            <button
+              disabled={!!busy}
+              style={{ ...quiet, borderRadius: 999 }}
+              onClick={() =>
+                go({ do: "cancel", id: w.id }, "Canceling it", () => toast.success("Canceled, your money is back"))
+              }
+            >
+              Cancel
+            </button>
+          </div>
+        ) : !w.late ? (
           <div key={w.id} style={{ ...box, borderRadius: 20, padding: "16px 18px", fontSize: 14.5, color: TEXT }}>
             <Busy>
-              Placing your {sideOf(w.way).toLowerCase()} with {money(w.margin)}
+              Placing your {sideOf(w.way)} with {money(w.margin)}
             </Busy>
           </div>
         ) : (
@@ -602,7 +562,7 @@ export default function PerpsView({
             }}
           >
             <span style={{ flex: 1, lineHeight: 1.4 }}>
-              Your {sideOf(w.way).toLowerCase()} didn't fill. {money(w.margin)} is being held.
+              Your {sideOf(w.way)} didn't fill. {money(w.margin)} is being held.
             </span>
             <button
               disabled={!!busy}
@@ -617,44 +577,54 @@ export default function PerpsView({
         ),
       ),
   ].filter(Boolean);
-  const onAdd = () => {
-      haptic.light();
-      setMoved(null);
-      setWay(t.way);
-      setBoost(Math.min(rules.most, Math.max(1, Math.round(t.boost))));
-      setAdding(true);
-    },
-    onClose = () => go({ do: "close", way: t.way }, "Closing it", n => finish(t, n.made ?? value, n.at, n.tx));
+  const doing = h => ({
+      t: h,
+      value: gain(h, price),
+      old,
+      mobile,
+      onAdd: () => {
+        haptic.light();
+        setWay(h.way);
+        setBoost(Math.min(rules.most, Math.max(1, Math.round(h.boost))));
+        setAdding(true);
+      },
+      onClose: () => {
+        setEnding(h.way);
+        go({ do: "close", way: h.way }, "Closing it", n => finish(h, n.made ?? gain(h, price), n.at, n.tx)).finally(
+          () => setEnding(null),
+        );
+      },
+    }),
+    saying = h => (busy && ending && ending !== h.way ? "Wait" : busy);
   const shut = () => {
-    if (busy) return;
-    haptic.light();
-    setPicking(false);
-    setAdding(false);
-    setDetail(false);
-    setMoved(null);
-  };
-  const holding = t && (
-    <Held
-      t={t}
-      value={value}
-      look={look}
-      moved={mv}
-      outs={has}
-      old={old}
+      if (busy) return;
+      haptic.light();
+      setPicking(false);
+      setAdding(false);
+      setSetting(null);
+      setLimit(null);
+    },
+    onExit = h => k => {
+      haptic.light();
+      setSetting({ way: h.way, k });
+      if (!stack) toTop(); /* where it opens, beside the chart */
+    };
+  const exit = exiting && (
+    <ExitStep
+      key={setting.k + setting.way}
+      t={exiting}
+      k={setting.k}
+      price={price}
       busy={busy}
-      mobile={mobile}
-      onAdd={onAdd}
-      onClose={onClose}
-      onShut={stack ? shut : undefined}
-      onMove={move}
-      onSave={(change, name, key) =>
-        go({ do: "guard", way: t.way, ...change }, "Setting it", () => {
-          move(key);
+      onBack={shut}
+      onSave={to => {
+        const name = setting.k === "win" ? "Take profit" : "Stop loss";
+        go({ do: "guard", way: setting.way, [setting.k]: to }, "Setting it", () => {
+          setSetting(null);
           haptic.success();
-          const to = Object.values(change)[0];
           toast.success(to ? { title: `${name} is on`, sub: `This trade closes at ${at(to)}` } : `${name} removed`);
-        })
-      }
+        });
+      }}
     />
   );
   const ticket = (
@@ -671,45 +641,29 @@ export default function PerpsView({
       cash={me ? me.cash : null}
       p={p}
       rules={rules}
-      look={look}
-      price={price}
-      outs={outs}
-      onExit={pickExit}
+      price={enter}
+      now={price}
+      limit={lim}
+      onLimit={setLimit}
       button={button}
-      note={broke ? "" : `${put >= 1 ? `The most you can lose is ${money(then ? then.put : put)}. ` : ""}On testnet.`}
+      note={
+        broke
+          ? ""
+          : `${put >= 1 ? `The most you can lose is ${usd(Math.round(then ? then.put : put))}. ` : ""}On testnet.`
+      }
       busy={busy}
     />
   );
   // The panel is for the next trade. It only makes way while you set where an open one closes by itself.
-  const setting = !!has && Object.keys(mv ?? {}).some(k => k in has),
-    panel = (
-      <Slide at={setting ? "set" + t.way : "ticket"} back={!setting} style={{ ...box, borderRadius: 24 }}>
-        {setting ? <div style={{ padding: 20 }}>{holding}</div> : ticket}
-      </Slide>
-    );
+  const panel = (
+    <Slide at={exit ? "set" + setting.way + setting.k : "ticket"} back={!exit} style={{ ...box, borderRadius: 24 }}>
+      {exit ? <div style={{ padding: 20 }}>{exit}</div> : ticket}
+    </Slide>
+  );
   const mineRows =
     !stack &&
     held.map((h, i) => (
-      <HeldRow
-        key={h.way}
-        first={!i}
-        t={h}
-        value={gain(h, price)}
-        look={look}
-        old={old}
-        busy={busy && ending && ending !== h.way ? "Wait" : busy}
-        onExit={k => {
-          haptic.light();
-          setWay(h.way);
-          setMoved({ way: h.way, [k]: h[k] ? { at: h[k] } : { money: nice(0.5, h.put) } });
-        }}
-        onClose={() => {
-          setEnding(h.way);
-          go({ do: "close", way: h.way }, "Closing it", n => finish(h, n.made ?? gain(h, price), n.at, n.tx)).finally(
-            () => setEnding(null),
-          );
-        }}
-      />
+      <HeldRow key={h.way} first={!i} {...doing(h)} look={look} busy={saying(h)} onExit={onExit(h)} />
     ));
   // The line for the range you picked, its end moving with the live price, and how far XLM went over it.
   const past = range === "Live" ? line : (spans[range] ?? (range === "1D" ? day.map(k => ({ t: k[0], v: k[4] })) : [])),
@@ -717,15 +671,19 @@ export default function PerpsView({
       range === "Live" || !past.length
         ? past
         : [...past.filter(k => k.t < Date.now() - 1_000), { t: Date.now(), v: price }];
-  const went = range === "Live" || mode === "candles" || !pts.length ? today : (price / pts[0].v - 1) * 100,
-    tint = t && !fresh ? (value >= 0 ? GREEN : RED) : went >= 0 ? GREEN : RED;
-  const room = window.innerHeight - MENU - TOP,
+  const went = range === "Live" || mode === "candles" || !pts.length ? today : (price / pts[0].v - 1) * 100;
+  const room = window.innerHeight - (above ? 0 : MENU) - TOP,
     high = !stack
       ? 380
       : above && tall
         ? Math.max(80, Math.min(300, room - tall + 14))
-        : Math.min(300, Math.max(190, room * 0.42));
-  if (holding) kept.current = holding;
+        : Math.min(
+            300,
+            Math.max(
+              120,
+              held.length ? room - 430 /* an open trade and what you can do with it, on one screen */ : room * 0.42,
+            ),
+          );
   const tab = {
     minHeight: 36,
     padding: "0 clamp(8px,3vw,14px)",
@@ -811,6 +769,34 @@ export default function PerpsView({
       </div>
     </Reveal>
   );
+  if (stack && exit) kept.current = exit;
+  else if (setup)
+    kept.current = (
+      <Quick
+        {...{
+          have: more ? t : null,
+          then,
+          way,
+          top,
+          boost,
+          stake,
+          most,
+          p,
+          rules,
+          price: enter,
+          now: price,
+          button,
+          busy,
+          limit: lim,
+          onLimit: setLimit,
+          show,
+        }}
+        onBoost={setBoost}
+        onStake={setStake}
+        onClose={shut}
+        onShow={setShow}
+      />
+    );
   const page = (
     <div style={{ minWidth: 0, display: stack ? "block" : "flex", flexDirection: "column" }}>
       <div
@@ -886,9 +872,9 @@ export default function PerpsView({
         }}
       >
         {mode === "line" ? (
-          <LiveChart data={pts} now={price} marks={levels} fmt={at} bare={{ ink: tint }} onHover={setOver} />
+          <LiveChart data={pts} now={price} fmt={at} bare={{ ink: went >= 0 ? GREEN : RED }} onHover={setOver} />
         ) : candles ? (
-          <PriceChart candles={candles} price={price} levels={levels} onHover={setOver} short={above} />
+          <PriceChart candles={candles} price={price} onHover={setOver} short={above} />
         ) : noCandles ? (
           <div style={{ height: "100%", display: "grid", placeItems: "center", color: DIM, fontSize: 15 }}>
             {noCandles}
@@ -901,73 +887,11 @@ export default function PerpsView({
       <div style={{ display: "grid", gap: 10, padding: "14px 14px 0", gridTemplateColumns: "minmax(0,1fr)" }}>
         {stack && late}
         {stack &&
-          held.map(h => {
-            const made = gain(h, price);
-            return (
-              <button
-                key={h.way}
-                className="arow"
-                aria-label={`Your ${sideOf(h.way).toLowerCase()}, ${signed(cents(made))}. See it`}
-                onClick={() => {
-                  haptic.light();
-                  setAdding(false);
-                  setMoved(null);
-                  setSide(h.way);
-                  setDetail(stack);
-                }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  width: "100%",
-                  padding: "14px 16px",
-                  border: "none",
-                  borderRadius: 22,
-                  background: CARD2,
-                  color: TEXT,
-                  fontFamily: SF,
-                  fontVariantNumeric: "tabular-nums",
-                  textAlign: "left",
-                  whiteSpace: "nowrap",
-                  cursor: "pointer",
-                }}
-              >
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 15, fontWeight: 600 }}>
-                    <img src={XLM_LOGO} alt="XLM" width="22" height="22" style={{ borderRadius: "50%" }} />
-                    Your trade
-                    <Side way={h.way} boost={h.boost} />
-                  </span>
-                  <span
-                    style={{
-                      display: "block",
-                      marginTop: 6,
-                      fontSize: 30,
-                      fontWeight: 700,
-                      letterSpacing: "-0.04em",
-                      lineHeight: 1.1,
-                    }}
-                  >
-                    <Live value={Math.max(0, h.put + made)} format={money} />
-                  </span>
-                </span>
-                <span style={{ textAlign: "right" }}>
-                  <span
-                    style={{
-                      display: "block",
-                      fontSize: 19,
-                      fontWeight: 700,
-                      letterSpacing: "-0.03em",
-                      color: old ? DIM : tone(cents(made)),
-                    }}
-                  >
-                    <Live value={made} format={v => signed(cents(v))} />
-                  </span>
-                  <Move n={(made / h.put) * 100} size={14} />
-                </span>
-              </button>
-            );
-          })}
+          held.map(h => (
+            <HeldCard key={h.way} {...doing(h)} busy={saying(h)} onExit={onExit(h)}>
+              {held.length > 1 && <EndIt {...doing(h)} busy={saying(h)} />}
+            </HeldCard>
+          ))}
         {stack && <Copies list={copies} onChange={loadCopies} />}
       </div>
       {stack && people}
@@ -990,45 +914,16 @@ export default function PerpsView({
           {page}
           <PlaceBar
             onBar={onBar}
-            held={holding ? { t, value, old, busy: setup ? "" : busy, mobile, onAdd, onClose } : null}
-            onSide={pickSide}
+            held={held.length === 1 ? { ...doing(t), busy: above ? "" : busy } : null}
+            onSide={w => {
+              const h = held.find(x => x.way === w);
+              (h ? doing(h).onAdd : () => pickSide(w))();
+            }}
           />
           {createPortal(
-            <>
-              <Drawer clear={180} open={setup} onDismiss={shut}>
-                <div ref={setup ? sheet : undefined}>
-                  {(setup || (up && !detail)) && (
-                    <Quick
-                      {...{
-                        have: more ? t : null,
-                        then,
-                        way,
-                        top,
-                        boost,
-                        stake,
-                        most,
-                        p,
-                        rules,
-                        price,
-                        outs,
-                        button,
-                        busy,
-                      }}
-                      cash={me ? me.cash : null}
-                      onBoost={setBoost}
-                      onStake={setStake}
-                      onExit={pickExit}
-                      onClose={shut}
-                      show={show}
-                      onShow={setShow}
-                    />
-                  )}
-                </div>
-              </Drawer>
-              <Drawer clear={290} open={detail && !!t} onDismiss={shut}>
-                <div ref={detail ? sheet : undefined}>{(detail || up) && kept.current}</div>
-              </Drawer>
-            </>,
+            <Drawer clear={128} open={above} onDismiss={shut}>
+              <div ref={above ? sheet : undefined}>{(above || up) && kept.current}</div>
+            </Drawer>,
             document.body,
           )}
         </>

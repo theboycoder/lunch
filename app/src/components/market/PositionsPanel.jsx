@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BRAND, BRAND_TINT, CARD, BORDER, BSOFT, TEXT, MUTED, RED, SF } from "../../constants/theme";
-import { ASSET_LOGO } from "../../constants/config";
+import { coinOf } from "../../constants/config";
 import { haptic } from "../../utils";
 import { money } from "../social/CallRow";
 import { chanceOf } from "../../hooks/useLive";
@@ -17,7 +17,7 @@ import Busy, { Usdc } from "../common/Busy";
 
 const GOOD = "#15803d"; // the green that reads on white at this size
 
-// What a call says right now: ahead or behind while its round runs, then who won the moment it closes. feed: { rounds, price }.
+// What a call says right now: ahead or behind while its round runs, then who won the moment it closes. feed: { rounds, coins }.
 export function status(p, feed, now) {
   const at = `${p.side === "up" ? "Up" : "Down"} at ${Math.round(p.entryPct)}%`,
     prize = `${money(p.toWin - p.amt)} on ${money(p.amt)}`;
@@ -27,7 +27,7 @@ export function status(p, feed, now) {
     const round = Object.values(feed?.rounds ?? {})
         .flatMap(r => [r, r.next])
         .find(r => r?.question === p.question),
-      chance = chanceOf(round, feed?.price, now)?.[p.side === "up" ? 0 : 1];
+      chance = chanceOf(round, feed?.coins[coinOf(p.roundKey).id].price, now)?.[p.side === "up" ? 0 : 1];
     const early = round && round.open * 1000 > now;
     if (chance == null || early || !round.openPrice) return { main: at, sub: `Pays ${prize}`, color: TEXT };
     return {
@@ -54,7 +54,10 @@ export function saleOf(p, feed, now) {
       .find(r => r?.question === p.question);
   if (!round) return { value: null, late: false };
   const late = now >= round.stops * 1000;
-  return { late, value: worth(round, p.side, p.toWin, chanceOf(round, feed.price, now, true)) };
+  return {
+    late,
+    value: worth(round, p.side, p.toWin, chanceOf(round, feed.coins[coinOf(p.roundKey).id].price, now, true)),
+  };
 }
 
 const left = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -137,7 +140,11 @@ export default function PositionsPanel({ positions, feed, onSell, onFriend, wide
           const face = by ? (
             <Orb seed={by.face} size={36} pace={p.ended ? "on" : "busy"} />
           ) : (
-            <img src={ASSET_LOGO} alt="" style={{ width: 36, height: 36, borderRadius: "50%", flexShrink: 0 }} />
+            <img
+              src={coinOf(p.roundKey).logo}
+              alt=""
+              style={{ width: 36, height: 36, borderRadius: "50%", flexShrink: 0 }}
+            />
           );
           const friend = look =>
             onFriend &&
@@ -228,7 +235,7 @@ export default function PositionsPanel({ positions, feed, onSell, onFriend, wide
                         flexShrink: 0,
                       }}
                     >
-                      {p.selling ? <Busy>Closing it</Busy> : value === null ? "Close it" : `Close for ${money(value)}`}
+                      {p.selling ? <Busy>Closing it</Busy> : value === null ? "Close it" : `Close ${money(value)}`}
                     </button>
                   ))}
               </div>
@@ -276,7 +283,7 @@ export default function PositionsPanel({ positions, feed, onSell, onFriend, wide
                         "Close it"
                       ) : (
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                          Close for <Usdc size={19} />
+                          Close <Usdc size={19} />
                           {money(value)}
                         </span>
                       )}

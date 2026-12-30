@@ -11,7 +11,7 @@ import * as S from '@stellar/stellar-sdk';
 import { Refusal } from './refusal.js';
 import { claude, clockIn, fail, readTalk, rethink, talk } from './writer.js';
 import { lookOf, refuse, offensive, reservedText } from './names.js';
-import { buyback, EVEN, fairChance, FULL, gapOf, opening, sigmaOf } from './fair.js';
+import { buyback, FULL, gapOf, opening } from './fair.js';
 
 // A round is all but decided when one side is at 95%: then neither side sells (the 5% side wins far less than 5%).
 const decided = c => c >= FULL || c <= 10_000 - FULL;
@@ -45,7 +45,8 @@ import { Duels, standOf } from './duels.js';
 import { alike, fit, Runs, STAKE as RUN_STAKE, tried } from './runs.js';
 import { study } from './learn.js';
 import { stickersOf, towardOf } from './stickers.js';
-import { ROUNDS, ASSET, EARLY } from './rounds.js';
+import { AGENT_ROUNDS, ASSET, coinOf, EARLY, nameOf, pathOf, ROUNDS } from './rounds.js';
+import { Coin } from './coin.js';
 import { MARK } from './live.js';
 import { agentTx, DAILY, keyTx, limitTx, lunchTx, readCode, submitSigned, trustlineTx, usdcOf } from './usdc.js';
 import { covers, FEE, feeOn, UNIT, refusal, terms } from './book.js';
@@ -134,7 +135,6 @@ export const noteProblem = note =>
                 ? 'it reads like lunch staff'
                 : null;
 const EXPIRED = { state: 'expired', note: 'the price never got there before betting stopped' };
-const PRICE_POINTS = 2 * 60 * 60 * 2; // two hours at two a second
 
 const KEEP = 10 * 60_000,
     ONCE = /^\/api\/(calls|me\/(orders|agents|copies|pack|usdc$))/; // how long an answer is kept for asking again, and the changes that must never be done twice
@@ -219,9 +219,7 @@ const ROUND_SAID =
 export class Hunch {
     #store;
     #tournament;
-    #oracle; // BTC's price at a second, and that price signed (live.js)
-    #liveFrom;
-    #spot;
+    #oracle; // a price at a second, signed (live.js)
     #grant;
     #book;
     #olds;
@@ -245,10 +243,10 @@ export class Hunch {
     #sims = { minute: 0, n: 0 }; // everybody's replays this minute // address -> this minute's reads and writes. Known limit: one process, one map
     #challenges = new Map(); // code -> the message a wallet was asked to sign
     #queue = new Map();
-    #prices = [];
-    #saving = null;
-    #ticks = 0;
-    #opens = new Map();
+    #coins; // what rounds are on: a coin's name -> its price and odds (coin.js)
+    get #btc() {
+        return this.#coins.BTC;
+    }
     #bars = new Map(); // BTC's candles from Coinbase, by size: { t, list }
     #lastCall = new Map();
     #studied = new Map(); // agent id -> what its playbook has learned, for a few seconds
@@ -287,13 +285,11 @@ export class Hunch {
     #playing = null;
     #paying = null;
     #payingNow = 0;
-    #sigma = 8e-5; // about BTC's usual move, for the second it takes to read the last hour
     #explore = null;
-    #watching = null;
-    #priceError = 0;
 
     // delay: a call fills this long after it is placed, at the odds then, and only if betting is still open.
     // book: the outcomes book for real USDC calls (book.js); without one, calls are tournament points.
+    // coins: the ones besides Bitcoin with rounds of their own, each { spot, minutes }.
     // maxPay: the most one call may win, in whole USDC.
     constructor({
         store,
@@ -302,6 +298,7 @@ export class Hunch {
         oracle = null,
         liveFrom = 0,
         spot = null,
+        coins = {},
         grant = 1000,
         delay = 2000,
         agentGap = 1000,
@@ -324,11 +321,17 @@ export class Hunch {
         held = () => false
     }) {
         this.#sureFor = sureFor;
+        this.#coins = Object.fromEntries(
+            Object.entries({ BTC: { spot, minutes, liveFrom }, ...coins }).map(([name, its]) => [
+                name,
+                new Coin({ name, store, oracle, ...its })
+            ])
+        );
         this.#off = held; // says why while lunch takes no new bets: everything open still closes, settles and pays
         this.#perps = perps;
         if (perps)
             perps.btc = () => {
-                const last = this.#prices.at(-1);
+                const last = this.#btc.prices.at(-1);
                 return last && Date.now() - last.t < 20_000 ? last.v : null;
             };
         if (perps?.copies) perps.copies.paid = (owner, by) => this.#aside(owner, by);
@@ -349,8 +352,6 @@ export class Hunch {
         this.#store = store;
         this.#tournament = tournament;
         this.#oracle = oracle;
-        this.#liveFrom = liveFrom;
-        this.#spot = spot;
         this.#grant = grant;
         this.#delay = delay;
         this.#agentGap = agentGap;
@@ -364,7 +365,7 @@ export class Hunch {
             store,
             price: async coin =>
                 (coin === 'btc'
-                    ? now(this.#prices.at(-1))?.v
+                    ? now(this.#btc.prices.at(-1))?.v
                     : now(await this.#perps?.price().catch(() => null))?.price) ?? null,
             bars: async () => (await this.#perps?.hours()) ?? [],
             tell: (owner, note) => this.#pusher.tell(owner, note)
@@ -1230,8 +1231,8 @@ export class Hunch {
             call => call.up === undefined && call.close < Date.now() / 1000,
             'practice'
         )) {
-            const from = await this.#priceAt(call.open),
-                to = await this.#priceAt(call.close, call.open);
+            const from = await this.#priceAt(call.open, call.open, call),
+                to = await this.#priceAt(call.close, call.open, call);
             if (from && to)
                 await this.#store.set('practice', call.id, { ...call, up: to > from ? 1000 : to < from ? 0 : 500 });
         }
@@ -1411,7 +1412,7 @@ export class Hunch {
             const sold = {
                 back,
                 chance: chance[mine],
-                btc: this.#prices.at(-1).v,
+                btc: this.#coin(call).last().v,
                 time: Date.now(),
                 mm: ((call.size / 1000) * price) / UNIT
             };
@@ -1546,7 +1547,7 @@ export class Hunch {
         check(
             Array.isArray(markets) &&
                 (markets.length || xlm) &&
-                markets.every(key => ROUNDS.some(round => round.key === key)),
+                markets.every(key => AGENT_ROUNDS.some(round => round.key === key)),
             'markets: some of 5m, 15m, 1h'
         );
         check(days === null || whole(days, 30), 'expires in 1 to 30 days');
@@ -2011,7 +2012,7 @@ export class Hunch {
             if (!agent.playbook) {
                 // it only traded XLM until now
                 check(
-                    ROUNDS.some(({ key }) => key === body.round),
+                    AGENT_ROUNDS.some(({ key }) => key === body.round),
                     'round is 5m, 15m or 1h'
                 );
                 next.markets = [body.round];
@@ -2020,7 +2021,7 @@ export class Hunch {
                 check(budget !== undefined, 'say how much it gets for its Bitcoin calls');
             } else if (body.round !== undefined) {
                 check(
-                    ROUNDS.some(({ key }) => key === body.round),
+                    AGENT_ROUNDS.some(({ key }) => key === body.round),
                     'round is 5m, 15m or 1h'
                 );
                 next.markets = [body.round];
@@ -2518,99 +2519,80 @@ export class Hunch {
         const now = Math.floor(Date.now() / 1000);
         const { edge = 0 } = { edge: this.#edge };
         return Promise.all(
-            ROUNDS.map(async ({ key, seconds, label, stop }) => {
-                // The current round, or the one after it if the current one was never posted (lunch was off when it began).
-                const current = Math.floor(now / seconds) * seconds;
-                const next = await this.#store.get(
-                    'rounds',
-                    `${this.#tournament}:${ASSET.symbol}:${key}:${current + seconds}`
-                );
-                const entry =
-                    (await this.#store.get('rounds', `${this.#tournament}:${ASSET.symbol}:${key}:${current}`)) ?? next;
-                const show = async (entry, open) => ({
-                    key,
-                    label,
-                    open,
-                    close: open + seconds,
-                    stops: open + seconds - stop - (this.#book ? STAKE_MARGIN : 0),
-                    question: entry?.question ?? null,
-                    ledger: this.#makers?.ledger ?? null,
-                    ...(this.#book && { book: this.#book.id, market: entry?.market ?? null }), // where a market maker quotes this round
-                    edge,
-                    fee: entry?.fee ?? 0,
-                    openPrice: open <= now ? await this.#priceAt(open) : null,
-                    chance: await this.#chance({ open, close: open + seconds }),
-                    sigma: this.#sigma * opening(Math.max(now, open), open + seconds)
-                });
-                // next: the round after it, once that takes calls.
-                return {
-                    ...(await show(entry, entry?.open ?? current)),
-                    next: next && next !== entry && now >= next.open - EARLY ? await show(next, next.open) : null
-                };
-            })
+            ROUNDS.filter(({ coin, quick }) => (this.#book || !quick) && (!coin || this.#coins[coin])).map(
+                async round => {
+                    const { key, seconds, label, stop, coin = ASSET.symbol } = round,
+                        its = this.#coins[coin];
+                    // The current round, or the one after it if the current one was never posted (lunch was off when it began).
+                    const current = Math.floor(now / seconds) * seconds;
+                    const next = await this.#store.get('rounds', nameOf(this.#tournament, round, current + seconds));
+                    const entry = (await this.#store.get('rounds', nameOf(this.#tournament, round, current))) ?? next;
+                    const show = async (entry, open) => ({
+                        key,
+                        label,
+                        coin,
+                        open,
+                        close: open + seconds,
+                        stops: open + seconds - stop - (this.#book ? STAKE_MARGIN : 0),
+                        question: entry?.question ?? null,
+                        ledger: this.#makers?.ledger ?? null,
+                        ...(this.#book && { book: this.#book.id, market: entry?.market ?? null }), // where a market maker quotes this round
+                        edge,
+                        fee: entry?.fee ?? 0,
+                        openPrice: open <= now ? await its.priceAt(open) : null,
+                        chance: await its.chance({ open, close: open + seconds }),
+                        sigma: its.sigma * opening(Math.max(now, open), open + seconds)
+                    });
+                    // next: the round after it, once that takes calls.
+                    return {
+                        ...(await show(entry, entry?.open ?? current)),
+                        next: next && next !== entry && now >= next.open - EARLY ? await show(next, next.open) : null
+                    };
+                }
+            )
         );
     }
 
     // What the playbook writer may say about BTC right now: moves in percent from the shared price buffer, the typical
     // move per round length from BTC's own volatility, and each round as a trader sees it.
     async #market() {
-        const last = this.#prices.at(-1);
+        const last = this.#btc.prices.at(-1);
         if (!last) {
             return null;
         }
         const pct = x => Math.round(x * 1e5) / 1e3;
         const change = ms => {
-            const point = this.#prices.find(p => p.t >= last.t - ms);
+            const point = this.#btc.prices.find(p => p.t >= last.t - ms);
             return point && point.t <= last.t - ms + 5000 ? pct(last.v / point.v - 1) : null;
         };
         const now = Date.now() / 1000;
         return {
             btc: Math.round(last.v * 100) / 100,
             movedPct: { '30s': change(30_000), '5m': change(300_000), '15m': change(900_000), '1h': change(3_600_000) },
-            typicalMovePct: Object.fromEntries(ROUNDS.map(r => [r.key, pct(this.#sigma * Math.sqrt(r.seconds))])),
-            rounds: (await this.rounds()).map(r => ({
-                round: r.key,
-                priceToBeat: r.openPrice,
-                secondsLeft: Math.max(0, Math.round(r.close - now)),
-                bettingOpen: now < r.stops,
-                upCostsPct: r.chance == null ? null : Math.round(r.chance / 100)
-            }))
+            typicalMovePct: Object.fromEntries(
+                AGENT_ROUNDS.map(r => [r.key, pct(this.#btc.sigma * Math.sqrt(r.seconds))])
+            ),
+            rounds: (await this.rounds())
+                .filter(r => AGENT_ROUNDS.some(({ key }) => key === r.key))
+                .map(r => ({
+                    round: r.key,
+                    priceToBeat: r.openPrice,
+                    secondsLeft: Math.max(0, Math.round(r.close - now)),
+                    bettingOpen: now < r.stops,
+                    upCostsPct: r.chance == null ? null : Math.round(r.chance / 100)
+                }))
         };
     }
 
-    // BTC's price at a mark: a round's price to beat at its open, and the one it settles on at its close. Once known it's
-    // kept, in the store too. Asked again until it is: often in the first seconds, then every 5. round: when its round
-    // opened, because those from before liveFrom go by the prices they were sold on.
-    #priceAt(seconds, round = seconds) {
-        const kept = round < this.#liveFrom ? 'prices' : 'marks',
-            key = `${kept}:${seconds}`,
-            hit = this.#opens.get(key);
-        if (hit && Date.now() < hit.until) {
-            return hit.price;
-        }
-        if (this.#opens.size > 2000) {
-            this.#opens.clear();
-        }
-        const entry = { until: Date.now() + (Date.now() / 1000 - seconds < 20 ? 400 : 5_000) };
-        entry.price = (async () => {
-            const known = await this.#store.get(kept, seconds);
-            if (known) {
-                return known;
-            }
-            const price =
-                kept === 'marks' && seconds <= Date.now() / 1000
-                    ? ((await this.#oracle?.priceAt(seconds)) ?? null)
-                    : null;
-            if (price !== null) {
-                await this.#store.set(kept, seconds, price);
-            }
-            return price;
-        })().catch(() => null);
-        entry.price.then(price => {
-            if (price !== null) entry.until = Infinity;
-        });
-        this.#opens.set(key, entry);
-        return entry.price;
+    // Whose price a round, call or order goes by, that coin's price at a second, and the odds on a round of it (coin.js).
+    #coin(of) {
+        return this.#coins[coinOf(of?.key ?? of?.round)];
+    }
+    #priceAt(seconds, round = seconds, of = null) {
+        return this.#coin(of).priceAt(seconds, round);
+    }
+    #chance(of, ...how) {
+        return this.#coin(of).chance(of, ...how);
     }
 
     // Playbook agents: every 2 seconds each looks at its rounds and calls when its playbook says so, once a round at most.
@@ -2792,11 +2774,16 @@ export class Hunch {
     }
 
     // Pays these accounts for a round, on its two signed prices. Safe to repeat. Null while those aren't in.
-    async #payRound(book, { market, open, close }, accounts) {
-        const from = await this.#priceAt(open),
-            to = await this.#priceAt(close, open);
+    async #payRound(book, on, accounts) {
+        const { market, open, close } = on,
+            coin = this.#coin(on),
+            from = await coin.priceAt(open),
+            to = await coin.priceAt(close, open);
         return from && to
-            ? book.settle(market, accounts, [this.#oracle.report(open, from), this.#oracle.report(close, to)])
+            ? book.settle(market, accounts, [
+                  this.#oracle.report(open, from, coin.name),
+                  this.#oracle.report(close, to, coin.name)
+              ])
             : null;
     }
 
@@ -2807,17 +2794,18 @@ export class Hunch {
             found = [],
             dealt = this.#makers?.dealt;
         if (dealt?.size)
-            for (const { key, seconds } of ROUNDS)
+            for (const round of ROUNDS)
                 for (
-                    let open = Math.floor(now / seconds) * seconds - seconds;
+                    let { seconds } = round, open = Math.floor(now / seconds) * seconds - seconds;
                     open > now - seconds - 7200;
                     open -= seconds
                 ) {
-                    const entry = await this.#store.get('rounds', `${this.#tournament}:${ASSET.symbol}:${key}:${open}`),
+                    const entry = await this.#store.get('rounds', nameOf(this.#tournament, round, open)),
                         [taker, ...makers] = dealt.get(entry?.market) ?? [];
                     if (taker !== undefined)
                         found.push({
                             question: entry.question,
+                            key: round.key,
                             market: entry.market,
                             open,
                             close: open + seconds,
@@ -2835,14 +2823,16 @@ export class Hunch {
             for (const book of [this.#book, ...this.#olds]) round ??= await this.#round(question, book);
         check(round && this.#book, 'unknown round');
         check(round.close < Date.now() / 1000, "that round isn't over");
-        const [from, to] = [await this.#priceAt(round.open), await this.#priceAt(round.close, round.open)];
+        const coin = this.#coin(round),
+            [from, to] = [await coin.priceAt(round.open), await coin.priceAt(round.close, round.open)];
         check(from && to, 'not signed yet, ask again in a second');
         return {
             market: round.market,
             prices: [from, to],
-            signed: [this.#oracle.report(round.open, from), this.#oracle.report(round.close, to)].map(report =>
-                Buffer.from(report).toString('hex')
-            )
+            signed: [
+                this.#oracle.report(round.open, from, coin.name),
+                this.#oracle.report(round.close, to, coin.name)
+            ].map(report => Buffer.from(report).toString('hex'))
         };
     }
 
@@ -3126,7 +3116,7 @@ export class Hunch {
         !agent?.playbook || off(agent) || (!!this.#book && this.#seat(agent) === undefined && !agent.practice);
 
     async #playOnce() {
-        const last = this.#prices.at(-1);
+        const last = this.#btc.prices.at(-1);
         if (this.#running > Date.now() - 180_000 || !last || this.#off()) {
             return;
         }
@@ -3200,7 +3190,7 @@ export class Hunch {
 
     // Everything a rule looks at in the round that opened at `open`, or null before its prices are in.
     async #scene(open, seconds) {
-        const last = this.#prices.at(-1),
+        const last = this.#btc.prices.at(-1),
             start = await this.#priceAt(open),
             chance = await this.#chance({ open, close: open + seconds });
         if (!last || !start || !chance) {
@@ -3213,7 +3203,7 @@ export class Hunch {
             before.push(a === b ? null : b > a ? 0 : 1);
         }
         const trend = secs => {
-            const from = this.#prices.findLast(point => point.t <= last.t - secs * 1000) ?? this.#prices[0];
+            const from = this.#btc.prices.findLast(point => point.t <= last.t - secs * 1000) ?? this.#btc.prices[0];
             return Math.log(last.v / from.v) * 10_000;
         };
         return {
@@ -3259,7 +3249,7 @@ export class Hunch {
                     )
                 };
             }
-            const live = this.#prices.filter((_, i) => i % 5 === 0),
+            const live = this.#btc.prices.filter((_, i) => i % 5 === 0),
                 have = new Set(live.map(point => Math.ceil(point.t / MINUTE))),
                 closes = new Map(this.#older.points.map(point => [point.t / 1000, point.v]));
             const points = [...this.#older.points.filter(point => !have.has(point.t / MINUTE)), ...live].sort(
@@ -3292,7 +3282,7 @@ export class Hunch {
 
     /** What a rule would have done on the last day's rounds, and what it would do on the one that's on. */
     async replay({ round, playbook: plan }) {
-        const spec = ROUNDS.find(({ key }) => key === round);
+        const spec = AGENT_ROUNDS.find(({ key }) => key === round);
         check(spec, 'round is 5m, 15m or 1h');
         const { playbook, error } = readPlaybook({ amount: 1, ...plan });
         check(!error, error);
@@ -3461,8 +3451,8 @@ export class Hunch {
             close,
             stops,
             people,
-            openPrice: open <= now ? await this.#priceAt(open) : null,
-            closePrice: close <= now ? await this.#priceAt(close, open) : null,
+            openPrice: open <= now ? await this.#priceAt(open, open, duel) : null,
+            closePrice: close <= now ? await this.#priceAt(close, open, duel) : null,
             next:
                 next && now < next.stops ? { code: next.code, address: next.by[0], name: await name(next.by[0]) } : null
         };
@@ -3481,7 +3471,7 @@ export class Hunch {
             { label } = ROUNDS.find(({ key }) => key === round);
         return {
             title: (name ?? 'I') + (on ? ` ${name ? 'says' : 'say'} ${side}. You?` : ` said ${side}. Who won?`),
-            says: `Bitcoin, ${label} round${on && openPrice ? `. $${openPrice.toLocaleString('en-US', { maximumFractionDigits: 0 })} to beat` : ''}`,
+            says: `${coinOf(round) === 'BTC' ? 'Bitcoin' : coinOf(round)}, ${label} round${on && openPrice ? `. $${openPrice.toLocaleString('en-US', { maximumFractionDigits: openPrice < 1000 ? 2 : 0 })} to beat` : ''}`,
             image: `bet-${side.toLowerCase()}`,
             to
         };
@@ -3550,7 +3540,7 @@ export class Hunch {
 
     /** Many versions of a rule (or of a few) on the same real rounds, with each one's running total. */
     async simulate({ round, playbooks }) {
-        const spec = ROUNDS.find(({ key }) => key === round);
+        const spec = AGENT_ROUNDS.find(({ key }) => key === round);
         check(spec, 'round is 5m, 15m or 1h');
         check(Array.isArray(playbooks) && playbooks.length >= 1 && playbooks.length <= 6, 'playbooks: 1 to 6 rules');
         const rules = playbooks.map(plan => {
@@ -3586,130 +3576,40 @@ export class Hunch {
         return this.#tests.get(key);
     }
 
-    // [up, down] in bps for a round right now, or null without a fresh price or, once it has started, its price to beat.
-    async #chance({ open, close }, maxAge = 5000, exact = false) {
-        const last = this.#prices.at(-1),
-            now = Date.now();
-        if (!last || now - last.t > maxAge) {
-            return null;
-        }
-        if (now < open * 1000) {
-            return EVEN;
-        }
-        const openPrice = await this.#priceAt(open);
-        if (!openPrice) {
-            return null;
-        }
-        return fairChance(
-            openPrice,
-            last.v,
-            close - Date.now() / 1000,
-            this.#sigma * opening(Date.now() / 1000, close),
-            exact
-        );
-    }
-
-    // How much the price moves, per square root of a second, from its last ten minutes and its last hour in one minute steps.
-    #measure() {
-        // The same over the last `window` ms, from steps of `step` ms.
-        const realized = (step, window) => {
-            const since = Date.now() - window;
-            let squares = 0,
-                seconds = 0,
-                last = null;
-            for (const point of this.#prices) {
-                if (point.t < since || (last && point.t - last.t < step)) {
-                    continue;
-                }
-                if (last) {
-                    squares += Math.log(point.v / last.v) ** 2;
-                    seconds += (point.t - last.t) / 1000;
-                }
-                last = point;
-            }
-            return seconds >= 300 ? Math.sqrt(squares / seconds) : null;
-        };
-        const [short, long] = [realized(MINUTE, 11 * MINUTE), realized(MINUTE, 61 * MINUTE)];
-        if (long) {
-            this.#sigma = Math.min(2e-3, Math.max(2e-5, sigmaOf(short, long)));
-        }
-    }
-
-    // The chart's price: the engine reads a public exchange ticker twice a second and keeps two hours, so every browser
-    // shares one feed and the key never leaves the server.
     watch() {
-        if (!this.#spot || this.#watching) {
-            return;
-        }
-        // The history survives a restart: saved once a minute, reloaded here, so the odds' volatility reading and
-        // the playbook replays don't start from nothing every time the engine comes back up.
-        // Known limit: one ~400 KB blob rewritten a minute; append-only rows if the history grows past a few hours.
-        this.#store
-            .get('price-history', ASSET.symbol)
-            .then(saved => {
-                const keep = (saved ?? []).filter(
-                    point => point.t > Date.now() - 2 * 3600_000 && point.t < (this.#prices[0]?.t ?? Infinity)
-                );
-                this.#prices.unshift(...keep);
-                this.#measure();
-                // Started fresh: the last hour comes from Coinbase's own minutes, so the first odds anyone sees aren't a guess.
-                if (this.#minutes && !(this.#prices[0]?.t < Date.now() - 11 * MINUTE))
-                    this.#minutes(Date.now() / 1000 - 3600)
-                        .then(past => {
-                            this.#prices.unshift(...past.filter(point => point.t < (this.#prices[0]?.t ?? Infinity)));
-                            this.#measure();
-                        })
-                        .catch(error => console.error(`the last hour's prices: ${error.message}`));
-                if (this.#minutes) {
-                    this.#today().catch(() => {}); // ready before the first person asks
-                }
-            })
-            .catch(() => {});
-        this.#saving = setInterval(
-            () => this.#store.set('price-history', ASSET.symbol, this.#prices).catch(() => {}),
-            60_000
-        );
-        const tick = async () => {
-            try {
-                const mark = Math.floor(Date.now() / 1000 / MARK) * MARK;
-                if (Date.now() / 1000 - mark < 30) this.#priceAt(mark); // in as soon as it exists: it ends rounds and starts others
-                const { price, timestamp } = await this.#spot();
-                if (timestamp > (this.#prices.at(-1)?.t ?? 0)) {
-                    this.#prices.push({ t: timestamp, v: price });
-                    if (this.#prices.length > PRICE_POINTS) {
-                        this.#prices.splice(0, this.#prices.length - PRICE_POINTS);
-                    }
-                    // Every 10th new price, on a counter: the buffer's length sticks at its cap, so it can't drive this.
-                    if (++this.#ticks % 10 === 0) {
-                        this.#measure();
-                    }
-                }
-            } catch (error) {
-                if (Date.now() - this.#priceError > 60_000) {
-                    this.#priceError = Date.now();
-                    console.error(`price feed: ${error.message}`);
-                }
-            }
-        };
-        this.#watching = setInterval(tick, 500);
-        tick();
+        for (const coin of Object.values(this.#coins))
+            coin.watch(coin === this.#btc && this.#minutes ? () => this.#today().catch(() => {}) : undefined); // the replays are ready before the first person asks
     }
 
+    /** BTC's price, and every other coin's beside it, so a page asks once. */
     price() {
-        const last = this.#prices.at(-1);
+        const last = this.#btc.last();
         check(last, 'no price yet');
-        return { asset: ASSET.symbol, price: last.v, timestamp: last.t };
+        return {
+            asset: ASSET.symbol,
+            price: last.v,
+            timestamp: last.t,
+            others: Object.fromEntries(
+                Object.values(this.#coins)
+                    .filter(coin => coin !== this.#btc && coin.last())
+                    .map(coin => [coin.name, [coin.last().v, coin.last().t]])
+            )
+        };
     }
 
-    prices(since) {
+    #asked(name) {
+        check(Object.hasOwn(this.#coins, name), `coin is ${Object.keys(this.#coins).join(' or ')}`);
+        return this.#coins[name];
+    }
+    prices(since, name = ASSET.symbol) {
         const from = Number(since) || 0;
-        return { asset: ASSET.symbol, points: this.#prices.filter(point => point.t > from) };
+        return { asset: name, points: this.#asked(name).prices.filter(point => point.t > from) };
     }
 
     /** BTC's candles for a chart. The same answer goes to everyone for ten seconds, so a busy chat never asks Coinbase twice. */
     async candles(every) {
         check(Object.hasOwn(BARS, every), `Pick ${Object.keys(BARS).join(', ')}`);
-        if (BARS[every] < 60) return barsFrom(this.#prices, BARS[every]);
+        if (BARS[every] < 60) return barsFrom(this.#btc.prices, BARS[every]);
         const had = this.#bars.get(every);
         if (had && Date.now() - had.t < 10_000) return had.list;
         const list = barsOf(BARS[every]).catch(error => {
@@ -3772,12 +3672,17 @@ export class Hunch {
         };
     }
 
-    // BTC's price at each 5-minute mark of the last two hours: what those rounds opened at and settled on.
-    async marks() {
-        const last = Math.floor(Date.now() / 1000 / MARK) * MARK;
-        const times = Array.from({ length: 25 }, (_, i) => last - (24 - i) * MARK);
-        const points = await Promise.all(times.map(async t => ({ t: t * 1000, v: await this.#priceAt(t) })));
-        return { asset: ASSET.symbol, points: points.filter(point => point.v) };
+    // A coin's price at each mark of the last two hours: what those rounds opened at and settled on.
+    async marks(name = ASSET.symbol) {
+        const coin = this.#asked(name),
+            last = Math.floor(Date.now() / 1000 / MARK) * MARK;
+        const points = await Promise.all(
+            Array.from({ length: 25 }, (_, i) => last - (24 - i) * MARK).map(async t => ({
+                t: t * 1000,
+                v: await coin.priceAt(t)
+            }))
+        );
+        return { asset: name, points: points.filter(point => point.v) };
     }
 
     // Known limit: a full scan of the calls map. Index by account and time once there are many thousands.
@@ -3846,8 +3751,8 @@ export class Hunch {
                 call.result === 'open' && !call.pending && call.close <= now
                     ? {
                           ...call,
-                          openPrice: await this.#priceAt(call.open),
-                          closePrice: await this.#priceAt(call.close, call.open)
+                          openPrice: await this.#priceAt(call.open, call.open, call),
+                          closePrice: await this.#priceAt(call.close, call.open, call)
                       }
                     : call
             )
@@ -3879,11 +3784,11 @@ export class Hunch {
                 call.close <= now
                     ? {
                           ...call,
-                          openPrice: await this.#priceAt(call.open),
-                          closePrice: await this.#priceAt(call.close, call.open)
+                          openPrice: await this.#priceAt(call.open, call.open, call),
+                          closePrice: await this.#priceAt(call.close, call.open, call)
                       }
                     : call.sold
-                      ? { ...call, openPrice: await this.#priceAt(call.open) }
+                      ? { ...call, openPrice: await this.#priceAt(call.open, call.open, call) }
                       : call
             )
         );
@@ -3911,8 +3816,8 @@ export class Hunch {
         }));
     }
 
-    #path(open, close) {
-        const all = this.#prices.filter(p => p.t >= open * 1000 && p.t <= close * 1000),
+    #path(open, close, of) {
+        const all = this.#coin(of).prices.filter(p => p.t >= open * 1000 && p.t <= close * 1000),
             step = Math.max(1, Math.ceil(all.length / 30));
         if (!all.length || all[0].t > open * 1000 + 20_000) return []; // only half of it: not worth drawing
         return all
@@ -4031,16 +3936,15 @@ export class Hunch {
                     }),
                     { up: 0, down: 0, calls: 0 }
                 ),
-            // Bitcoin's price through each of those rounds, 30 points at most. Kept once it's over: the engine only remembers two hours of prices.
+            // The price through each of those rounds, 30 points at most. Kept once it's over: the engine only remembers two hours of prices.
             paths: Object.fromEntries(
                 (
                     await Promise.all(
-                        [...new Set(recent.map(c => `${c.open}-${c.close}`))].map(async k => {
+                        [...new Map(recent.map(c => [pathOf(c), c]))].map(async ([k, c]) => {
                             const kept = await this.#store.get('round-path', k);
                             if (kept) return [k, kept];
-                            const [open, close] = k.split('-').map(Number),
-                                path = this.#path(open, close);
-                            if (close * 1000 < now && path.length > 5) await this.#store.set('round-path', k, path);
+                            const path = this.#path(c.open, c.close, c);
+                            if (c.close * 1000 < now && path.length > 5) await this.#store.set('round-path', k, path);
                             return [k, path];
                         })
                     )
@@ -4205,11 +4109,11 @@ export class Hunch {
             case 'GET /api/many':
                 return this.#many([...new Set(query.getAll('ask'))], headers);
             case 'GET /api/prices':
-                return this.prices(query.get('since'));
+                return this.prices(query.get('since'), query.get('coin') ?? undefined);
             case 'GET /api/candles':
                 return this.candles(query.get('every') ?? '1m');
             case 'GET /api/marks':
-                return this.marks();
+                return this.marks(query.get('coin') ?? undefined);
             case 'GET /api/explore':
                 return this.explore();
             case 'GET /api/runs':
@@ -4381,8 +4285,14 @@ export class Hunch {
                 return this.#perps?.copies && this.traded(await this.#signedIn(headers), copyId, body ?? {});
             case 'DELETE /api/me/copies/:id':
                 return this.#perps?.copies?.stop(await this.#signedIn(headers), copyId);
-            case 'POST /api/me/perps/send':
-                return this.#perps?.send(await this.#signedIn(headers), body ?? {});
+            case 'POST /api/me/perps/send': {
+                const address = await this.#signedIn(headers);
+                try {
+                    return await this.#perps?.send(address, body ?? {});
+                } finally {
+                    this.#stirred(address);
+                }
+            }
             case 'GET /api/me/usdc':
                 return this.usdc(await this.#signedIn(headers));
             case 'GET /api/me/usdc/approve': {
@@ -4913,7 +4823,7 @@ export class Hunch {
             (open
                 ? `Nothing is open yet, because I have no money${mine?.playbook ? ' for XLM' : ''}. Pick how much and I go ${open} right away.`
                 : unsure
-                  ? `I left it as it is. Say "${told === 'close' ? 'close it' : told === 'long' || told === 'short' ? `go ${told} now` : 'yes, do it'}" and I do it right away.`
+                  ? `I left it as it is. Say "${told === 'close' ? 'close it' : told === 'long' || told === 'short' ? `go ${told === 'long' ? 'Long' : 'Short'} now` : 'yes, do it'}" and I do it right away.`
                   : none
                     ? "I haven't started, so I'm not holding any of your money."
                     : swap
@@ -5001,7 +4911,7 @@ export class Hunch {
                     failed: true,
                     text:
                         trade === 'long' || trade === 'short'
-                            ? `I need money for XLM first. Give me some below, and I go ${trade} right away.`
+                            ? `I need money for XLM first. Give me some below, and I go ${trade === 'long' ? 'Long' : 'Short'} right away.`
                             : 'I have no XLM trade open.'
                 };
             if (side.who) return { failed: true, text: 'I copy someone on XLM, so I only trade when they do.' };
@@ -5183,7 +5093,7 @@ export class Hunch {
                     read = readPlaybook({ amount: 1, ...playbook });
                 check(!read.error, read.error);
                 check(
-                    ROUNDS.some(({ key }) => key === round),
+                    AGENT_ROUNDS.some(({ key }) => key === round),
                     'round is 5m, 15m or 1h'
                 );
                 rule = { name: String(name ?? '').slice(0, 32), round, playbook: read.playbook };
@@ -5317,12 +5227,11 @@ export class Hunch {
 
     /** Writes the price history now (on shutdown), so a restart keeps the volatility and the replays. */
     save() {
-        return this.#store.set('price-history', ASSET.symbol, this.#prices);
+        return Promise.all(Object.values(this.#coins).map(coin => coin.save()));
     }
 
     close() {
-        clearInterval(this.#saving);
-        clearInterval(this.#watching);
+        for (const coin of Object.values(this.#coins)) coin.stop();
         clearInterval(this.#playing);
         clearInterval(this.#paying);
         this.#server?.close();

@@ -1,3 +1,4 @@
+import { coinOf } from "../../constants/config.js";
 // What agents did and why, worked out from the calls and trades the engine already sends.
 
 // A call whose round isn't decided yet. Once both prices are in, the engine already knows how it went, a little before it pays.
@@ -41,7 +42,8 @@ export const eventsOf = (agents, { except, calls } = {}) =>
     ])
     .sort((x, y) => y.t - x.t);
 
-export const roundOf = (c, paths) => paths?.[`${c.open}-${c.close}`],
+export const roundOf = (c, paths) =>
+    paths?.[`${c.open}-${c.close}${coinOf(c.round).id === "BTC" ? "" : `-${coinOf(c.round).id}`}`],
   whole = n => "$" + Math.round(Math.abs(n)).toLocaleString("en-US");
 /** What it saw when it called: how far Bitcoin was from the price to beat. Null when that isn't known. The prices kept are seconds apart,
  *  so the last one before a call can be on the wrong side: if it disagrees with the odds the call got, it isn't what the agent saw. */

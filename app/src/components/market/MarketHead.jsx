@@ -1,6 +1,7 @@
 import Busy from "../common/Busy";
 import { TEXT, MUTED, GREEN, GREENL, RED, REDL, SF } from "../../constants/theme";
 import { fmtT, fmtUSD } from "../../utils";
+import { coinOf } from "../../constants/config";
 import { Dial, times } from "../markets/RoundCard";
 import InfoTip from "../common/InfoTip";
 import { Live } from "../perps/live";
@@ -39,9 +40,10 @@ const Figure = ({ name, value, mobile, children }) => (
 );
 
 /**
- * The live round, read as one sentence: what Up needs, where BTC is, and its timer. r is a round from roundNow.
+ * The live round, read as one sentence: what Up needs, where the price is, and its timer. r is a round from roundNow.
  */
-export default function MarketHead({ logo, r, price, mobile }) {
+export default function MarketHead({ r, price, mobile }) {
+  const { logo, name, id } = coinOf(r.key);
   return (
     <div style={{ fontFamily: SF }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -52,7 +54,7 @@ export default function MarketHead({ logo, r, price, mobile }) {
         />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: mobile ? 16 : 17, fontWeight: 750, color: TEXT, letterSpacing: "-0.01em" }}>
-            Bitcoin, {r.label} round
+            {name}, {r.label} round
           </div>
           <div
             style={{
@@ -84,7 +86,7 @@ export default function MarketHead({ logo, r, price, mobile }) {
       >
         {r.early ? (
           <>
-            Will BTC go up from <span style={{ whiteSpace: "nowrap" }}>{times(r)}?</span>
+            Will {id} go up from <span style={{ whiteSpace: "nowrap" }}>{times(r)}?</span>
           </>
         ) : r.open ? (
           <>
@@ -97,12 +99,12 @@ export default function MarketHead({ logo, r, price, mobile }) {
         )}
       </h1>
       <div style={{ display: "flex", alignItems: "baseline", marginTop: 8, fontVariantNumeric: "tabular-nums" }}>
-        {/* BTC now, the same price the end of the line shows. */}
+        {/* The price now, the same price the end of the line shows. */}
         <Figure name="Now" value={price} mobile={mobile}>
           <Gap diff={r.open && price ? price - r.open : null} />
           {r.early && (
             <span style={{ alignSelf: "center" }}>
-              <InfoTip text={`The price to beat is BTC's price at ${fmtT(new Date(r.start))}.`} />
+              <InfoTip text={`The price to beat is ${id}'s price at ${fmtT(new Date(r.start))}.`} />
             </span>
           )}
         </Figure>

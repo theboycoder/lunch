@@ -60,9 +60,8 @@ export default function NavBar({
     big = useWide(1500),
     mid = useWide(1000),
     room = useWide(860),
-    full = useWide(1400),
     running = open.count > 0 && !step && !dock;
-  const packWords = tight || (running && !mid) || !room ? null : full ? "Daily pack ready" : "Pack ready"; // as much of it as fits beside the pages
+  const packWords = tight || (running && !mid) || !room ? null : "Daily Pack"; // only its picture when there is no room beside the pages
   const [sfxMuted, setSfxMuted] = useState(() => isMuted());
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
 
@@ -85,6 +84,7 @@ export default function NavBar({
   return (
     <>
       <nav
+        className="menu"
         style={{
           height: 52,
           display: "flex",
@@ -295,7 +295,7 @@ export default function NavBar({
                 haptic.light();
                 onPack();
               }}
-              aria-label="Daily pack ready. Open it"
+              aria-label="Daily Pack. Open it"
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -339,7 +339,7 @@ export default function NavBar({
                 haptic.light();
                 open.setShow(true);
               }}
-              aria-label={`${open.count} open. See them`}
+              aria-label={`${open.count} ${open.waiting.length === open.count ? "waiting" : "open"}. See them`}
               style={{
                 minHeight: tight ? 30 : 34,
                 minWidth: 30,
@@ -357,7 +357,7 @@ export default function NavBar({
               }}
             >
               {open.count}
-              {!tight && " open"}
+              {!tight && (open.waiting.length === open.count ? " waiting" : " open")}
             </button>
           )}
           {step ? (

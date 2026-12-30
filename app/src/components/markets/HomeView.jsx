@@ -143,11 +143,11 @@ export default function HomeView({
   onBoard,
   closed,
   onProfile,
+  row,
   open,
   openGo,
   adding,
-  data,
-  price,
+  coins,
   rounds,
   mobile,
   onEnter,
@@ -161,7 +161,8 @@ export default function HomeView({
   onTraders,
   onWho,
 }) {
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now()),
+    { data, price } = coins.BTC;
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
@@ -194,8 +195,7 @@ export default function HomeView({
   const [lead, ...rest] = ROUNDS.map(r =>
     liveRound(
       r,
-      data,
-      price,
+      coins,
       now,
       rounds?.[r.key],
       open.calls.map(c => c.start),
@@ -256,7 +256,7 @@ export default function HomeView({
         <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
           {!me && !adding && <Hello mobile={mobile} onLogin={login} />}
           {me && !adding && me.cash != null && (
-            <Worth me={me} open={open} feed={openGo.feed} calls={closed} onOpen={onProfile} />
+            <Worth me={me} open={open} feed={openGo.feed} calls={closed} onOpen={onProfile} row={row} />
           )}
           {me && !adding && me.cash < 1 && !me.held && !open.count && (
             <section
@@ -573,7 +573,7 @@ export default function HomeView({
 
       <div style={two ? { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 20 } : undefined}>
         <div style={side}>
-          {title("Bitcoin rounds", !two)}
+          {title("Prediction Markets", !two)}
 
           <div
             style={{
@@ -592,11 +592,7 @@ export default function HomeView({
         </div>
         <div style={side}>
           {title("Perps", two)}
-          <XlmCard
-            mobile={mobile || two}
-            onOpen={onXlm}
-            style={two ? { flex: 1, alignContent: "space-between" } : undefined}
-          />
+          <XlmCard mobile={mobile || two} tall={two} onOpen={onXlm} style={two ? { flex: 1 } : undefined} />
         </div>
       </div>
       {!me && !adding && posters}

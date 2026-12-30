@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, Reorder, useDragControls } from "motion/react";
-import { ASSET_LOGO, XLM_LOGO } from "../../constants/config";
+import { coinOf, ROUNDS, XLM_LOGO } from "../../constants/config";
 import { BORDER, BRAND, BRAND_TINT, CARD, CARD2, DIM, SF, TEXT } from "../../constants/theme";
 import { agentOf, cache, getAgents, getCalls, getNotes, getTraders, short } from "../../contracts/api";
 import { haptic } from "../../utils";
@@ -47,7 +47,7 @@ function about(p, size, me) {
     rule = p.k === "rule" && readLink(p.id),
     test = p.k === "test" && cache.notes?.[id]?.tests[t];
   return p.k === "round"
-    ? { icon: coin(ASSET_LOGO, size), name: `Bitcoin, ${roundLabel(p.id)}` }
+    ? { icon: coin(coinOf(p.id).logo, size), name: `${coinOf(p.id).name}, ${roundLabel(p.id)}` }
     : p.k === "xlm"
       ? { icon: coin(XLM_LOGO, size), name: "XLM" }
       : p.k === "agent"
@@ -100,15 +100,7 @@ export function Adds({ me, onWords }) {
       .map(t => ({ k: "trader", id: t.who })),
   ];
   const groups = [
-    [
-      "Markets",
-      [
-        { k: "round", id: "5m" },
-        { k: "round", id: "15m" },
-        { k: "round", id: "1h" },
-        { k: "xlm", id: "xlm" },
-      ],
-    ],
+    ["Markets", [...ROUNDS.map(r => ({ k: "round", id: r.key })), { k: "xlm", id: "xlm" }]],
     ["Yours", mine],
     ["Top this week", best],
   ];

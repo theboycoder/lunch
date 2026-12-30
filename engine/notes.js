@@ -380,6 +380,7 @@ export class Notes {
                 tools: TOOLS,
                 tool_choice: { type: last ? 'none' : 'auto' },
                 output_config: { effort: 'medium' },
+                cache_control: { type: 'ephemeral' },
                 messages
             });
             const asks = said.filter(b => b.type === 'tool_use');

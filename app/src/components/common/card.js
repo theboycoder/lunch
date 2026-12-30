@@ -1,6 +1,6 @@
 // The picture you get when a call or a trade ends: the way the price went as one fat sticker, the coin at its tip. On a win somebody takes a bite.
 import { BRAND, NIGHT, SF } from "../../constants/theme";
-import { ASSET_LOGO, XLM_LOGO } from "../../constants/config";
+import { ASSET_LOGO, COINS, XLM_LOGO } from "../../constants/config";
 import { drawName } from "./Wordmark";
 
 export const W = 1080,
@@ -9,7 +9,7 @@ const EDGE = 72,
   R = 118,
   WHITE = 20,
   RIM = 13; // the coin, the sticker's paper edge and the line round that
-const COIN = { btc: [ASSET_LOGO, "#f7a01b"], xlm: [XLM_LOGO, "#17181a"] };
+const COIN = { btc: [ASSET_LOGO, "#f7a01b"], xlm: [XLM_LOGO, "#17181a"], hype: [COINS.HYPE.logo, "#0f3933"] };
 const WON = {
     paper: "#bff3d1",
     ink: BRAND,

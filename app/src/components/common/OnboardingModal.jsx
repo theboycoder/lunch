@@ -10,7 +10,7 @@ import { Climb, Day, Hills } from "../onboarding/Scene";
 
 const PAGES = [
   {
-    title: "Call Bitcoin up or down",
+    title: "Call the price up or down",
     line: "End on the right side and you get paid.\nRounds last 5 min, 15 min or an hour.",
     scene: on => <Hills on={on} />,
     says: "Bitcoin rolls over the hills of its chart. A tap on Up, a dip below the price to beat, and it ends above it. The call makes $4.80.",

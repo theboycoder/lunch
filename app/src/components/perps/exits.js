@@ -25,18 +25,22 @@ export function bounds({ way, sign, price, out, made }) {
 /** The price a pick comes to, kept inside those. pick: { share } of what you put in, { money } made or lost, or { at }, a price. */
 export const exitAt = (pick, put, side) =>
   between(pick.at ?? priceAt(side.made, side.sign * (pick.money ?? pick.share * put), side.price), ...bounds(side));
-/** The least and the most it can be set to, in money on its own side: 5 is $5 made for a take profit, $5 lost for a stop. */
-export function span(put, side) {
-  const [near, far] = bounds(side).map(at => side.sign * side.made(at));
-  return [near, side.sign > 0 ? Math.min(far, Math.max(put * 2, near + put)) : far];
-}
 /** A share of what you put in, as money worth tapping: to the half dollar, unless it's only a few dollars. */
 export const nice = (share, put) => (put < 4 ? share * put : Math.round(share * put * 2) / 2);
-/** Three to tap. ok: it can be set to that now. */
+/** Four to tap, each past what the trade has made already. ok: it can be set to that now. */
 export const picks = (put, side) => {
-  const [least, most] = bounds(side).map(at => side.sign * side.made(at));
-  return [0.25, 0.5, side.sign > 0 ? 1 : 0.75].map(share => {
-    const money = nice(share, put);
+  const [least, most] = bounds(side).map(at => side.sign * side.made(at)),
+    now = side.sign > 0 && least > nice(0.2, put) ? Math.ceil(least) : 0;
+  return (side.sign > 0 ? [0.2, 0.5, 1, 2] : [0.2, 0.4, 0.6, 0.8]).map(share => {
+    const money = now + nice(share, put);
     return { share, money, ok: money >= least - 1e-9 && money <= most + 1e-9 };
   });
+};
+/** Whether a limit can wait at this price: under the price now for a long, over it for a short. */
+export const canWait = (way, at, price) => at > price * 0.2 && at < price * 5 && (price - at) * way > 0;
+/** What you typed, as a number still being typed: digits, and one point where it can have places. */
+export const typed = (text, places = 0) => {
+  const [a, ...b] = text.replace(/[^\d.]/g, "").split("."),
+    whole = a.replace(/^0+(?=\d)/, "").slice(0, 7);
+  return places && b.length ? `${whole || 0}.${b.join("").slice(0, places)}` : whole;
 };

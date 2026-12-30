@@ -6,7 +6,7 @@ import { liveRound } from "./RoundCard";
 import RoundRow from "./RoundRow";
 
 /** What's running this minute, one tap from being in it: stands where your own bets will be. */
-export default function PlayNow({ data, price, rounds, mobile, onEnter, onXlm }) {
+export default function PlayNow({ coins, rounds, mobile, onEnter, onXlm }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -17,7 +17,7 @@ export default function PlayNow({ data, price, rounds, mobile, onEnter, onXlm })
       {ROUNDS.map((r, i) => (
         <RoundRow
           key={r.key}
-          r={liveRound(r, data, price, now, rounds?.[r.key])}
+          r={liveRound(r, coins, now, rounds?.[r.key])}
           first={!i}
           mobile={mobile}
           onEnter={onEnter}

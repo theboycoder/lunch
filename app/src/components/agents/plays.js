@@ -134,8 +134,8 @@ export function titleOf({ round, playbook: { play, to, when = [], side, who, onl
           dip: "Bets XLM snaps back",
           trend: "Goes with big XLM moves",
           break: "Follows XLM highs and lows",
-          up: "Always long XLM",
-          down: "Always short XLM",
+          up: "Always Long XLM",
+          down: "Always Short XLM",
         }[side];
   const c = k => when.find(x => x.k === k),
     streak = c("streak"),
@@ -337,7 +337,7 @@ const TELLS = [
   [
     /^(so )?(what (do|can|does) (you|u|this|it) (even )?do|what (is|are) (this|you|lunch)|how (do|does) (you|this|it) work|help)\b/,
     {
-      says: "I play while you're away: Bitcoin up or down, or XLM long and short. You pick how I play and what I get. Tap one below to start.",
+      says: "I play while you're away: Bitcoin up or down, or XLM Long and Short. You pick how I play and what I get. Tap one below to start.",
     },
   ],
 ];
@@ -997,11 +997,12 @@ export function hearAll(text, current) {
           ...(side && { side, move: 0, ...(side === "paid" && PAID) }),
         });
   const full = { ...from, ...add };
+  const Only = only === "long" ? "Long" : "Short";
   if (add.only)
     got.unshift(
       side === "break"
-        ? `go ${only} on new ${watch ? "Bitcoin " : ""}${only === "long" ? "highs" : "lows"}`
-        : `go ${only} after ${coin} ${(side === "dip") === (only === "long") ? "drops" : "jumps"} ${full.move}% in ${hours(full.look)}`,
+        ? `go ${Only} on new ${watch ? "Bitcoin " : ""}${only === "long" ? "highs" : "lows"}`
+        : `go ${Only} after ${coin} ${(side === "dip") === (only === "long") ? "drops" : "jumps"} ${full.move}% in ${hours(full.look)}`,
     );
   else if (watch && side && side !== "break")
     got.unshift(`go ${side === "dip" ? "against" : "with"} a ${full.move}% Bitcoin move in ${hours(full.look)}`);
@@ -1011,8 +1012,8 @@ export function hearAll(text, current) {
         dip: "bet on bounces",
         break: `go with new ${watch ? "Bitcoin " : ""}highs and lows`,
         trend: "go with big moves",
-        up: "always go long",
-        down: "always go short",
+        up: "always go Long",
+        down: "always go Short",
         paid: "hold whichever side gets paid, and get out when it stops",
       }[side],
     );

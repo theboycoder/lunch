@@ -44,7 +44,7 @@ export function useDesk() {
 /** Which way the money leans, in a few words. */
 export const lean = m => {
   const s = m.up / (m.up + m.down || 1);
-  return s > 0.55 ? "More money is long" : s < 0.45 ? "More money is short" : "Split about even";
+  return s > 0.55 ? "More money is Long" : s < 0.45 ? "More money is Short" : "Split about even";
 };
 
 // Each question: what you'd say, how it's heard, and what it answers from the live numbers. Its picture is drawn under the answer.
@@ -68,7 +68,7 @@ export const ASKS = [
       return !o
         ? "Nobody has a trade open."
         : away(o, price) < 3
-          ? `One is close. If XLM ${o.way > 0 ? "falls" : "rises"} ${far(away(o, price))}, a ${whole(o.size)} ${sideOf(o.way).toLowerCase()} is gone.`
+          ? `One is close. If XLM ${o.way > 0 ? "falls" : "rises"} ${far(away(o, price))}, a ${whole(o.size)} ${sideOf(o.way)} is gone.`
           : "Nobody's close.";
     },
   },
@@ -107,7 +107,7 @@ export const ASKS = [
     ready: d => d.market,
     text: ({ market: m }, said) =>
       /\b(room|cap|full)\b/i.test(said) && m.room
-        ? `There's room for ${whole(m.room.up)} more long and ${whole(m.room.down)} more short.`
+        ? `There's room for ${whole(m.room.up)} more Long and ${whole(m.room.down)} more Short.`
         : `${lean(m)}.${m.carry?.up < 0 ? " Longs get paid to hold." : m.carry?.down < 0 ? " Shorts get paid to hold." : ""}`,
   },
 ];
@@ -142,7 +142,7 @@ const DOING = {
     const now = p.open
         .map(
           o =>
-            `${sideOf(o.way).toLowerCase()} ${whole(o.size)} at ${Math.round(o.boost)}x, ${o.profit < 0 ? "down" : "up"} $${Math.abs(o.profit).toFixed(2)}`,
+            `${sideOf(o.way)} ${whole(o.size)} at ${Math.round(o.boost)}x, ${o.profit < 0 ? "down" : "up"} $${Math.abs(o.profit).toFixed(2)}`,
         )
         .join(", and "),
       r = p.record;

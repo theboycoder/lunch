@@ -64,6 +64,9 @@ export function jobs(held, p, out, served = new Map(), now = Date.now()) {
     return list.sort((a, b) => a.rank - b.rank || (served.get(a.user) ?? 0) - (served.get(b.user) ?? 0));
 }
 
+/** How long until an order that failed n times is tried again. Only one that had to fill right away is given up on: a limit may be fine in a minute. */
+export const again = (order, n) => (n < 4 ? 4_000 : order?.kind === OrderKind.MarketIncrease ? 86_400_000 : 60_000);
+
 export class Filler {
     #key;
     #network;
@@ -205,18 +208,8 @@ export class Filler {
         } // done, or somebody else did it
         const n = (held?.fails.get(id) ?? 0) + (/#721\)/.test(r.error) ? 0 : 1);
         held?.fails.set(id, n); // 721: a new trade can't close for its first 35 seconds
-        // Tried again with a newer price in a few seconds: an order only waits a minute to be filled. One that ran out (731) can only be taken off by its owner. A way out or a liquidation is never given up on.
-        held?.skip.set(
-            id,
-            Date.now() +
-                (/#731\)/.test(r.error)
-                    ? 86_400_000
-                    : n < 4
-                      ? 4_000
-                      : order && !LEAVE.includes(order.kind)
-                        ? 86_400_000
-                        : 60_000)
-        );
+        // Tried again with a newer price in a few seconds: an order only waits a minute to be filled. One that ran out (731) can only be taken off by its owner. A limit, a way out or a liquidation is never given up on.
+        held?.skip.set(id, Date.now() + (/#731\)/.test(r.error) ? 86_400_000 : again(order, n)));
         if (n && !/#731\)/.test(r.error))
             console.error(`perps: ${order ? `order ${id}` : `liquidating a ${id}`} did not go (${n}): ${r.error}`);
         return r;

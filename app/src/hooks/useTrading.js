@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { haptic } from "../utils";
-import { ASSET_LOGO } from "../constants/config";
+import { coinOf } from "../constants/config";
 import { sfxPick, sfxTrade } from "../utils/sfx";
 import { toast } from "../components/common/Toast";
 import { logo, stamp } from "../components/common/Stamp";
@@ -27,8 +27,9 @@ const NONE = [],
 
 /** Placing a call and closing one, and the ticket's side, amount and kind of order. round: the engine's round on the page, running or next. */
 export default function useTrading(priceStream, walletState, live, round) {
-  const { priceR } = priceStream;
-  const [yPct, nPct] = oddsOf(round, priceStream.price),
+  const { coins, coinsR } = priceStream,
+    its = r => coinsR.current[coinOf(r?.key).id].price; // the price now of the coin a round is on
+  const [yPct, nPct] = oddsOf(round, coins[coinOf(round?.key).id].price),
     inside = !!walletState.me;
   useEffect(() => {
     if (inside) checkRound(round);
@@ -91,7 +92,7 @@ export default function useTrading(priceStream, walletState, live, round) {
       return;
     }
     // A limit at or over what it costs now fills at once: that's a bet with that as its worst price.
-    const now = chanceOf(r, priceR.current),
+    const now = chanceOf(r, its(r)),
       limit = orderType === "limit" && typeof limitPx === "number",
       covers = limit && now && limitPx >= costOf(r, way, now);
     if (limit && !covers) {
@@ -121,9 +122,9 @@ export default function useTrading(priceStream, walletState, live, round) {
       return;
     }
     const actPct = way === "up" ? yPct : nPct;
-    const chance = take?.chance ?? chanceOf(r, priceR.current)?.[way === "up" ? 0 : 1] ?? actPct * 100;
+    const chance = take?.chance ?? chanceOf(r, its(r))?.[way === "up" ? 0 : 1] ?? actPct * 100;
     const maxChance = Math.min(9499, Math.round(chance) + slip(chance));
-    const toWin = quote(r, way, amount, chanceOf(r, priceR.current)) ?? (actPct > 0 ? amount / (actPct / 100) : 0);
+    const toWin = quote(r, way, amount, chanceOf(r, its(r))) ?? (actPct > 0 ? amount / (actPct / 100) : 0);
     const o = { round: r, side: way, amt: amount, actPct, toWin, maxChance };
     if (o.amt > (walletState.me?.cash ?? 0)) {
       haptic.error();
@@ -166,7 +167,7 @@ export default function useTrading(priceStream, walletState, live, round) {
             off: !!moved,
             title: r.side + (r.pending ? " matched at " : " filled at ") + Math.round(r.chance / 100) + "%",
             sub: "Pays " + pays + moved,
-            ...(!r.pending && { logo: ASSET_LOGO }),
+            ...(!r.pending && { logo: coinOf(o.round.key).logo }),
           };
         },
         error: e => {
@@ -201,13 +202,13 @@ export default function useTrading(priceStream, walletState, live, round) {
           f => odds.off && toast.success(said.success(f), { id }),
           e => {
             haptic.error();
-            toast.error(e.message, { id });
+            toast.error(said.error(e), { id });
           },
         );
       stamp({
         lines: ["going", o.side],
         tag: "$" + Math.floor(o.amt).toLocaleString("en-US"),
-        ball: logo(ASSET_LOGO),
+        ball: logo(coinOf(o.round.key).logo),
         says: `Your ${o.side} is in`,
       });
       haptic.success();
@@ -238,7 +239,7 @@ export default function useTrading(priceStream, walletState, live, round) {
           ? {
               title: `It just went to ${money(now)}`,
               sub: "Nothing was closed",
-              action: { label: `Close for ${money(now)}`, onClick: () => sell(p, now) },
+              action: { label: `Close ${money(now)}`, onClick: () => sell(p, now) },
             }
           : e.message,
       );

@@ -76,10 +76,10 @@ assert.equal(of("A").price, 0.1);
 assert.equal(of("A").near, 0);
 assert.ok(Math.abs(of("A").pct - 1.25) < 1e-9);
 assert.equal(of("B").did, "Bet against the crowd");
-assert.equal(of("C", "open").did, "Flipped to short");
-assert.equal(of("D").did, "Went short");
+assert.equal(of("C", "open").did, "Flipped to Short");
+assert.equal(of("D").did, "Went Short");
 assert.equal(of("E"), undefined);
-assert.equal(of("H").did, "Still short");
+assert.equal(of("H").did, "Still Short");
 assert.equal(posts.at(-1).who, "H"); // nobody knows when it started: last, not "just now"
 assert.equal(of("C", "end").trade.entry, 0.1);
 assert.equal(of("C", "end").trade.exit, 0.11);
@@ -117,7 +117,7 @@ assert.ok(
     },
     l = postsOf({ market: m }, now),
     g = l.find(p => p.kind === "group");
-  assert.equal(g.did, "2 traders went short");
+  assert.equal(g.did, "2 traders went Short");
   assert.deepEqual(
     g.list.map(o => o.who),
     ["A", "B"],

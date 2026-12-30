@@ -206,7 +206,6 @@ export const getRounds = () => api("GET", "/rounds");
 export const checkRound = round => {
   if (round?.market != null) ready(round).catch(() => {});
 };
-export const getMarks = () => api("GET", "/marks");
 /** Tells the "Open now" list to look again: something was just opened, closed or stopped. */
 const moved = x => {
   window.dispatchEvent(new Event("lunch:moved"));

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ASSET_LOGO, ROUNDS, XLM_LOGO } from "../../constants/config";
+import { ASSET_LOGO, coinOf, ROUNDS, XLM_LOGO } from "../../constants/config";
 import { BRAND, CARD2, DIM, GREEN, GREENL, RED, REDL, SF, TEXT } from "../../constants/theme";
 import { agentOf as whose, cache, getPerps, readBoard } from "../../contracts/api";
 import { useRoomy } from "../../hooks/useWide";
@@ -84,39 +84,37 @@ const Open = ({ label, onOpen, look, children }) => (
   </section>
 );
 
-/** A Bitcoin round as it runs: its clock, the price to beat, and straight in on a side. */
+/** A round as it runs: its clock, the price to beat, and straight in on a side. */
 function RoundPin({ id, live, onRound, extra }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
-  const r = liveRound(
+  const of = coinOf(id),
+    { data, price } = live.coins[of.id],
+    r = liveRound(
       ROUNDS.find(x => x.key === id),
-      live.data,
-      live.price,
+      live.coins,
       now,
       live.rounds?.[id],
     ),
-    line = lineOf(live.data, r.early || !r.open ? now - 30_000 : r.start);
+    line = lineOf(data, r.early || !r.open ? now - 30_000 : r.start);
   return (
-    <Open label={`Open the ${roundLabel(id)} Bitcoin round`} onOpen={() => onRound(r)}>
+    <Open label={`Open the ${roundLabel(id)} ${of.name} round`} onOpen={() => onRound(r)}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
-        <img src={ASSET_LOGO} alt="" style={{ width: 40, height: 40, borderRadius: "50%" }} />
+        <img src={of.logo} alt="" style={{ width: 40, height: 40, borderRadius: "50%" }} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={name}>Bitcoin, {roundLabel(id)}</div>
+          <div style={name}>
+            {of.name}, {roundLabel(id)}
+          </div>
           <div style={under}>{r.open ? "Price to beat " + fmtUSD(r.open) : times(r)}</div>
         </div>
         {extra}
         <Dial r={r} size={52} />
       </div>
       <div className="chart-wrap fits" style={{ height: 180, position: "relative", margin: "0 -18px" }}>
-        <LiveChart
-          data={line.length > 1 ? line : live.data.slice(-30)}
-          openPrice={r.open}
-          now={live.price}
-          logoB64={ASSET_LOGO}
-        />
+        <LiveChart data={line.length > 1 ? line : data.slice(-30)} openPrice={r.open} now={price} logoB64={of.logo} />
       </div>
       {r.shut ? (
         <div

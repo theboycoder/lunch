@@ -11,9 +11,10 @@
 //! the report is in Chainlink's crypto layout (v3), so moving from lunch's own prices (contracts/lunch-prices) to
 //! Chainlink's is a new address and nothing else.
 //!
-//! Reflector watches over whoever signs: its own Bitcoin price, already on Stellar, has to be about the same as the
-//! signed one, or the round isn't settled. It posts one every 5 minutes, too few to end a round on, and enough to catch a
-//! price that was made up.
+//! Reflector watches over whoever signs: its own price for the same coin, already on Stellar, has to be about the same as
+//! the signed one, or the round isn't settled. It posts one every 5 minutes, too few to end a round on, and enough to catch
+//! a price that was made up. The coin is the one the feed's id names ("BTC/USD"). One Reflector doesn't carry, like HYPE on
+//! testnet, has nothing to be held against: its rounds rest on the signature alone.
 
 mod outcomes {
     soroban_sdk::contractimport!(file = "../built/outcomes.wasm");
@@ -54,7 +55,7 @@ pub mod reflector {
     }
 }
 
-use soroban_sdk::{contract, contracterror, contractimpl, contracttype, symbol_short, Address, Bytes, BytesN, Env, Vec};
+use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, Bytes, BytesN, Env, Symbol, Vec};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[contracterror]
@@ -131,7 +132,8 @@ fn result_of(env: &Env, verifier: &Address, reflector: &Address, rules: &[u8; 32
     }
     let open = price_at(env, verifier, open, &rules[..16], from)?;
     let close = price_at(env, verifier, close, &rules[..16], to)?;
-    if !agrees(env, reflector, from, open) || !agrees(env, reflector, to, close) {
+    let coin = coin_of(env, &rules[..16]);
+    if !agrees(env, reflector, &coin, from, open) || !agrees(env, reflector, &coin, to, close) {
         return Err(Error::FarOff);
     }
     Ok(match close.cmp(&open) {
@@ -163,11 +165,20 @@ fn price_at(env: &Env, verifier: &Address, signed: &Bytes, feed: &[u8], second: 
     number(6).filter(|price| *price > 0).ok_or(Error::BadPrice)
 }
 
+/// The coin a feed's id names: what stands between the layout's number (2 bytes) and the slash, as in "BTC/USD lunch".
+/// Chainlink's own ids name nothing, and those are Bitcoin's.
+fn coin_of(env: &Env, feed: &[u8]) -> Symbol {
+    let name = &feed[2..];
+    let end = name.iter().position(|c| *c == b'/').unwrap_or(0);
+    let plain = (1..=9).contains(&end) && name[..end].iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+    Symbol::new(env, if plain { core::str::from_utf8(&name[..end]).unwrap_or("BTC") } else { "BTC" })
+}
+
 /// Whether Reflector's own price for that second, or its last one when that isn't posted yet, is about the same. With no
 /// recent price from it there is nothing to compare with, and a feed that stalls keeps nobody from their winnings.
-fn agrees(env: &Env, reflector: &Address, second: u64, price: i128) -> bool {
+fn agrees(env: &Env, reflector: &Address, coin: &Symbol, second: u64, price: i128) -> bool {
     let oracle = reflector::Client::new(env, reflector);
-    let coin = reflector::Asset::Other(symbol_short!("BTC"));
+    let coin = reflector::Asset::Other(coin.clone());
     let said = |answer: Option<reflector::PriceData>| answer.filter(|p| p.price > 0 && p.timestamp.abs_diff(second) <= NEAR);
     let at = oracle.try_price(&coin, &second).ok().and_then(|a| a.ok()).and_then(said);
     match at.or_else(|| oracle.try_lastprice(&coin).ok().and_then(|a| a.ok()).and_then(said)) {

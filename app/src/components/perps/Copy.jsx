@@ -219,7 +219,7 @@ const WHY = {
   empty: "No money free in it.",
 };
 export function said(l) {
-  const side = l.way ? sideOf(l.way).toLowerCase() : "";
+  const side = l.way ? sideOf(l.way) : "";
   if (l.do === "half") return "Lost half, so it stopped itself";
   if (l.do === "empty") return "Out of money, so it stopped";
   if (l.do === "skip") return `Skipped a ${side}. ${WHY[l.why] ?? ""}`;

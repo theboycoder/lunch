@@ -3,7 +3,11 @@
 // lasts, so nobody can stretch that either. No React here: tests/chain.js runs it.
 import { BOOK, JUDGE, USDC } from "./check.js";
 const RPC = "https://soroban-testnet.stellar.org",
-  FEED = "0003" + [..."BTC/USD lunch"].map(c => c.charCodeAt(0).toString(16).padStart(2, "0")).join("") + "00";
+  FEED = coin =>
+    ("0003" + [...`${coin}/USD lunch`].map(c => c.charCodeAt(0).toString(16).padStart(2, "0")).join("")).padEnd(
+      32,
+      "0",
+    );
 const known = new Set(); // rounds that checked out. What a round is never changes
 let ledger = { n: 0, at: -Infinity };
 
@@ -27,10 +31,10 @@ async function ask(method, params) {
     }
 }
 
-/** The newest ledger, once the round is the one on screen: same start, same end, same fee, in USDC, not to be called a draw until two days after it ended, and decided by lunch's judge, which takes two signed
- *  prices and nobody's word. round: { market, open, close, fee }, or nothing when only the ledger matters. Throws when it isn't. */
+/** The newest ledger, once the round is the one on screen: same coin, same start, same end, same fee, in USDC, not to be called a draw until two days after it ended, and decided by lunch's judge, which takes two signed
+ *  prices and nobody's word. round: { market, coin, open, close, fee }, or nothing when only the ledger matters. Throws when it isn't. */
 export async function onStellar(S, round = null) {
-  const id = round && `${round.market}:${round.open}:${round.close}`;
+  const id = round && `${round.market}:${round.coin}:${round.open}:${round.close}`;
   if ((!round || known.has(id)) && Date.now() - ledger.at < 10_000) return ledger.n;
   if (!round || known.has(id)) {
     ledger = { n: (await ask("getLatestLedger")).sequence, at: Date.now() };
@@ -50,7 +54,7 @@ export async function onStellar(S, round = null) {
   if (
     m.resolver !== JUDGE ||
     m.token !== USDC ||
-    hex(m.rules) !== FEED + at(round.open) + at(round.close) ||
+    hex(m.rules) !== FEED(round.coin ?? "BTC") + at(round.open) + at(round.close) ||
     m.close > BigInt(round.close) ||
     m.fee !== (round.fee ?? 0) ||
     m.void_at !== BigInt(round.close + 172_800) ||

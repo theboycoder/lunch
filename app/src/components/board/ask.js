@@ -9,11 +9,15 @@ export function pinsIn(text, current) {
   )
     return null;
   const pins = [],
-    round = id => pins.push({ k: "round", id });
+    hype = has(/\bhype\b/),
+    round = id => pins.push({ k: "round", id: hype ? "hype" + id : id });
   if (has(/\b(xlm|lumens?|perps?)\b/)) pins.push({ k: "xlm", id: "xlm" });
   if (has(/\b15 ?-?m(in(ute)?s?)?\b|\bfifteen\b/)) round("15m");
   if (has(/\b(1|one|an) ?-?h(ou)?r?s?\b|\bhourly\b|\bhour\b|\b60 ?-?m/)) round("1h");
-  if (has(/\b5 ?-?m(in(ute)?s?)?\b|\bfive\b/) || (has(/\b(btc|bitcoin|rounds?)\b/) && !pins.some(p => p.k === "round")))
+  if (
+    has(/\b5 ?-?m(in(ute)?s?)?\b|\bfive\b/) ||
+    (has(/\b(btc|bitcoin|hype|rounds?)\b/) && !pins.some(p => p.k === "round"))
+  )
     round("5m");
   if (!pins.length && current) pins.push(current);
   return { off: has(/\b(unpin|remove|delete|take)\b|\boff\b/), pins };
@@ -23,10 +27,13 @@ const NAMES = {
   "5m": "Bitcoin's 5 minute round",
   "15m": "Bitcoin's 15 minute round",
   "1h": "Bitcoin's hourly round",
+  hype5m: "HYPE's 5 minute round",
+  hype15m: "HYPE's 15 minute round",
+  hype1h: "HYPE's hourly round",
 };
 /** What the agent says once it's done. */
 export const pinSays = ({ off, pins }) => {
-  if (!pins.length) return "I can put Bitcoin's rounds, XLM or this strategy on your board. Which one?";
+  if (!pins.length) return "I can put Bitcoin and HYPE rounds, XLM or this strategy on your board. Which one?";
   const names = pins.map(p => NAMES[p.id] ?? (p.k === "agent" ? "This agent" : "This strategy")),
     all = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names.at(-1) : names[0];
   return `${all} ${names.length > 1 ? "are" : "is"} ${off ? "off" : "on"} your board.`;

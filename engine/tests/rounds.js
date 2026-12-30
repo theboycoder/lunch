@@ -20,10 +20,10 @@ let line = Promise.resolve(),
     next = 100;
 const book = {
     id: 'B',
-    openRound: ({ open, close }) =>
+    openRound: ({ open, close, coin }) =>
         (line = line.then(async () => {
             await new Promise(done => setTimeout(done, 25_000));
-            opened.push(`${open}-${close}`);
+            opened.push(`${coin ?? 'BTC'} ${open}-${close}`);
             return ++next;
         }))
 };
@@ -34,5 +34,35 @@ rounds.stop();
 console.error = error;
 assert.ok(opened.length >= 4, `only ${opened.length} opened`);
 assert.equal(new Set(opened).size, opened.length, `opened twice: ${opened}`);
+// Two coins start rounds at the same second: each has a number, a name and a line of its own, and its own price in the contract's rule.
+const { AGENT_ROUNDS, coinOf, nameOf, pathOf, ROUNDS } = await import('../rounds.js'),
+    { rulesOf } = await import('../book.js'),
+    two = ROUNDS.filter(r => r.seconds === 300),
+    t = { open: 1_800_000_000, close: 1_800_000_300 };
+assert.deepEqual(
+    two.map(r => coinOf(r.key)),
+    ['BTC', 'HYPE']
+);
+assert.equal(new Set(two.map(r => nameOf('B', r, t.open))).size, 2);
+assert.equal(new Set(two.map(r => pathOf({ ...t, round: r.key }))).size, 2);
+assert.equal(
+    new Set(Object.values(maps.get('rounds')).map(r => r.question)).size,
+    Object.keys(maps.get('rounds')).length
+);
+assert.equal(
+    rulesOf({ ...t, coin: 'HYPE' }).toString('hex'),
+    '0003' + Buffer.from('HYPE/USD lunch').toString('hex') + rulesOf(t).toString('hex').slice(32)
+);
+assert.deepEqual(rulesOf({ ...t, coin: 'BTC' }), rulesOf(t));
+assert.deepEqual(
+    ROUNDS.filter(r => r.coin === 'HYPE').map(r => r.seconds),
+    AGENT_ROUNDS.map(r => r.seconds),
+    'HYPE has the same rounds as Bitcoin'
+);
+assert.deepEqual(
+    AGENT_ROUNDS.map(r => r.key),
+    ['5m', '15m', '1h'],
+    'agents test their rules on 5 minute marks'
+);
 console.log('rounds: all checks pass');
 process.exit(0);

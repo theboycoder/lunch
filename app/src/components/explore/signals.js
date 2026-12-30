@@ -1,6 +1,6 @@
 // What Explore shows, worked out from what the engine already sends: open trades and recent moves on Zenex, and calls on lunch.
 const DAY = 86_400_000;
-const word = way => (way > 0 ? "long" : "short");
+const word = way => (way > 0 ? "Long" : "Short");
 const over = c => c.result !== "open" && c.result !== "void",
   mineOf = c => c.agent ?? c.account;
 /** How far the price has to go to liquidate a trade, in percent. */

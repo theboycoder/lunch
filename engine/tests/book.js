@@ -273,7 +273,8 @@ await rounds.post();
 const count = opened.length;
 await rounds.post();
 assert.equal(opened.length, count, 'each round is opened once');
-for (const { open, close, stop } of opened) assert.ok(close - open === ROUNDS.find(r => r.stop === stop).seconds);
+for (const { open, close, stop, coin } of opened)
+    assert.ok(ROUNDS.some(r => r.stop === stop && r.coin === coin && r.seconds === close - open));
 
 const makers = new Makers('https://127.0.0.1:1', book.id); // fed by hand below, never polled
 const trading = []; // what their agents have on XLM: set below

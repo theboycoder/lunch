@@ -7,8 +7,8 @@ import { Spark } from "../markets/RoundCard";
 import useXlm, { Live } from "./live";
 import { at } from "./Ticket";
 
-/** The XLM perp on Home and Markets: its last day, its price, and straight in on a side. onOpen(way): 1 long, -1 short. bare: a row in somebody else's card. style: for the card, like filling the height beside another one. */
-export default function XlmCard({ onOpen, mobile, bare, style }) {
+/** The XLM perp on Home and Markets: its last day, its price, and straight in on a side. onOpen(way): 1 long, -1 short. bare: a row in somebody else's card. tall: beside a longer list, so its line gets the room. style: for the card, like filling the height beside another one. */
+export default function XlmCard({ onOpen, mobile, bare, tall, style }) {
   const [look, setLook] = useState(cache.perps),
     now = useXlm(),
     price = now.price ?? look?.price;
@@ -116,8 +116,7 @@ export default function XlmCard({ onOpen, mobile, bare, style }) {
         ...box,
         borderRadius: 24,
         display: "flex",
-        flexWrap: "wrap",
-        alignItems: "center",
+        ...(tall ? { flexDirection: "column" } : { flexWrap: "wrap", alignItems: "center" }),
         gap: mobile ? 14 : 22,
         padding: mobile ? 16 : "18px 22px",
         fontFamily: SF,
@@ -126,7 +125,7 @@ export default function XlmCard({ onOpen, mobile, bare, style }) {
         ...style,
       }}
     >
-      <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 14 }}>
+      <div style={{ flex: tall ? undefined : 1, minWidth: 0, display: "flex", alignItems: "center", gap: 14 }}>
         <img src={XLM_LOGO} alt="" style={{ width: 40, height: 40, borderRadius: "50%", flexShrink: 0 }} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 17, fontWeight: 650, color: TEXT, letterSpacing: "-0.01em" }}>XLM</div>
@@ -134,7 +133,7 @@ export default function XlmCard({ onOpen, mobile, bare, style }) {
             Up to {look?.rules.most ?? 19}x
           </div>
         </div>
-        <Spark pts={pts} up={moved >= 0} w={mobile ? 72 : 130} />
+        {!tall && <Spark pts={pts} up={moved >= 0} w={mobile ? 72 : 130} />}
         <div style={{ textAlign: "right", minWidth: 70 }}>
           <div style={{ fontSize: 16, fontWeight: 650, color: now.old ? DIM : TEXT }}>
             {price ? <Live value={price} format={at} /> : ""}
@@ -152,6 +151,13 @@ export default function XlmCard({ onOpen, mobile, bare, style }) {
           </div>
         </div>
       </div>
+      {tall && (
+        <div style={{ flex: "1 0 96px", minHeight: 0, position: "relative" }}>
+          <div style={{ position: "absolute", inset: 0 }}>
+            <Spark pts={pts} up={moved >= 0} w={400} h={96} fill />
+          </div>
+        </div>
+      )}
       <div style={{ display: "flex", gap: 8, width: mobile ? "100%" : 220 }}>
         {sides.map(([way, name, ink, wash]) => (
           <button

@@ -16,7 +16,7 @@ export const winnersIn = ({ board, open }) =>
 /** The same, in a few words. */
 export function winnersSay(list) {
   const long = list.filter(w => w.way > 0).length,
-    side = long * 2 >= list.length ? "long" : "short",
+    side = long * 2 >= list.length ? "Long" : "Short",
     most = Math.max(long, list.length - long);
   if (!list.length) return "None of this week's winners are in a trade.";
   if (list.length === 1) return `One of this week's winners is in a trade, and they're ${side}.`;

@@ -1,74 +1,23 @@
 import { useState } from "react";
 import { AnimatePresence } from "motion/react";
-import { BRAND, BSOFT, CARD2, DIM, GREEN, RED, SF, TEXT } from "../../constants/theme";
+import { BRAND, BRAND_TINT, CARD2, DIM, GREEN, RED, SF, TEXT } from "../../constants/theme";
 import { haptic } from "../../utils";
 import { sfxPick } from "../../utils/sfx";
 import { solid } from "../agents/AgentCard";
 import Amount from "../common/Amount";
 import Busy from "../common/Busy";
 import InfoTip from "../common/InfoTip";
-import Knob from "../common/Knob";
-import Reveal, { Fold } from "../common/Reveal";
+import { Fold } from "../common/Reveal";
 import Ruler from "../common/Ruler";
+import Segmented from "../common/Segmented";
 import { money } from "../social/CallRow";
-import ExitPick, { bringUp } from "./ExitPick";
+import { canWait, typed } from "./exits";
 
 export const at = n => "$" + n.toFixed(5),
   usd = n => money(n).replace(".00", ""),
   pct = n => `${Math.abs(n) >= 10 ? Math.round(Math.abs(n)) : Math.round(Math.abs(n) * 10) / 10}%`,
   sideOf = way => (way > 0 ? "Long" : "Short");
 
-/** What a first-timer can skip, behind one switch that remembers where you left it. what: what's in it. onOff: turning it off turns those off too, so nothing is ever set out of sight. */
-function More({ what, onOff, children }) {
-  const [on, setOn] = useState(() => {
-    try {
-      return localStorage.getItem("lunch.more") === "1";
-    } catch {
-      return false;
-    }
-  });
-  const flip = () => {
-    haptic.light();
-    setOn(!on);
-    if (on) onOff();
-    try {
-      localStorage.setItem("lunch.more", on ? "0" : "1");
-    } catch {
-      /* private window */
-    }
-  };
-  return (
-    <div>
-      <button
-        role="switch"
-        aria-checked={on}
-        onClick={flip}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          width: "100%",
-          minHeight: 52,
-          padding: 0,
-          border: "none",
-          background: "none",
-          color: TEXT,
-          fontFamily: SF,
-          fontSize: 15,
-          fontWeight: 650,
-          cursor: "pointer",
-        }}
-      >
-        <span>
-          More options
-          {!on && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 500, color: DIM }}>{what}</span>}
-        </span>
-        <Knob on={on} />
-      </button>
-      <Reveal show={on}>{children}</Reveal>
-    </div>
-  );
-}
 /** Where a trade gets in and out, as prices: [name, what it means, price, colour]. */
 export const Prices = ({ rows }) => (
   <div style={{ borderRadius: 16, background: CARD2, padding: "4px 14px" }}>
@@ -257,6 +206,139 @@ export function Cap({ size, more, way, rules }) {
   );
 }
 
+/** Now, or once XLM gets to a price you set. */
+export const When = ({ limit, onLimit }) => (
+  <Segmented
+    size={14}
+    options={[
+      ["market", "Market"],
+      ["limit", "Limit"],
+    ]}
+    value={limit === null ? "market" : "limit"}
+    onChange={k => {
+      haptic.light();
+      onLimit(k === "limit");
+    }}
+  />
+);
+/** The price a limit waits for, while you pick it: tap how far off, or type it. limit: the one it has, if it has one. */
+export function useWaits(way, price, limit) {
+  const start = p => (price * (1 - (way * p) / 100)).toFixed(5),
+    [text, setText] = useState(() => (limit ? limit.toFixed(5) : start(2))),
+    [far, setFar] = useState(() => (limit ? [1, 2, 5].find(p => Math.abs(start(p) - limit) < 1e-5) : 2)),
+    v = Number(text),
+    ok = canWait(way, v, price);
+  return {
+    text,
+    v,
+    ok,
+    type: t => {
+      setFar(null);
+      setText(typed(t, 5));
+    },
+    sub:
+      ok || !v
+        ? `Now ${at(price)}`
+        : (price - v) * way > 0
+          ? "That's too far away"
+          : `It has to be ${way > 0 ? "under" : "over"} ${at(price)}`,
+    chips: [1, 2, 5].map(p => ({
+      key: p,
+      says: `${p}% ${way > 0 ? "lower" : "higher"}`,
+      on: far === p,
+      onTap: () => {
+        setFar(p);
+        setText(start(p));
+        return Number(start(p));
+      },
+    })),
+  };
+}
+/** That, in the ticket beside the chart. */
+function AtPrice({ way, price, limit, onLimit }) {
+  const w = useWaits(way, price, limit);
+  return (
+    <div style={{ padding: "4px 0 12px" }}>
+      <label
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          height: 52,
+          padding: "0 16px",
+          borderRadius: 16,
+          background: CARD2,
+          fontSize: 15,
+          whiteSpace: "nowrap",
+          cursor: "text",
+        }}
+      >
+        <span style={{ color: DIM }}>When XLM {way > 0 ? "drops" : "rises"} to</span>
+        <span
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            justifyContent: "flex-end",
+            fontSize: 18,
+            fontWeight: 700,
+            letterSpacing: "-0.02em",
+          }}
+        >
+          $
+          <input
+            aria-label="Limit price"
+            inputMode="decimal"
+            value={w.text}
+            onFocus={e => e.target.select()}
+            onChange={e => {
+              const t = typed(e.target.value, 5);
+              w.type(t);
+              onLimit(Number(t));
+            }}
+            style={{
+              width: `calc(${Math.max(1, w.text.length)}ch - ${w.text.includes(".") ? 0.3 : 0}em)`,
+              padding: 0,
+              border: "none",
+              outline: "none",
+              background: "none",
+              font: "inherit",
+              letterSpacing: "inherit",
+              color: "inherit",
+            }}
+          />
+        </span>
+      </label>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 6, marginTop: 8 }}>
+        {w.chips.map(c => (
+          <button
+            key={c.key}
+            aria-pressed={c.on}
+            onClick={() => {
+              haptic.light();
+              onLimit(c.onTap());
+            }}
+            style={{
+              minHeight: 38,
+              border: "none",
+              borderRadius: 999,
+              background: c.on ? BRAND_TINT : CARD2,
+              color: c.on ? BRAND : TEXT,
+              fontFamily: SF,
+              fontSize: 14,
+              fontWeight: 650,
+              cursor: "pointer",
+            }}
+          >
+            {c.says}
+          </button>
+        ))}
+      </div>
+      {!w.ok && <div style={{ marginTop: 8, padding: "0 4px", fontSize: 14, color: DIM }}>{w.sub}</div>}
+    </div>
+  );
+}
+
 /** Places it. Under the ticket on a desktop, along the bottom of the window everywhere else, so it's never out of sight. */
 export const Place = ({ button: [says, onClick, tone, waits], busy }) => (
   <button
@@ -279,7 +361,7 @@ export const Place = ({ button: [says, onClick, tone, waits], busy }) => (
   </button>
 );
 
-/** The trade you're about to make, small enough to sit under its chart on one screen. Everything it says also moves on the chart. then: what you have open on this side, after adding this to it. outs: take profit and stop loss, { win, stop }, each { at: its price or null when it's off, side: see exits.js }. */
+/** The trade you're about to make, small enough to sit beside its chart on one screen. then: what you have open on this side, after adding this to it. limit: the price it waits for, or null for now. */
 export default function Ticket({
   then,
   way,
@@ -293,48 +375,50 @@ export default function Ticket({
   cash,
   p,
   rules,
-  look,
   price,
-  outs,
-  onExit,
+  now,
   button,
   note,
   busy,
+  limit,
+  onLimit,
 }) {
-  const ink = way > 0 ? GREEN : RED; // colour is only ever the side
   const put = Math.max(1, stake),
     fees = put - p.left(price),
     dear = fees >= put * 0.05 /* a real part of the money: said up front */,
     gap = { display: "grid", gap: 8, alignContent: "start", gridTemplateColumns: "minmax(0,1fr)" };
   const five = Math.round((p.left(price * (1 + way * 0.05)) - put) * 100) / 100; // what the leverage means, in dollars, after fees
   const tip = `It trades like ${usd(p.size)} of XLM. You break even at ${at(p.even)}. A 1% move in XLM is ${money(p.size / 100)}, up or down. Holding it: ${holding(p.hold).replace(/^[UP]/, l => l.toLowerCase())}.`;
-  const prices = (
+  const facts = (
     <div
       style={{
-        display: "grid",
-        gridTemplateColumns: "1fr 1fr 1fr",
-        gap: 6,
-        padding: "11px 4px 2px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        minHeight: 48,
+        padding: "6px 4px 8px 0",
+        fontSize: 14,
+        color: DIM,
         whiteSpace: "nowrap",
       }}
     >
-      {[
-        then ? ["New average", at(then.entry)] : ["Entry", at(p.entry)],
-        ["Liquidation", at(then ? then.out : p.out), RED],
-        [
-          <>
-            {dear ? `Fees, ${Math.round((fees / put) * 100)}%` : "Fees up to"} <InfoTip text={tip} />
-          </>,
-          money(fees),
-        ],
-      ].map(([k, v, tone = TEXT], i) => (
-        <div key={i} style={{ textAlign: ["left", "center", "right"][i] }}>
-          <div style={{ fontSize: 13, color: DIM }}>{k}</div>
-          <div style={{ marginTop: 3, fontSize: 15.5, fontWeight: 700, letterSpacing: "-0.015em", color: tone }}>
-            {v}
-          </div>
-        </div>
-      ))}
+      {then ? (
+        <span style={{ paddingLeft: 4 }}>
+          Average <b style={{ fontWeight: 650, color: TEXT }}>{at(then.entry)}</b>
+        </span>
+      ) : (
+        <When limit={limit} onLimit={on => on !== (limit !== null) && onLimit(on ? now * (1 - way * 0.02) : null)} />
+      )}
+      {then ? (
+        <span>
+          Liquidation <b style={{ fontWeight: 650, color: RED }}>{at(then.out)}</b>
+        </span>
+      ) : (
+        <span>
+          {dear ? `Fees, ${Math.round((fees / put) * 100)}%` : "Fees up to"}{" "}
+          <b style={{ fontWeight: 650, color: TEXT }}>{money(fees)}</b> <InfoTip text={tip} />
+        </span>
+      )}
     </div>
   );
   return (
@@ -366,7 +450,7 @@ export default function Ticket({
                     fontSize: 16,
                     fontWeight: 750,
                     letterSpacing: "-0.02em",
-                    color: five > 0 ? "#15803d" : RED,
+                    color: five > 0 ? GREEN : RED,
                   }}
                 >
                   {five > 0 ? "+" : ""}
@@ -374,81 +458,29 @@ export default function Ticket({
                 </b>
               </span>
             </div>
-            <Ruler label="Leverage" value={boost} max={rules.most} most={top} onChange={onBoost} tone={ink} />
-            <div style={{ padding: "6px 4px 0" }}>
-              <Cap
-                size={(then?.size ?? p.size) - (stake ? 0 : p.size)}
-                more={stake ? p.size : 0}
-                way={way}
-                rules={rules}
-              />
-            </div>
+            <Ruler label="Leverage" value={boost} max={rules.most} most={top} onChange={onBoost} tone={TEXT} />
+            {(then?.size ?? p.size) > rules.biggest / 2 && (
+              <div style={{ padding: "6px 4px 0" }}>
+                <Cap
+                  size={(then?.size ?? p.size) - (stake ? 0 : p.size)}
+                  more={stake ? p.size : 0}
+                  way={way}
+                  rules={rules}
+                />
+              </div>
+            )}
           </div>
         </div>
       </div>
-      {prices}
-      {/* Where it closes by itself: off until you want it, set right here. It's yours to add to a trade that's open too. */}
-      {!then && (
-        <div style={{ margin: "8px 4px 0" }}>
-          <More
-            what="Take profit, stop loss"
-            onOff={() => {
-              onExit("win", null);
-              onExit("stop", null);
-            }}
-          >
-            {[
-              ["win", "Take profit"],
-              ["stop", "Stop loss"],
-            ].map(([k, name]) => (
-              <div key={k} style={{ borderTop: "1px solid " + BSOFT }}>
-                <button
-                  role="switch"
-                  aria-checked={!!outs[k].at}
-                  onClick={() => {
-                    haptic.light();
-                    onExit(k, outs[k].at ? null : { share: 0.5 });
-                  }}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    width: "100%",
-                    minHeight: 52,
-                    padding: 0,
-                    border: "none",
-                    background: "none",
-                    color: TEXT,
-                    fontFamily: SF,
-                    fontSize: 15,
-                    fontWeight: 650,
-                    cursor: "pointer",
-                  }}
-                >
-                  {name}
-                  <Knob on={!!outs[k].at} />
-                </button>
-                <AnimatePresence initial={false}>
-                  {outs[k].at && (
-                    <Fold key="set">
-                      <div ref={bringUp}>
-                        <ExitPick
-                          name={name}
-                          put={put}
-                          side={outs[k].side}
-                          at={outs[k].at}
-                          onPick={pick => onExit(k, pick)}
-                        />
-                      </div>
-                    </Fold>
-                  )}
-                </AnimatePresence>
-              </div>
-            ))}
-          </More>
-        </div>
-      )}
-      <div style={{ marginTop: 10 }}>
+      {facts}
+      <AnimatePresence initial={false}>
+        {limit !== null && (
+          <Fold key="limit">
+            <AtPrice key={way} way={way} price={now} limit={limit} onLimit={onLimit} />
+          </Fold>
+        )}
+      </AnimatePresence>
+      <div style={{ marginTop: 4 }}>
         <Place button={button} busy={busy} />
       </div>
       {note && (

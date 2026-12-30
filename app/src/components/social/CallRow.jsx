@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { CARD2, BSOFT, TEXT, MUTED, GREEN, GREENL, RED, REDL, BRAND, SF } from "../../constants/theme";
-import { ROUNDS } from "../../constants/config";
+import { coinOf, ROUNDS } from "../../constants/config";
 import { who, ago } from "../../contracts/api";
 import Orb from "../common/Orb";
 import Face from "../common/Face";
@@ -36,7 +36,7 @@ const RESULT = {
 const clock = s => new Date(s * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 const usd = p => "$" + p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-// What a call looks like opened up: the odds it took, what it pays, its round, and where BTC went.
+// What a call looks like opened up: the odds it took, what it pays, its round, and where the price went.
 function Detail({ c, crowd, mobile }) {
   const moved = c.openPrice && c.closePrice ? c.closePrice - c.openPrice : null;
   const pays =
@@ -58,7 +58,7 @@ function Detail({ c, crowd, mobile }) {
         : "A market maker",
     ],
     moved !== null && [
-      "BTC",
+      coinOf(c.round).id,
       <>
         {usd(c.openPrice)} to {usd(c.closePrice)}{" "}
         <b style={{ color: moved > 0 ? GREEN : moved < 0 ? RED : MUTED }}>

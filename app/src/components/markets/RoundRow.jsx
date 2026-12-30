@@ -1,4 +1,4 @@
-import { ASSET_LOGO } from "../../constants/config";
+import { coinOf } from "../../constants/config";
 import { BSOFT, CARD2, GREEN, GREENL, MUTED, RED, REDL, SF, TEXT } from "../../constants/theme";
 import { fmtUSD } from "../../utils";
 import Roll from "../common/Roll";
@@ -24,11 +24,10 @@ export default function RoundRow({ r, first, mobile, onEnter }) {
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-        <img src={ASSET_LOGO} alt="" style={{ width: 34, height: 34, borderRadius: "50%", flexShrink: 0 }} />
+        <img src={coinOf(r.key).logo} alt="" style={{ width: 34, height: 34, borderRadius: "50%", flexShrink: 0 }} />
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 15, fontWeight: 600, color: TEXT, whiteSpace: "nowrap" }}>
-            {r.label}
-            {mobile ? "" : " round"}
+            {coinOf(r.key).id} {r.label}
           </div>
           <div
             style={{
