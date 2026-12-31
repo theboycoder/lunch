@@ -175,7 +175,14 @@ export class Runs {
             const start = Math.floor(now / HOUR) * HOUR,
                 open = Math.floor(now / ROUND) * ROUND,
                 run = await this.#run(start);
-            if (!run.carried) await this.#carry(run);
+            if (!run.carried) {
+                // a new hour: whatever ended while lunch was off gets its result too
+                for (let h = 2; h <= DAY; h++) {
+                    const late = await this.#run(start - h * HOUR, false);
+                    if (late && !late.done) await this.#settle(late, now);
+                }
+                await this.#carry(run);
+            }
             for (const one of [await this.#run(start - HOUR, false), run])
                 if (one && !one.done) await this.#settle(one, now);
             const left = open + ROUND - now,
@@ -189,7 +196,7 @@ export class Runs {
                     .map(call => ({ open: call.open, lost: call.won === false }))
                     .reverse();
                 const { side } = look(entry.rule, { ...scene, resting: restLeft(entry.rule, before, open, ROUND) });
-                if (side === undefined || scene.chance[side] >= FULL) {
+                if (side === undefined || scene.chance[side] >= FULL || scene.chance[side] <= 10_000 - FULL) {
                     this.#aims.delete(entry);
                     continue;
                 }

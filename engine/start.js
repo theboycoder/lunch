@@ -116,7 +116,7 @@ await hunch.listen(PORT, '127.0.0.1').catch(error => {
     );
     process.exit(1);
 });
-const open = async () =>
-    new Set((await hunch.rounds()).filter(r => r?.chance && r.close * 1000 > Date.now()).map(r => r.key)).size;
-for (let i = 0; i < 150 && (await open()) < 5; i++) await new Promise(done => setTimeout(done, 500)); // ready once every round can be bet on
+// Ready once a round takes bets. The others open right behind it, one after another, within a minute.
+const open = async () => (await hunch.rounds()).some(r => r?.question && r.stops * 1000 > Date.now());
+for (let i = 0; i < 150 && !(await open()); i++) await new Promise(done => setTimeout(done, 500));
 console.log(`lunch is on http://localhost:${PORT}`);

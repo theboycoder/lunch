@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Keypair } from '@stellar/stellar-sdk';
 import { OrderKind as K } from '@zenex-trade/zenex-sdk';
-import { again, due, jobs, moot, report } from '../filler.js';
+import { again, due, Filler, jobs, moot, report } from '../filler.js';
 const at = (bid, ask) => ({ bid, ask }),
     o = (kind, isLong, triggerPrice = 100n) => ({ kind, isLong, triggerPrice });
 assert.ok(due(o(K.MarketIncrease, true), at(1n, 1n)) && due(o(K.MarketDecrease, false), at(1n, 1n)));
@@ -79,4 +79,21 @@ assert.deepEqual(
     ).map(j => j.id),
     [1]
 ); // one that just failed waits a moment
+// Switched off: what's open still closes, and nobody new gets in.
+for (const [shut, ran] of [
+    [false, 'junk'],
+    [true, undefined]
+]) {
+    const f = new Filler({
+        key,
+        network: { rpc: 'https://127.0.0.1' },
+        market: 'M',
+        feed,
+        price: async () => ({ bid: 100, ask: 101 }),
+        out: async () => side => out(side) * 10n ** 18n,
+        shut: () => shut
+    });
+    assert.equal((await f.next(new Map([['junk', { orders: many, open: [] }]])))?.user, ran);
+    assert.equal((await f.next(held)).user, 'broke');
+}
 console.log('filler: all checks pass');

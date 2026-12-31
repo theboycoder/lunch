@@ -1,15 +1,18 @@
-// Berserk mode: ten second bets on Bitcoin, in USDC. The dollars stay on Stellar: a player pays some in with one signature, and what they have left is
-// paid back the same way. In between, every bet is a real one in Flyby's ten second market, on the engine of Project Thruput, with one of its free test
-// XLM for each dollar. Its contract says who won. This reads that, and nothing else changes what a player has.
+// Berserk mode: ten second bets on Bitcoin, out of a player's cash and never more than the limit they set. A payment on Stellar takes about five seconds, too
+// slow for every tap, so one payment puts the limit here, and what's left goes back the moment they leave. In between, every bet is a real one in Flyby's
+// ten second market, on the engine of Project Thruput, with one of its free test XLM for every PER dollars. Its contract says who won. This reads that, and
+// nothing else changes what a player has.
 import { createHmac } from 'node:crypto';
+import { LIMITS, MOST, PER } from './stakes.js';
+import { within } from './spot.js';
 import { fail } from './writer.js';
 
 const SESSION = 'https://session.flyby.network',
     MARKET = 'https://predict.flyby.network/app.json';
-export const STAKE = 5,
-    SUMS = [10, 25, 50, 100]; // dollars a tap, and how much somebody can bring at once
 const AWAY = 5 * 60_000; // nobody's there any more: their money goes home by itself
+const LONG = 2 * 60_000; // a bet is over in ten seconds. After this one without a result comes back, and so does everything while Flyby can't be read
 const cents = n => Math.round(n * 100) / 100,
+    whole = row => cents(row.cash + Object.values(row.open).reduce((a, b) => a + b, 0)),
     json = url =>
         fetch(url, { headers: { 'User-Agent': 'api-check/1.0' }, signal: AbortSignal.timeout(6_000) }).then(r =>
             r.json()
@@ -75,21 +78,22 @@ export function thruput() {
     };
 }
 
-/** What a player has after these. A bet counts if they had the money for it when it came, and its result only if the bet did. */
-export function played(row, news) {
+/** What a player has after these. A bet counts if they had the money for it when it came, and its result only if the bet did. shut: lunch is switched off, so no new one counts. */
+export function played(row, news, shut = false) {
     let { cash, open } = row,
         last = row.t;
     open = { ...open };
     for (const { who, id, stake, paid } of news) {
         if (who !== row.who) continue;
+        const bet = cents(stake * PER);
         if (paid === undefined) {
-            if (open[id] === undefined && cash >= stake) {
-                cash = cents(cash - stake);
-                open[id] = stake;
-                last = Date.now();
+            if (!shut && open[id] === undefined && bet <= MOST && cash >= bet) {
+                cash = cents(cash - bet);
+                open[id] = bet;
+                last = Math.max(Date.now(), (row.t ?? 0) + 1);
             }
         } else if (open[id] !== undefined) {
-            cash = cents(cash + paid);
+            cash = cents(cash + open[id] * (paid / stake));
             delete open[id];
         }
     }
@@ -105,15 +109,29 @@ export class Berserk {
     #bank;
     #held;
     #rows = null;
+    #names = new Map();
     #on = { is: false, at: 0 };
     #line = Promise.resolve();
-    #down = 0;
     #open = false;
+    #down = 0;
+    #tip = 0;
+    #seen = -1;
+    #marks = new Map(); // since when Flyby can't be read. Its newest block at the last look, and how far that look got
 
     /** pay: Zenex, which makes and sends the payments (../zenex/zenex.js). tap: where the bank's own dollars come from. secret: the bank's key and everybody's key on Thruput come from it.
      *  market: () -> Flyby's market now. moved: told whose money moved. has(address): a wallet's USDC, null without the trustline. */
-    constructor({ store, pay, tap, secret, has, market = thruput(), held = () => false, moved = () => {} }) {
-        Object.assign(this, { has, moved });
+    constructor({
+        store,
+        pay,
+        tap,
+        secret,
+        has,
+        market = thruput(),
+        held = () => false,
+        moved = () => {},
+        pause = 1_000
+    }) {
+        Object.assign(this, { has, moved, pause });
         this.#store = store;
         this.#pay = pay;
         this.#tap = tap;
@@ -138,13 +156,18 @@ export class Berserk {
         return run;
     }
     async #all() {
-        return (this.#rows ??= Object.fromEntries(
-            Object.entries((await this.#store.all('berserk')) ?? {}).filter(([, row]) => row)
-        ));
+        if (!this.#rows) {
+            this.#rows = Object.fromEntries(
+                Object.entries((await this.#store.all('berserk')) ?? {}).filter(([, row]) => row)
+            );
+            for (const [address, { who }] of Object.entries(this.#rows)) this.#names.set(who, address);
+        }
+        return this.#rows;
     }
     async #keep(address, row) {
         (await this.#all())[address] = row;
-        if (!row) delete this.#rows[address];
+        if (row) this.#names.set(row.who, address);
+        else delete this.#rows[address];
         await this.#store.set('berserk', address, row);
     }
 
@@ -173,20 +196,33 @@ export class Berserk {
             await this.#pay.ready(this.#bank);
             has = 0;
         }
-        if (Number(has) < 500) await this.#tap.give(this.bank);
+        if (Number(has) < 5_000) await this.#tap.give(this.bank, 10_000);
     }
 
-    /** Whether it can be played now: its bank is open, and so is Flyby's market. */
+    /** Whether it can be played now: its bank is open, and so is Flyby's market, with its list of bets. */
     async on() {
         if (Date.now() - this.#on.at > 20_000)
             this.#on = {
                 at: Date.now(),
-                is: this.#market().then(
-                    m => m !== null,
-                    () => false
-                )
+                is: this.#market()
+                    .then(async m => !!m && !!(await m.since(await m.now())))
+                    .catch(() => false)
             };
-        return this.#open && !this.#held() && (await this.#on.is);
+        return this.#open && !this.#held() && !this.#down && (await this.#on.is);
+    }
+
+    /** What they have in it, which is still their cash. Nothing while it's on its way home: it may be there already. */
+    async of(address) {
+        const row = (await this.#all())[address];
+        return row && !row.going ? row.cash : 0;
+    }
+    /** When they last bet in it, the last four times. A bet here earns points and doubles a streak like any other (packs.js). */
+    async bets(address) {
+        return (await this.#store.get('berserk-bets', address)) ?? [];
+    }
+    /** Who's who on Thruput: [their address there, their wallet], of everybody who played since the start. */
+    players() {
+        return [...this.#names];
     }
 
     /** Where they are: their dollars in it, and the key their browser bets with on Thruput. That one only ever holds free test XLM. */
@@ -195,14 +231,13 @@ export class Berserk {
         if (row) row.seen = Date.now();
         return {
             on: await this.on(),
-            stake: STAKE,
-            sums: SUMS,
             bank: this.bank,
+            ...(this.#held() && { closed: true }),
             ...(row && {
                 in: row.in,
                 cash: row.cash,
                 open: Object.keys(row.open).length,
-                seed: this.#from(address).toString('hex'),
+                key: this.#from(address).toString('hex'),
                 ...(row.going && { leaving: true })
             })
         };
@@ -210,9 +245,14 @@ export class Berserk {
 
     /** A payment of `amount` for their wallet to sign. */
     async ask(address, amount) {
-        if (!SUMS.includes(amount)) throw fail(400, `Bring $${SUMS.slice(0, -1).join(', $')} or $${SUMS.at(-1)}.`);
+        if (!LIMITS.includes(amount)) throw fail(400, `Pick $${LIMITS.slice(0, -1).join(', $')} or $${LIMITS.at(-1)}.`);
         if (!(await this.on()))
             throw fail(503, this.#held() || "Berserk isn't running right now. Try again in a minute.");
+        const rows = await this.#all(),
+            all = Object.values(rows).reduce((sum, row) => sum + whole(row), 0);
+        if (rows[address]?.going) throw fail(409, 'What you had is still on its way back. Try again in a few seconds.');
+        if (!(Number(await this.has(this.bank).catch(() => 0)) >= 2 * all + amount))
+            throw fail(503, 'Berserk is full right now. Try again in a minute.'); // the bank can pay everybody double
         const { xdr, hash } = await this.#pay.pay(address, amount, this.bank);
         await this.#store.set('berserk-in', hash, { address, amount, t: Date.now() });
         return { xdr, amount };
@@ -223,30 +263,47 @@ export class Berserk {
             order = hash && (await this.#store.get('berserk-in', hash));
         if (!order || order.address !== address) throw fail(400, "That isn't a payment for Berserk.");
         if (!order.done) {
+            await this.#store.set('berserk-in', hash, { ...order, sent: Date.now() });
             if ((await this.#pay.landed(hash).catch(() => null)) !== 'SUCCESS') {
-                await this.#store.set('berserk-in', hash, { ...order, sent: Date.now() });
                 const sent = await this.#pay.send(address, signed, true);
-                if (!sent.ok) throw fail(400, sent.error);
+                if (!sent.ok) {
+                    if (!sent.unsure) await this.#store.set('berserk-in', hash, order);
+                    throw fail(400, sent.error);
+                } // refused for sure: nothing to look out for
             }
-            await this.#alone(() => this.#count(hash));
+            for (let i = 0; !(await this.#alone(() => this.#count(hash))); i++) {
+                if (i > 8) throw fail(503, 'Your money is in. It shows here in a moment.');
+                await new Promise(done => setTimeout(done, this.pause));
+            }
         }
         return this.mine(address);
     }
+    /** A payment that's in, onto their money. What they bet until now is read first, so no bet ever counts on money that came after it. False: not yet, the next look does it. */
     async #count(hash) {
         const order = await this.#store.get('berserk-in', hash);
-        if (!order || order.done) return;
-        const row = (await this.#all())[order.address];
-        if (row?.paid?.includes(hash)) return this.#store.set('berserk-in', hash, { ...order, done: true });
-        const market = await this.#market().catch(() => null),
-            fresh = {
-                cash: 0,
-                in: 0,
-                open: {},
-                market: market?.id ?? null,
-                who: market?.whose(this.#from(order.address).toString('hex')) ?? null,
-                block: market ? await market.now().catch(() => 0) : 0
-            };
-        const was = row ?? fresh; // in one write, with the payment it's for, so a stop in between can't count it twice or lose it
+        if (!order || order.done) return true;
+        const market = await this.#read(),
+            row = (await this.#all())[order.address],
+            done = () => this.#store.set('berserk-in', hash, { ...order, done: true }).then(() => true);
+        if (row?.paid?.includes(hash)) return done();
+        if (
+            row?.going ||
+            (market === undefined && Date.now() - this.#down < LONG) ||
+            (row && market && !this.#reached(hash))
+        )
+            return false; // an older payout, or bets nobody could read yet
+        const block = row || !market ? 0 : await market.now().catch(() => null);
+        if (block === null) return false; // from which bets count
+        const was = row ?? {
+            cash: 0,
+            in: 0,
+            per: PER,
+            open: {},
+            market: market?.id ?? null,
+            who: market?.whose(this.#from(order.address).toString('hex')) ?? null,
+            block
+        };
+        // in one write, with the payment it's for, so a stop in between can't count it twice or lose it
         await this.#keep(order.address, {
             ...was,
             cash: cents(was.cash + order.amount),
@@ -256,8 +313,9 @@ export class Berserk {
             t: Date.now(),
             seen: Date.now()
         });
-        await this.#store.set('berserk-in', hash, { ...order, done: true });
+        await done();
         this.moved(order.address);
+        return true;
     }
 
     /** What's left, back to their wallet. With a bet still running it goes by itself once that's over: { soon }. */
@@ -267,7 +325,7 @@ export class Berserk {
             const row = (await this.#all())[address];
             if (!row) return { paid: 0 };
             if (row.going) throw fail(409, "It's on its way already.");
-            if (Object.keys(row.open).length) {
+            if (Object.keys(row.open).length || !this.#reached(address)) {
                 await this.#keep(address, { ...row, out: true });
                 return { soon: true };
             }
@@ -286,29 +344,66 @@ export class Berserk {
         return { paid: row.cash, in: row.in, tx: hash };
     }
 
-    /** Reads what the market said since the last look, and sends home whoever left. Asks nobody anything while nobody plays. */
-    async pass(now = Date.now()) {
-        for (const [hash, order] of Object.entries((await this.#store.all('berserk-in')) ?? {}))
-            if (order?.sent && !order.done) {
-                // its answer never came: Stellar knows
-                const is = await this.#pay.landed(hash).catch(() => null);
-                if (is === 'SUCCESS') await this.#count(hash);
-                else if (is === 'FAILED' || now - order.sent > 400_000) await this.#store.set('berserk-in', hash, null);
-            }
+    /** What the market said since the last look, onto everybody's money. Gives their market: null while it's off, undefined when nobody can say. */
+    async #read(now = Date.now()) {
         const rows = Object.entries(await this.#all());
-        if (!rows.length) return;
-        const market = await this.#market().catch(() => undefined),
-            here = rows.filter(([, row]) => market && row.market === market.id);
-        this.#down = market ? 0 : this.#down || now;
-        if (here.length) {
-            const { block, news } = await market.since(Math.min(...here.map(([, row]) => row.block)));
-            for (const [address, row] of here) {
-                const theirs = news.filter(n => n.block > row.block && n.who === row.who),
-                    next = { ...played(row, theirs), block };
-                if (theirs.length) await this.#keep(address, next);
-                else Object.assign(row, { block });
-            }
+        this.#seen = -1;
+        const {
+            market,
+            here = [],
+            tip,
+            block,
+            news
+        } = await within(20_000, async () => {
+            const market = await this.#market(),
+                here = rows.filter(([, row]) => market && row.market === market.id && row.per === PER);
+            if (!here.length) return { market };
+            const tip = await market.now();
+            return { market, here, tip, ...(await market.since(Math.min(...here.map(([, row]) => row.block)))) };
+        }).catch(error => {
+            console.error("berserk, Flyby's bets:", error.message);
+            return {};
+        });
+        for (const [address, row] of here) {
+            const theirs = news.filter(n => n.block > row.block && n.who === row.who),
+                next = { ...played(row, theirs, !!this.#held()), block };
+            if (theirs.length) await this.#keep(address, next);
+            else Object.assign(row, { block });
+            if (next.t !== row.t)
+                await this.#store.set('berserk-bets', address, [...(await this.bets(address)), next.t].slice(-4));
         }
+        if (here.length) {
+            this.#tip = tip;
+            this.#seen = block;
+        }
+        this.#down = market === undefined ? this.#down || now : 0;
+        return market;
+    }
+    /** Whether every bet from before this was first asked is read. Flyby's list can run behind: nobody is paid, and no money added, before it got that far. */
+    #reached(what) {
+        if (!this.#marks.has(what)) this.#marks.set(what, this.#tip);
+        const is = this.#seen >= this.#marks.get(what);
+        if (is) this.#marks.delete(what);
+        return is;
+    }
+
+    /** Reads the market, and sends home whoever left. Asks nobody anything while nobody plays. */
+    async pass(now = Date.now()) {
+        for (const [hash, order] of Object.entries((await this.#store.all('berserk-in')) ?? {})
+            .filter(([, order]) => order?.sent && !order.done)
+            .slice(0, 10)) {
+            // its answer never came: Stellar knows
+            const is = await this.#pay.landed(hash).catch(() => null); // null: no answer now either, which never means it didn't happen
+            if (is === 'SUCCESS') await this.#count(hash);
+            else if (is === 'FAILED' || (is && now - order.sent > 400_000))
+                await this.#store.set('berserk-in', hash, null);
+        }
+        const rows = Object.entries(await this.#all());
+        if (!rows.length) {
+            this.#down = 0;
+            return;
+        }
+        const market = await this.#read(now);
         for (const [address] of rows) {
             const row = this.#rows[address];
             if (!row) continue;
@@ -317,22 +412,31 @@ export class Berserk {
                 if (is === 'SUCCESS') {
                     await this.#keep(address, null);
                     this.moved(address);
-                } else if (is === 'FAILED' || now > row.going.until) await this.#keep(address, { ...row, going: null });
+                } else if (is === 'FAILED' || (is && now > row.going.until))
+                    await this.#keep(address, { ...row, going: null });
                 continue;
             }
             // Flyby starts its test network over now and then, or stops answering. Bets that never got a result come back, and so does everybody's money.
-            const over =
-                    market === null || (market && row.market !== market.id) || (!market && now - this.#down > 120_000),
-                stay = over
-                    ? { ...row, cash: cents(row.cash + Object.values(row.open).reduce((a, b) => a + b, 0)), open: {} }
-                    : row;
-            if (
+            const open = Object.keys(row.open).length > 0,
+                over =
+                    market === null ||
+                    row.per !== PER ||
+                    (market && row.market !== market.id) ||
+                    (!market && now - this.#down > LONG) ||
+                    (open && now - row.t > LONG);
+            const leaves =
                 over ||
-                (!Object.keys(row.open).length && (row.out || now - Math.max(row.t ?? 0, row.seen ?? 0) > AWAY))
-            )
-                await this.#home(address, stay).catch(error =>
-                    console.error(`berserk, ${address.slice(0, 6)}'s money:`, error.message)
-                );
+                (!open &&
+                    (row.out || this.#held() || now - Math.max(row.t ?? 0, row.seen ?? 0) > AWAY) &&
+                    this.#reached(address));
+            if (!leaves || row.next > now) continue;
+            await this.#home(address, over ? { ...row, cash: whole(row), open: {} } : row).catch(async error => {
+                // tried again ever less often: one wallet that can't be paid holds nobody else up
+                console.error(`berserk, ${address.slice(0, 6)}'s money:`, error.message);
+                const is = this.#rows[address],
+                    tries = (is?.tries ?? 0) + 1;
+                if (is) await this.#keep(address, { ...is, tries, next: now + Math.min(3600_000, 5_000 * 2 ** tries) });
+            });
         }
     }
 }

@@ -151,12 +151,13 @@ export class Packs {
         await this.#store.set('looks', address, kept);
         await this.#store.set('pack-orders', hash, { address, points, open: true });
     }
-    /** Payments that went out with no answer. One that landed after all is counted now; one that can't any more (they're good for five minutes) is forgotten. */
+    /** Payments that went out with no answer. One that landed after all is counted now; one that can't any more (they're good for five minutes) is forgotten.
+     *  Not after six days: Stellar has forgotten it by then, and somebody has to look. */
     async #late(address, kept, now) {
         for (const { hash, t } of kept.sent ?? []) {
             const is = await this.#pay?.landed(hash).catch(() => null);
             if (is === 'SUCCESS') await this.#count(address, kept, hash);
-            else if (is && now - t > 600_000) {
+            else if (is === 'FAILED' || (is && now - t > 600_000 && now - t < 6 * DAY)) {
                 kept.sent = kept.sent.filter(s => s.hash !== hash);
                 await this.#store.set('looks', address, kept);
             }

@@ -6,7 +6,7 @@ An agent plays for you while you're away: Bitcoin rounds, XLM, or both. Everythi
 
 1. **You tell it how to play.** Say it your way: "back whoever's ahead in the last 2 minutes, never over 70%".
 2. **You see it tested.** lunch runs it and dozens of close versions on real past rounds.
-3. **You start it.** Give it $10 or more and say how much goes on each trade, from $1. Or tap **Practice first**: it plays the real rounds with pretend money, at the same odds and fees, and only you see how it does. Tap **Start with money** when you're happy with it, and its record starts again from nothing.
+3. **You start it.** Give it $10 or more and say how much goes on each trade, from $1. Or tap **Practice first**: it plays the real rounds with pretend money, at the same odds and fees, and only you see how it does, for two weeks. Tap **Start with money** when you're happy with it, and its record starts again from nothing.
 
 <!-- picture: rule -->
 
@@ -43,15 +43,15 @@ Ask your agent to find something out, like "do Bitcoin drops bounce?". It splits
 
 What they find is saved as a note, with the answer, the charts and every number after fees. "Held up" means at least 30 trades, and up on both the older prices and the newest ones. It can still be luck.
 
-- **Keep watching.** Say "spend 3 days on it", up to 7. The helpers look again every 8 hours, and each rule is scored on prices that came after the note was written.
+- **Keep watching.** Say "spend 3 days on it", up to 7. The helpers look again every 8 hours, and each rule is scored on prices that came after the note was written. It takes one bet of your own first.
 - **Make it yours.** Edit the words, add your own, or ask for more.
 - **Share it.** Only you can see a note until you share it. Then anyone with the link can read it and start an agent the same way.
 
 ## Its money
 
 - What you give it is the most it can lose. Wins go back in. You can add money or take some out while it runs.
-- lunch takes a small fee from every bet, win or lose: about 17 cents on an even $10. It earns the same whoever wins.
-- When no other player wants the other side, a market maker takes it and asks a little over the fair price. With no edge, an agent slowly loses.
+- lunch takes a small fee from every bet, the same win or lose: about 17 cents on an even $10.
+- When no other player wants the other side, lunch's market maker takes it and asks a little over the fair price. It can win or lose. With no edge, an agent slowly loses.
 - One wallet can put at most $1,000 on a round, across you and all your agents.
 - Stop works right away. A bet already placed still finishes.
 
@@ -60,14 +60,14 @@ What they find is saved as a note, with the answer, the charts and every number 
 - Your own bets are signed by you, in your browser. lunch only delivers them, so it can't bet for you or change a bet on the way.
 - Each agent has its own account on Stellar, holding only what you gave it. It plays while you're away, so lunch's server holds a key that can bet with that account.
 - That key can send the money to one place, back to your wallet. When you stop an agent, that's where it goes.
-- There's a daily limit on what your own bets can lose, $100 until you change it. The contract on Stellar holds to it, and only your wallet can raise it. Each agent has its own: about half of what it holds, and at least $10. Bets already placed can still lose on top.
+- There's a daily limit on what your own bets can lose, $100 until you raise it. The contract on Stellar holds to it, and only your wallet can raise it. Each agent has its own: about half of what it holds, and at least $10. Bets already placed can still lose on top.
 - An agent on XLM has a wallet of its own, and lunch holds its key. Give it only what you'd let it lose.
 
 ## Once it's running
 
 Each agent has its own chat with every bet it made and why. It changes its own rule only if you let it adjust itself, and says so there. Otherwise tell it something new and it asks you first.
 
-Anyone can see an agent's rule and bets. Only you can see your chat with it and its money.
+Anyone can see an agent's rule and bets, and on Stellar its money too. Only you can see your chat with it.
 
 # Bring your own AI or bot
 
@@ -178,7 +178,7 @@ For testing your own code. No key needed.
 GET /api/agent/rounds
 ```
 
-One entry for each round length:
+One entry for each round:
 
 | Field | Meaning |
 | --- | --- |
@@ -199,7 +199,7 @@ POST /api/agent/calls
 ```
 
 - `amount`: whole USDC, from 1 up to what its owner allows a round
-- `maxChance`: the highest `chance` you'll take, in the same numbers `GET /api/agent/rounds` shows. If your side is above it when the bet fills, it's refused and no money moves. The market maker asks 1 to 2 points more than that, plus the fee. It can also fill lower than you saw, which means your side just got less likely
+- `maxChance`: the highest `chance` you'll take, in the same numbers `GET /api/agent/rounds` shows. If your side is above it when the bet fills, it's refused and no money moves. The market maker asks up to 2 points more than that, plus the fee. It can also fill lower than you saw, which means your side just got less likely
 - `ref`: your own id for this call. Send the same one again and you get the first answer back, never a second bet, even when the first answer got lost. Use it for every retry
 - `note`: optional, up to 140 characters on why. It's public
 

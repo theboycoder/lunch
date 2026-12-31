@@ -12,7 +12,7 @@ import { betArgs, meetArgs, upPrice, word } from './word.js';
 
 export const UNIT = 10_000_000; // USDC has 7 decimals on Stellar
 const TICKS = 1000; // prices are in tenths of a cent
-const VOID = 2 * 86_400; // a round nobody settled by then can be called at one half
+export const VOID = 2 * 86_400; // a round nobody settled by then can be called at one half
 
 // The contract's own refusals, in words a trader understands.
 const REFUSALS = {
@@ -308,6 +308,13 @@ export class Book extends Contract {
             ).result;
         }
         return Number(result);
+    }
+
+    /** A round that got no price in two days: anybody may call it off, and every share pays half. Nobody's money is ever stuck. */
+    async callOff(market, accounts) {
+        if ((await this.view('market', { id: BigInt(market) }))?.result == null)
+            await this.send('void', { market: BigInt(market) });
+        return this.settle(market, accounts, [Buffer.alloc(0), Buffer.alloc(0)]);
     }
 
     /** Pays the rent on the book's own code, so no trader ever gets that bill. Once a day is plenty. */

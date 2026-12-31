@@ -21,24 +21,10 @@ export const buyback = (exact, gap) => {
     return Math.max(1, Math.floor((chance - (Math.min(chance, BPS - chance) * gap) / BPS) / 10));
 };
 
-// Standard normal CDF (Abramowitz and Stegun 7.1.26, error under 1.5e-7).
-const normal = x => {
-    const z = Math.abs(x) / Math.SQRT2;
-    const t = 1 / (1 + 0.3275911 * z);
-    const erf =
-        1 -
-        ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
-            t *
-            Math.exp(-z * z);
-    return x >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
-};
-
 const LATE = 2; // seconds: our price is up to this old, so no round looks more certain than that
 export const EVEN = [BPS / 2, BPS / 2];
 
-/** How much BTC moves per square root of a second, from its last ten minutes and its last hour. Over 28 days of rounds (Dec
- *  2026) this mix, a tenth lower, cost backers of the favourite and of the long shot alike about the house's 2%. The larger
- *  of the two paid whoever always backed the favourite. */
+/** How much a coin moves per square root of a second: its last ten minutes and its last hour, half each, a tenth lower. fairChance is fitted to exactly this. */
 export const sigmaOf = (short, long) => (0.9 * Math.hypot(short ?? long, long ?? short)) / Math.SQRT2;
 
 const NEW_YORK = new Intl.DateTimeFormat('en-US', {
@@ -66,15 +52,12 @@ const within = (p, least) => {
     return [up, BPS - up];
 };
 
-// BTC's moves are mostly small with a few big ones, so close to the end a lead holds more often than a plain random walk says, and
-// far from it less. Fitted on two weeks of rounds, held on the two after (Dec 2026): without it, whoever was ahead at the last
-// minute was sold 3 points too cheap and whoever was behind that much too dear.
-const surer = left => 0.88 + 16 / Math.max(60, left);
-
-/** [up, down] in basis points, for a round that has started. exact: without the 5% floor, for what a share is worth. */
-export function fairChance(open, price, secondsLeft, sigma, exact = false) {
-    return within(
-        normal((surer(secondsLeft) * Math.log(price / open)) / (sigma * Math.sqrt(Math.max(0, secondsLeft) + LATE))),
-        exact ? 0 : MIN
-    );
+/** [up, down] in basis points, for a round that has started. A lead, counted in usual moves, becomes a chance on one curve, the same for both coins and every
+ *  length of round. It gets steeper as the round goes on: a lead just made is often lost again. Fitted on half a year of one minute prices of Bitcoin and HYPE
+ *  (July to December 2026): whoever is ahead wins as often as this says, to within a point over all of them and three for any one lead, and of 240 simple rules, for either side, the best made 2 cents on a dollar.
+ *  seconds: how long the round is. exact: without the 5% floor, for what a share is worth. */
+export function fairChance(open, price, left, sigma, seconds, exact = false) {
+    const lead = Math.log(price / open) / (sigma * Math.sqrt(Math.max(0, left) + LATE)),
+        steep = 1.45 + 0.35 * (1 - left / seconds);
+    return within(1 / (1 + Math.exp(-steep * Math.sign(lead) * Math.abs(lead) ** 0.9)), exact ? 0 : MIN);
 }

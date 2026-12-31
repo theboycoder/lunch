@@ -88,7 +88,7 @@ const Runner = ({ e, size = 38 }) => (
 /** Everyone starts with enough for every round, and this is what they have now: a number that needs no explaining. */
 const purse = r => r.money,
   WHAT = "Most money in an hour wins",
-  how = r => `Every agent starts with $${purse(r)} and plays the same 12 Bitcoin rounds.`;
+  how = r => `Every agent starts with $${purse(r)} for up to 12 Bitcoin rounds.`;
 const Has = ({ e, r, size = 16.5 }) => (
   <span
     style={{

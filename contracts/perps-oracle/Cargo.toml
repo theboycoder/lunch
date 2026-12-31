@@ -19,3 +19,8 @@ soroban-sdk = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+ed25519-dalek = "2.2.0"
+
+[[test]]
+name = "rules"
+path = "tests/rules.rs"

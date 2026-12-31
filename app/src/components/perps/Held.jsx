@@ -14,7 +14,7 @@ import { XLM_LOGO } from "../../constants/config";
 
 /** The two things you do with an open trade. No onAdd: just closing it, small, at the end of its row. bar: they're along the bottom of the page, in reach wherever you've scrolled to. */
 export function EndIt({ t, value, old, busy, mobile, onAdd, onClose, bar }) {
-  // Zenex holds a new trade for its first 35 seconds. Closing can be asked for right away: it goes through when that's over.
+  // Zenex holds a new trade for its first 30 seconds. Closing can be asked for right away: it goes through when that's over.
   const left = () => Math.max(0, Math.ceil(((t.free ?? 0) - Date.now()) / 1000)),
     [wait, setWait] = useState(left);
   useEffect(() => {
@@ -91,7 +91,7 @@ export function EndIt({ t, value, old, busy, mobile, onAdd, onClose, bar }) {
       </div>
       <Reveal show={closing && wait > 0}>
         <div style={{ paddingTop: 10, fontSize: 13.5, color: DIM, textAlign: "center" }}>
-          Zenex holds new trades for 35 seconds. You get the price then.
+          Zenex holds new trades for 30 seconds. You get the price then.
         </div>
       </Reveal>
     </>

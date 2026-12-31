@@ -15,6 +15,9 @@ export async function fetchHistory(sinceMs, coin = "BTC") {
   }
 }
 
+/** The middle of what a coin is bought and sold at right now, by coin. The engine gives it for one whose last trade can be old news, and its odds go by it. */
+export const middles = {};
+
 /** Calls onPrice(price, timeMs, coin) for every new price: one request brings every coin's. */
 export function subscribeToPriceFeed(onPrice, { pollMs = 500 } = {}) {
   let dead = false;
@@ -25,11 +28,12 @@ export function subscribeToPriceFeed(onPrice, { pollMs = 500 } = {}) {
     asking = true;
     try {
       const { price, timestamp, others } = await getPrice();
-      for (const [coin, [p, t]] of [["BTC", [price, timestamp]], ...Object.entries(others ?? {})])
-        if (!dead && !(t <= last[coin])) {
-          last[coin] = t;
-          onPrice(p, t, coin);
-        }
+      for (const [coin, [p, t, middle]] of [["BTC", [price, timestamp]], ...Object.entries(others ?? {})]) {
+        middles[coin] = middle;
+        if (dead || t <= last[coin]) continue;
+        last[coin] = t;
+        onPrice(p, t, coin);
+      }
     } catch {
       /* the next tick tries again */
     } finally {

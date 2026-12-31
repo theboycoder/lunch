@@ -281,9 +281,9 @@ export const rethink = (round, most) =>
     `I let you adjust yourself, and I'm away. Look at how your own trades went and at the market now, then decide: keep your ${round === 'xlm' ? 'XLM' : 'Bitcoin'} rule, or change it. Stay on ${round === 'xlm' ? `XLM, at ${most}x or less` : 'the same rounds'}. Change it when something is clearly not working: three or more losses in a row, being down a tenth or more of what you were given, or the market moving hard against the way you trade. Then really adjust: turn around, wait for a moment, or use less leverage.${round === 'xlm' ? ` When a trade is open you can manage it too: trade "exits" with a new win or stop in the rule moves them on it now, and your stop can only move nearer; trade "close" gets out now.` : ''} Keep it when it's working, or when it's only had a loss or two. Keeping it: change false. Changing it: say in one or two sentences what you changed and why. I read it when I'm back, so no questions and no buttons.`;
 
 // The most the AI may cost in a day, for everyone together. Over it the app reads typed ideas itself, as it does with no AI at all.
-// Known limit: counted in memory, so a restart starts the day over. Keep it in the store if lunch ever restarts more than once a day.
-const A_DAY = 1,
-    spent = { day: 0, dollars: 0, calls: 0 };
+export const A_DAY = 1;
+const spent = { day: 0, dollars: 0, calls: 0 };
+let kept = null;
 /** What one answer cost, in dollars: Haiku 5.5's prices for a million tokens, the instructions cheaper when they were read before. */
 export const costOf = ({
     input_tokens = 0,
@@ -300,8 +300,18 @@ export function bill(usage, now = Date.now()) {
     if (usage) {
         spent.dollars += costOf(usage);
         if (++spent.calls % 10 === 0) console.log(`AI today: $${spent.dollars.toFixed(3)} for ${spent.calls} answers`);
+        kept?.({ ...spent });
     }
     return spent.dollars;
+}
+/** Goes on with the bill of a server that was here before, so a restart doesn't start the day over. save: told what it is after every answer. */
+export function billGoesOn(was, save) {
+    bill();
+    if (was?.day === spent.day) {
+        spent.dollars += was.dollars;
+        spent.calls += was.calls;
+    }
+    kept = save;
 }
 
 let client;
@@ -478,7 +488,8 @@ export async function talk({ messages, facts, only }, writer = ask) {
         .trim()
         .slice(0, 300);
     if (study) return { reply, draft: null, money, traders: false, test: false, study, days: clamp(out.days, 0, 7) };
-    if (out.change === false) return { reply, draft: null, money, traders, test, trade, exits };
+    if (out.change === false || (out.round === 'xlm' && !out.xlm && own?.side))
+        return { reply, draft: null, money, traders, test, trade, exits }; // a change without a rule in it changes nothing
     const { error, ...draft } = settle(out, only);
     if (error) throw fail(502, "I couldn't turn that into a rule. Try saying it another way.");
     if (draft.round === 'xlm' && money?.most) draft.playbook.boost = Math.min(draft.playbook.boost, money.most);

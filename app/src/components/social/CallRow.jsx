@@ -51,11 +51,7 @@ function Detail({ c, crowd, mobile }) {
     ["Round", `${clock(c.open)} to ${clock(c.close)}`],
     c.market !== undefined && [
       "Other side",
-      c.players
-        ? c.size > c.makerSize
-          ? "Another player, then the market maker"
-          : "Another player"
-        : "A market maker",
+      c.players ? (c.size > c.makerSize ? "Another player, then lunch" : "Another player") : "Lunch's market maker",
     ],
     moved !== null && [
       coinOf(c.round).id,

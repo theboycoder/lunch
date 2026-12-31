@@ -1,7 +1,7 @@
 // An agent's XLM side. It either copies a real Zenex trader, doing what they do when they do it, in proportion, or plays its own
 // rule (../engine/perps.js), watching the live price, and does what its owner says at once. Each has its own testnet
 // wallet holding only what its owner gave it, so that's the most it can lose. The trader is read from Zenex's mainnet.
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { Keypair } from '@stellar/stellar-sdk';
 import { describePerp, position, readPerp, step as next, waiting } from '../engine/perps.js';
 import { BET_LEAST, HALF_LEAST, PURSE_LEAST } from '../engine/playbook.js';
@@ -60,7 +60,7 @@ export function plan({ seen, following, ratio, least = LEAST }, now, { price, ga
         else if (on && is.size > 0 && (is.margin - was.margin) * ratio >= LEAST)
             out.push({ do: 'top', way, margin: (is.margin - was.margin) * ratio });
     }
-    return out;
+    return out.sort((a, b) => (b.do === 'close') - (a.do === 'close')); // out first: what comes back pays for the next one
 }
 
 export class Copier {
@@ -164,8 +164,12 @@ export class Copier {
         const record = rule ? null : await this.#zenex.record(who);
         if (!rule && !record?.most) bad("They haven't finished a trade yet, so there's nothing to size a copy on");
         if (record && record.hold < this.#fast) bad('They trade too fast to copy');
-        const id = randomBytes(6).toString('hex'),
-            wallet = this.#key(id);
+        const all = await this.#all();
+        let id,
+            n = 0;
+        do id = createHmac('sha256', this.#secret).update(`copy of ${owner} ${n++}`).digest('hex').slice(0, 12);
+        while (all[id]); // from its owner and a count: a wallet that was paid just before the records were lost is found again
+        const wallet = this.#key(id);
         await this.#zenex.ready(wallet);
         const made = await this.#zenex.pay(owner, budget, wallet.publicKey());
         await this.#save({
@@ -623,7 +627,7 @@ export class Copier {
         };
     }
 
-    // Known limit: lunch looks at one after the other, and an order takes about 10 seconds. Several looks at once when more than a few run.
+    // Known limit: five at a time, and an order takes about 10 seconds, so about 30 can follow one trader in on time. More at once when more do.
     async tick() {
         if (this.#ticking > Date.now() - 180_000) return;
         this.#ticking = Date.now();
@@ -636,26 +640,32 @@ export class Copier {
                     c => ['on', 'stopping'].includes(c.state) && !(c.state === 'stopping' && c.next > Date.now())
                 ),
                 looked = new Map();
-            for (const { id } of on) {
-                if (this.#turns.has(id)) continue; // its owner is at it right now
-                await this.#alone(id, async () => {
-                    await this.#gone(id).catch(e => console.error(`copy ${id}:`, e.message));
-                    const copy = (await this.#all())[id];
-                    if (copy?.going) return;
-                    if (!copy || !['on', 'stopping'].includes(copy.state)) return;
-                    if (copy.rule && !copy.agent && Date.now() - copy.made > 600_000) copy.state = 'stopping'; // lunch stopped before its agent was made, so nobody could stop it: its money goes back
-                    try {
-                        copy.state === 'stopping'
-                            ? await this.#finish(copy)
-                            : copy.rule
-                              ? await this.#play(copy)
-                              : await this.#follow(copy, looked);
-                    } catch (e) {
-                        if (copy.state === 'stopping') await this.#later(copy, e);
-                        else console.error(`copy ${id}:`, e.message);
-                    }
-                });
-            }
+            const one = async ({ id }) => {
+                    if (this.#turns.has(id)) return; // its owner is at it right now
+                    await this.#alone(id, async () => {
+                        await this.#gone(id).catch(e => console.error(`copy ${id}:`, e.message));
+                        const copy = (await this.#all())[id];
+                        if (copy?.going) return;
+                        if (!copy || !['on', 'stopping'].includes(copy.state)) return;
+                        if (copy.rule && !copy.agent && Date.now() - copy.made > 600_000) copy.state = 'stopping'; // lunch stopped before its agent was made, so nobody could stop it: its money goes back
+                        try {
+                            copy.state === 'stopping'
+                                ? await this.#finish(copy)
+                                : copy.rule
+                                  ? await this.#play(copy)
+                                  : await this.#follow(copy, looked);
+                        } catch (e) {
+                            if (copy.state === 'stopping') await this.#later(copy, e);
+                            else console.error(`copy ${id}:`, e.message);
+                        }
+                    });
+                },
+                left = [...on];
+            await Promise.all(
+                Array.from({ length: 5 }, async () => {
+                    while (left.length) await one(left.shift());
+                })
+            ); // each has its own wallet, and saves take turns
         } finally {
             this.#ticking = 0;
         }
@@ -701,8 +711,8 @@ export class Copier {
     }
 
     async #follow(copy, looked) {
-        if (!looked.has(copy.who)) looked.set(copy.who, await this.#zenex.theirs(copy.who));
-        const now = looked.get(copy.who),
+        if (!looked.has(copy.who)) looked.set(copy.who, this.#zenex.theirs(copy.who)); // asked once for all who follow them
+        const now = await looked.get(copy.who),
             t = Date.now(),
             { price } = await this.#price(),
             key = this.#key(copy.id),

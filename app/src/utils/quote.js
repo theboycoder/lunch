@@ -86,16 +86,6 @@ export function worth(round, side, shares, chance = round?.chance) {
 const MIN = 500;
 export const FULL = BPS - MIN;
 
-// Standard normal CDF (Abramowitz and Stegun 7.1.26, error under 1.5e-7).
-const normal = x => {
-  const z = Math.abs(x) / Math.SQRT2;
-  const t = 1 / (1 + 0.3275911 * z);
-  const erf =
-    1 -
-    ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
-  return x >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
-};
-
 const LATE = 2; // seconds: our price is up to this old, so no round looks more certain than that
 export const EVEN = [BPS / 2, BPS / 2];
 
@@ -107,16 +97,12 @@ const within = (p, least) => {
   return [up, BPS - up];
 };
 
-// BTC's moves are mostly small with a few big ones, so close to the end a lead holds more often than a plain random walk says, and
-// far from it less. Fitted on real rounds in engine/fair.js.
-const surer = left => 0.88 + 16 / Math.max(60, left);
-
-/** [up, down] in basis points, for a round that has started. exact: without the 5% floor, for what a share is worth. */
-export function fairChance(open, price, secondsLeft, sigma, exact = false) {
-  return within(
-    normal((surer(secondsLeft) * Math.log(price / open)) / (sigma * Math.sqrt(Math.max(0, secondsLeft) + LATE))),
-    exact ? 0 : MIN,
-  );
+/** [up, down] in basis points, for a round that has started: how it was fitted is in engine/fair.js. seconds: how long the round is. exact: without the 5% floor,
+ *  for what a share is worth. */
+export function fairChance(open, price, left, sigma, seconds, exact = false) {
+  const lead = Math.log(price / open) / (sigma * Math.sqrt(Math.max(0, left) + LATE)),
+    steep = 1.45 + 0.35 * (1 - left / seconds);
+  return within(1 / (1 + Math.exp(-steep * Math.sign(lead) * Math.abs(lead) ** 0.9)), exact ? 0 : MIN);
 }
 
 /** What calls on one round add up to: what they make you if it ends Up, and if it ends Down. */

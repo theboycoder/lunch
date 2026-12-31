@@ -19,6 +19,8 @@ export class SqliteStore extends Store {
     constructor(path) {
         super();
         const database = new DatabaseSync(path);
+        // Another program copies this file while the engine runs. This way neither stops the other, and a write waits its turn: failing here can forget a bet that's already paid for.
+        database.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000');
         database.exec(`CREATE TABLE IF NOT EXISTS entries (
             name TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (name, key)
         ) WITHOUT ROWID`);

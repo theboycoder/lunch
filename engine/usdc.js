@@ -75,11 +75,12 @@ export class Tap {
         return this.#keypair.publicKey();
     }
 
-    give(to) {
+    /** amount: more than anybody else gets, for lunch's own bank. */
+    give(to, amount = this.#amount) {
         if (!this.#asked.has(to))
             this.#asked.set(
                 to,
-                this.#give(to).finally(() => this.#asked.delete(to))
+                this.#give(to, amount).finally(() => this.#asked.delete(to))
             );
         return this.#asked.get(to);
     }
@@ -137,7 +138,7 @@ export class Tap {
             await this.#store.set('starter', to, { amount: last.amount, time: last.time, txHash: hash, first: true });
     }
 
-    async #give(to) {
+    async #give(to, amount) {
         let last = await this.#store.get('starter', to);
         if (last?.first && last.txHash) {
             await this.#store.set('starter', to, { amount: last.amount, time: last.time, txHash: last.txHash });
@@ -159,7 +160,7 @@ export class Tap {
                 };
             else last = null;
         }
-        if (last?.amount === this.#amount && Date.now() - last.time < 86_400_000) {
+        if (last?.amount === amount && Date.now() - last.time < 86_400_000) {
             return {
                 success: false,
                 reason: 'already_given',
@@ -170,7 +171,7 @@ export class Tap {
             return { success: false, reason: 'trustline_required', error: 'Add testnet USDC in your wallet first.' };
         }
         return new Promise(done => {
-            this.#waiting.push({ to, last, done });
+            this.#waiting.push({ to, amount, last, done });
             this.#pay();
         });
     }
@@ -189,10 +190,8 @@ export class Tap {
         try {
             const tx = list
                 .reduce(
-                    (all, { to }) =>
-                        all.addOperation(
-                            Operation.payment({ destination: to, asset: USDC, amount: String(this.#amount) })
-                        ),
+                    (all, { to, amount }) =>
+                        all.addOperation(Operation.payment({ destination: to, asset: USDC, amount: String(amount) })),
                     new TransactionBuilder(await this.#ledger.account(this.address), {
                         fee: BID,
                         networkPassphrase: Networks.TESTNET
@@ -201,12 +200,12 @@ export class Tap {
                 .setTimeout(60)
                 .build();
             tx.sign(this.#keypair);
-            for (const { to } of list) await note(to, { amount: this.#amount, time, sending: codeOf(tx) }); // before it goes, so one with no answer is never paid twice
+            for (const { to, amount } of list) await note(to, { amount, time, sending: codeOf(tx) }); // before it goes, so one with no answer is never paid twice
             const sent = await this.#ledger.send(tx);
             if (!sent.failed) {
-                for (const { to, done } of list) {
-                    await note(to, { amount: this.#amount, time, txHash: sent.hash });
-                    done({ success: true, amount: this.#amount, txHash: sent.hash, source: 'lunch' });
+                for (const { to, amount, done } of list) {
+                    await note(to, { amount, time, txHash: sent.hash });
+                    done({ success: true, amount, txHash: sent.hash, source: 'lunch' });
                 }
                 return;
             }
@@ -452,13 +451,13 @@ export async function submit(server, tx, tries = 12, gap = 1500) {
             return is
                 ? { hash: sent }
                 : is === null
-                  ? { error: UNSURE }
+                  ? { error: UNSURE, unsure: true }
                   : { error: 'Stellar refused it. Nothing was spent, try again.' }; // refused because it's already in: sent twice, done once
         }
         if (status !== 'TRY_AGAIN_LATER') return { hash };
         await new Promise(resolve => setTimeout(resolve, gap));
         if (await landed()) return { hash: sent };
-        if (!--tries) return { error: UNSURE };
+        if (!--tries) return { error: UNSURE, unsure: true };
     }
 }
 

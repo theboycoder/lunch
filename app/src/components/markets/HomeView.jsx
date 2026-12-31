@@ -605,7 +605,7 @@ export default function HomeView({
         onChat={agents ? onAgents : undefined}
       />
       <Feed me={me} onMe={onMe} login={login} onAll={onTraders} onOpen={onWho} />
-      <div style={{ fontSize: 12, color: MUTED, margin: "14px 4px 0" }}>Prices from Coinbase. Testnet USDC.</div>
+      <div style={{ fontSize: 12, color: MUTED, margin: "14px 4px 0" }}>Round prices from Coinbase. Testnet USDC.</div>
       <AnimatePresence>
         {day && (
           <CheckIn

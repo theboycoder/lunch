@@ -97,7 +97,7 @@ export function scenes({ points, marks, seconds, stop }) {
                 v,
                 left,
                 moved: ((v - start) / start) * 1e4,
-                chance: fairChance(start, v, left, s * opening(open + at, close)),
+                chance: fairChance(start, v, left, s * opening(open + at, close), seconds),
                 trend
             });
         }

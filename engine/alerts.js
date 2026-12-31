@@ -188,7 +188,8 @@ export class Alerts {
             const live = all.filter(a => !a.fired && t - a.made <= KEEP);
             if (!live.length) return;
             for (const coin of new Set(live.map(a => a.coin))) now[coin] = await this.#price(coin);
-            const bars = live.some(a => a.hours) ? await this.#bars() : [];
+            let bars = live.some(a => a.hours) ? await this.#bars() : [];
+            if (bars.at(-1)?.t * 1000 < t - 3 * 3_600_000) bars = []; // prices that stopped say nothing about the last hour
             for (const a of live) {
                 const hit = now[a.coin] && hitOf(a, now[a.coin], bars);
                 if (!hit || !(await this.#all()).has(a.id)) continue;

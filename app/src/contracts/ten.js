@@ -1,4 +1,4 @@
-// Berserk's bets: Flyby's ten second market, on the engine of Project Thruput. Each dollar is one of its free test XLM there, and the key is one lunch made for this
+// Berserk's bets: Flyby's ten second market, on the engine of Project Thruput. Every PER dollars are one of its free test XLM there, and the key is one lunch made for this
 // player and nothing else. Their USDC never comes here: the engine reads the same results and keeps count (engine/berserk.js).
 // predict.js is that market's interface, from github.com/FlybyNetwork/flyby, under the Apache License 2.0.
 import { engineAddress, gas, openFlyby, run, TOKEN } from "@flyby/sdk";
@@ -6,6 +6,7 @@ import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { DefaultWallet } from "@thruputchain/client/contracts";
 import { Predict, predict } from "../../../engine/predict.js";
+import { PER } from "../../../engine/stakes.js";
 
 const SESSION = "https://session.flyby.network",
   MARKET = "https://predict.flyby.network/app.json",
@@ -13,21 +14,22 @@ const SESSION = "https://session.flyby.network",
   SILENT = 1500;
 const { PriceEvent } = flyby_engine.v0_1,
   { BetEvent, SettleEvent } = predict.v0_1;
-export const STAKE = 5,
-  AT_ONCE = 5; // dollars a tap, and how many can run together
+const ENOUGH = 100; // XLM in hand: five of the biggest bets
 const xlm = n => Number(n) / Number(TOKEN),
-  usd = n => Number(n) / 1e8;
+  usd = n => Number(n) / 1e8,
+  dollars = n => Math.round(xlm(n) * PER * 100) / 100;
 const betOf = b => ({
   id: String(b.id),
   up: b.up,
+  bet: dollars(b.stake),
   from: b.start ? usd(b.start) : null,
   since: Number(b.since),
   ends: Number(b.ends),
 });
 
 /** Opens it. seed: the player's key, or nothing to only watch the price. onPrices(points): the last half minute, { t, v }. onOpen(bets): the ones running. onBet(bet): a new one, and
- *  again once it has its start price. onOver({ ...bet, to, paid }). */
-export async function openTen({ seed, onPrices, onOpen, onBet, onOver }) {
+ *  again once it has its start price. onOver({ ...bet, to, paid }), in dollars. onLive(bets): the latest from everybody on this market, newest first, in Flyby's XLM. */
+export async function openTen({ seed, onPrices, onOpen, onBet, onOver, onLive }) {
   const [market, fly] = await Promise.all([fetch(MARKET).then(r => r.json()), openFlyby(SESSION)]);
   if (fly.status.hub !== market.hub) throw new Error("Their market is on another session");
   const wallet = seed && fly.wallet(Uint8Array.from(seed.match(/../g), h => parseInt(h, 16))),
@@ -39,7 +41,45 @@ export async function openTen({ seed, onPrices, onOpen, onBet, onOver }) {
   let points = [],
     ahead = 0,
     over = new Set(),
-    stopped = false;
+    stopped = false,
+    live = new Map();
+  const heard = e => {
+      const b = BetEvent.decode(e),
+        it = b ?? SettleEvent.decode(e);
+      if (!it) return false;
+      const f = it.fields.bet,
+        id = String(f.id),
+        was = live.get(id);
+      if (!was?.over)
+        live.set(id, {
+          id,
+          who: toBase58(it.topics.player),
+          up: f.up,
+          stake: xlm(f.stake),
+          since: Number(f.since),
+          ends: Number(f.ends),
+          ...(!b && { over: true, paid: xlm(it.fields.paid) }),
+        });
+      return true;
+    },
+    tell = () => {
+      const all = [...live.values()].sort((a, b) => b.since - a.since).slice(0, 80);
+      live = new Map(all.map(b => [b.id, b]));
+      if (!stopped) onLive(all);
+    };
+  fly.client
+    .getEvents({
+      filters: [BetEvent, SettleEvent].map(kind => kind.filter({ addresses: [at] })),
+      limit: 100,
+      start: { order: "descending", anchor: { kind: "atEnd" } },
+    })
+    .then(
+      ({ events }) => {
+        events.forEach(({ event }) => heard(event));
+        tell();
+      },
+      () => {},
+    );
   // The half minute before the page listened: the middle of each second, as the feed kept it.
   const before = async now => {
     const s = Math.floor(now / 1000),
@@ -64,7 +104,8 @@ export async function openTen({ seed, onPrices, onOpen, onBet, onOver }) {
       if (!stopped) onOpen(now.bets.filter(b => !over.has(String(b.id))).map(betOf));
     },
     take: events => {
-      let ours = false;
+      let ours = false,
+        any = false;
       for (const e of events) {
         const quote = PriceEvent.decode(e),
           placed = !quote && BetEvent.decode(e),
@@ -80,6 +121,7 @@ export async function openTen({ seed, onPrices, onOpen, onBet, onOver }) {
           points = [...points.filter(p => p.t > t - LOOK), { t, v }];
           continue;
         }
+        any = heard(e) || any;
         if (placed && mine(placed.topics.player)) {
           ours = true;
           stopped || onBet(betOf(placed.fields.bet));
@@ -89,15 +131,16 @@ export async function openTen({ seed, onPrices, onOpen, onBet, onOver }) {
           const b = betOf(done.fields.bet);
           if (over.has(b.id)) continue;
           over.add(b.id);
-          stopped || onOver({ ...b, to: usd(done.fields.end), paid: xlm(done.fields.paid) });
+          stopped || onOver({ ...b, to: usd(done.fields.end), paid: dollars(done.fields.paid) });
         }
       }
+      if (any) tell();
       if (points.length && !stopped) onPrices(points);
       return ours;
     },
   });
   const fill = async () => {
-    if (!me || xlm(await fly.balance(token, me)) >= STAKE * AT_ONCE) return;
+    if (!me || xlm(await fly.balance(token, me)) >= ENOUGH) return;
     await fly.faucet(me, undefined, 6, 100);
     await fly.approve(wallet, token, at, 100_000n * TOKEN);
   };
@@ -112,13 +155,17 @@ export async function openTen({ seed, onPrices, onOpen, onBet, onOver }) {
     },
     ahead: () => ahead,
     quiet: () => (points.length ? Date.now() + ahead - points.at(-1).t : null), // how long since a price
-    bet: up => (last = last.catch(() => {}).then(() => place(up))),
+    bet: (up, dollars) => (last = last.catch(() => {}).then(() => place(up, dollars))),
   };
   /** Gives back how long it took, in ms: from the tap being sent to the network's answer. */
-  async function place(up) {
+  async function place(up, dollars) {
     const { bet } = Predict.v0_1,
       sent = performance.now(),
-      { receipt } = await run(wallet, bet.invocation(at, gas(), { up, amount: BigInt(STAKE) * TOKEN }), bet),
+      { receipt } = await run(
+        wallet,
+        bet.invocation(at, gas(), { up, amount: BigInt(Math.round((dollars / PER) * Number(TOKEN))) }),
+        bet,
+      ),
       b = betOf(bet.decodeReturn(DefaultWallet.v0_1.execute.decodeReceipt(receipt).value[0]));
     const took = Math.max(1, Math.round(performance.now() - sent));
     if (!over.has(b.id)) onBet(b);

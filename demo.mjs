@@ -47,7 +47,7 @@ if (
     statSync('app/dist/index.html').mtimeMs < Math.max(newest('app/src'), statSync('deployment.json').mtimeMs)
 ) {
     console.log('Building the app');
-    must(run('npm', ['run', 'build', '--prefix', 'app', '--silent']), 'Building the app');
+    must(run('npm', ['run', 'build', '--prefix', 'app', '--silent', '--', '--logLevel', 'warn']), 'Building the app');
 }
 console.log(`\nBook ${JSON.parse(readFileSync('deployment.json', 'utf8')).book} on Stellar testnet`);
 run(process.execPath, ['--no-warnings', 'engine/start.js']);

@@ -186,7 +186,13 @@ function sawOf(rule, bars, at, way) {
 }
 /** The one way a rule goes, as 'long' or 'short', or null when it goes both. */
 export const wayOf = rule => rule?.only ?? (always(rule ?? {}) > 0 ? 'long' : always(rule ?? {}) < 0 ? 'short' : null);
-/** "Open it", "short it now": told to be in an XLM trade right now, as 'long' or 'short', or null. side: the way to go when they don't say. */
+/** "Open it", "short it now": told to be in an XLM trade right now, as 'long' or 'short', or null. side: the way to go when they don't say.
+ *  An order is the whole message: with any other word in it ("my friend told me to open a long") the AI reads it. */
+const ORDER = new Set(
+    "ok okay yes yeah yep sure no now just pls please and then go bro man hey rn asap right away already immediately it one this a an the my new up in into on me for to xlm trade position open place enter get put start take make give do lets let's long short".split(
+        ' '
+    )
+);
 export function orderIn(text, side = null) {
     const t = text
         .toLowerCase()
@@ -195,9 +201,10 @@ export function orderIn(text, side = null) {
         .replace(/\s+/g, ' ')
         .trim();
     if (
-        /\?$|\b(don'?t|dont|not|never|stop|close|why|how|when|if|once|until|unless|is|are|was|did|what|should|shall|would|could|think|every|always)\b/.test(
+        /\?$|\b(don'?t|dont|not|never|stop|close|why|how|when|if|once|until|unless|is|are|was|did|what|should|shall|would|could|think|every|always|(?:the|my|this|that|no) open)\b/.test(
             t
-        )
+        ) ||
+        !t.split(/[ .]+/).every(word => !word || ORDER.has(word))
     )
         return null;
     const said = new Set(t.match(/\b(long|short)\b/g)),
@@ -243,8 +250,9 @@ export function waiting(rule, bars, price, { now = Date.now(), after = 0, held =
     return `Waiting for ${waitsFor(rule)}. It's ${Math.abs(moved) < 0.05 ? '' : moved < 0 ? '-' : '+'}${Math.abs(moved).toFixed(1)}% now`;
 }
 
-/** "Close it", "get out now": told to get out of what's open. */
+/** "Close it", "get out now": told to get out of what's open. With a question mark anywhere, of any keyboard, it's asked and not told, and with a number it isn't all of it. */
 export const closeIn = text =>
+    !/[?\uFF1F\u061F\d]/.test(text) &&
     /^((ok|okay|yes|yeah|yep|just|pls|please|and|then|now|go|bro|man) )*(close|exit|sell|get out|cash out)( (it|now|the|my|your|this|that|of|trade|position|long|short|xlm|rn|asap|right|away|already|please|pls|bro|man))*$/.test(
         text
             .toLowerCase()
@@ -252,6 +260,21 @@ export const closeIn = text =>
             .replace(/\s+/g, ' ')
             .trim()
     );
+/** What it can't do with what's open, in words: close a part of it, or a side it isn't on. Null when nobody asked for that. */
+export function cantClose(text, open) {
+    const named = /\b(?:close|exit|sell|out of)\b (?:(?:out|of|the|my|your|this|that|open) )*(long|short)\b/i
+        .exec(text)?.[1]
+        .toLowerCase();
+    if (
+        /\b(?:close|sell|exit|cash out|take out|get out of)\b (?:(?:me|out|of|about|around|only|just|like|maybe|the|my|your|it|this|that|trade|position|by) )*(?:half|some|part|most|(?:an?|one|two|three) (?:half|quarters?|thirds?|part|bit|little|piece)|\$?(?!100 ?%|0[.,])\d+(?:[.,]\d+)?(?!\d|[.,]\d| ?(?:min|sec|hour|day|x\b|h\b|m\b|s\b)))|\btake (?:half|some|an? (?:half|quarter|third|bit)|\d+ ?%) (?:of (?:it|that) )?(?:off|out)\b|\bcut (?:it|this|that|the trade|my \w+) (?:in|by) (?:half|\d+ ?%)|\b(?:trim|scale out)\b|\breduce (?:it|this|that|the trade|my (?:trade|position|long|short))\b/i.test(
+            text
+        )
+    )
+        return 'I can only close all of it, not a part. Say "close it" and I do.';
+    return named && !open.some(p => sideName(p.way) === named)
+        ? `I'm ${Named(sideName(open[0].way))}, not ${Named(named)}. Say "close it" and I get out.`
+        : null;
+}
 /** Small talk, whatever the AI made of it: "thanks, nice work today", "tell me about shorts", "my friend says it goes up". Anything that might be an order isn't. */
 export const smallTalk = text =>
     /\b(thanks|thank you|thx|ty|nice|good (job|work)|well done|tell me|explain|about|says?|said|heard)\b/i.test(text) &&
@@ -260,7 +283,7 @@ export const smallTalk = text =>
     );
 /** Told NOT to do something about a trade: "don't close it", "I'd never go long here". */
 export const notNow = text =>
-    /\b(don'?t|do not|never|no need to|won'?t|not going to|rather not|instead of)\b[^,.;!?]{0,40}\b(clos(e|ing)|open(ing)?|long(ing)?|short(ing)?|sell(ing)?|buy(ing)?|exit|get out|enter|trade|trading|bet|move|touch)\b/i.test(
+    /\b(don'?t|do not|never|no need to|won'?t|(?:should|would|could|did)n'?t|not going to|rather not|instead of)\b[^,.;!?]{0,40}\b(clos(e|ing)|open(ing)?|long(ing)?|short(ing)?|sell(ing)?|buy(ing)?|exit|get out|enter|trade|trading|bet|move|touch)\b/i.test(
         text.replace(/[\u2018\u2019]/g, "'")
     );
 
@@ -277,7 +300,7 @@ export function tells(text) {
     if (
         /\?\W*$/.test(t) &&
         !new RegExp(
-            `^\\W*((ok|okay|yo|hey|so|and|please|pls|bro|man|now|just)\\W+)*(((can|could|will|would) (you|u|ya))|${does})\\b`
+            `^\\W*((ok|okay|yo|hey|so|and|please|pls|bro|man|now|just)\\W+)*(can|could|will|would) (you|u|ya)\\b`
         ).test(t)
     )
         return false;

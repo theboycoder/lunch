@@ -529,7 +529,9 @@ export default function PerpsView({
               <b style={{ display: "block", fontSize: 16, fontWeight: 650, letterSpacing: "-0.01em" }}>
                 {sideOf(w.way)} at {at(w.at)}
               </b>
-              <span style={{ color: DIM }}>{money(w.margin)} held until then</span>
+              <span style={{ color: DIM }}>
+                {w.refused ? "No room for it yet, still trying" : `${money(w.margin)} held until then`}
+              </span>
             </span>
             <button
               disabled={!!busy}

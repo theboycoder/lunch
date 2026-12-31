@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import { extname, join } from 'path';
 import * as S from '@stellar/stellar-sdk';
 import { Refusal } from './refusal.js';
-import { claude, clockIn, fail, readTalk, rethink, talk } from './writer.js';
+import { A_DAY, bill, billGoesOn, claude, clockIn, fail, readTalk, rethink, talk } from './writer.js';
 import { lookOf, refuse, offensive, reservedText } from './names.js';
 import { buyback, FULL, gapOf, opening } from './fair.js';
 
@@ -29,7 +29,7 @@ const unpriced = round =>
         ? 'this round just started. Try again in a second'
         : 'the price feed is not ready, try again in a moment';
 const decidedWords = side => `this round is all but decided, so ${side} can't be called. Try the next round.`;
-import { closeIn, notNow, orderIn, readPerp, smallTalk, tells, wayOf } from './perps.js';
+import { cantClose, closeIn, notNow, orderIn, readPerp, smallTalk, tells, wayOf } from './perps.js';
 import { madeUp, statsOf } from './stats.js';
 import { BET_LEAST, dayLimit, describe, HALF_LEAST, look, PURSE_LEAST, readPlaybook, restLeft } from './playbook.js';
 import { paced, seen } from './quiet.js';
@@ -49,7 +49,7 @@ import { AGENT_ROUNDS, ASSET, coinOf, EARLY, nameOf, pathOf, ROUNDS } from './ro
 import { Coin } from './coin.js';
 import { MARK } from './live.js';
 import { agentTx, DAILY, keyTx, limitTx, lunchTx, readCode, submitSigned, trustlineTx, usdcOf } from './usdc.js';
-import { covers, FEE, feeOn, UNIT, refusal, terms } from './book.js';
+import { covers, FEE, feeOn, UNIT, refusal, terms, VOID } from './book.js';
 import { readWord, saleSpend, upPrice } from './word.js';
 
 const SIDES = ['Up', 'Down'];
@@ -79,7 +79,9 @@ const READS = 3000,
     WRITES = 400,
     SIMS = 60,
     TALKS = 500,
-    EACH = 150; // TALKS: typed messages a day, for everyone together, and EACH: for one wallet
+    EACH = 150,
+    NEW = 40,
+    RUNNERS = 10; // TALKS: typed messages a day, for everyone together, EACH: for one wallet, NEW: for everybody in one place who never played. RUNNERS: wallets from one place in the hourly runs
 // Whoever holds one IPv6 address usually holds the 2^64 around it, so those count as one.
 export const netOf = ip => {
     if (!ip?.includes(':') || ip.includes('.')) return ip;
@@ -155,7 +157,8 @@ const NAMING = 'agent name: 2 to 32 letters, numbers, spaces, . or -, nothing of
 const goodName = name =>
     typeof name === 'string' && /^[\w .-]{2,32}$/.test(name) && !offensive(name) && !reservedText(name);
 const STALE = 'lunch was updated. Reload the page and try again';
-const cents = n => Math.round(n * 100) / 100;
+const cents = n => Math.round(n * 100) / 100,
+    floored = n => Math.floor(n * 100 + 1e-5) / 100; // floored: what somebody can use, never a cent more than is there, or all of it would be refused
 /** A call with one more part of it bought. accounts: who sold it, when that isn't the market maker. mm: what the market maker got for it. */
 const plus = (call, { size, cost, chance, accounts, ...more }) => {
     const all = call.size + size,
@@ -177,6 +180,7 @@ const plus = (call, { size, cost, chance, accounts, ...more }) => {
 };
 // Bought far under lunch's own odds: from a second wallet of theirs, most likely. It's their money, but it says nothing about how well they play.
 const arranged = call => call.fair - call.chance > 1000;
+const PRACTICE = { all: 300, new: 9 }; // agents that may practice at once, and how many a day from one place by wallets that never bet
 const closesOf = xlm =>
     (xlm?.log ?? [])
         .filter(l => l.do === 'close' && typeof l.profit === 'number')
@@ -255,6 +259,10 @@ export class Hunch {
     #agentGap;
     #writer;
     #writes = new Map();
+    #practiced = new Map();
+    #entered = new Map();
+    #sweeping = null; // the order that's being taken off right now, because its round stopped taking bets
+    #since = Date.now(); // when this start of lunch began
     #run = randomBytes(6).toString('hex'); // this start of lunch, so a trade can tell whether whoever sent it is still here
     #near = new Map(); // agents that look like they've reached a limit: id -> { done, t }
     #off;
@@ -378,10 +386,7 @@ export class Hunch {
             store,
             pay: packs?.pay,
             to: packs?.to,
-            played: async address =>
-                (await this.#calls(c => c.account === address)).length > 0 ||
-                (await this.#perps?.past(address))?.length > 0 ||
-                (await this.#perps?.mine(address))?.open?.length > 0,
+            played: address => this.#plays(address),
             did: (address, since) => this.#didSince(address, since)
         });
         this.#notes = new Notes({
@@ -543,20 +548,23 @@ export class Hunch {
                 matched,
                 given,
                 trading,
-                aside
+                aside,
+                playing
             ] = await Promise.all([
                 this.usdc(address),
                 this.#held(address),
                 this.#matched(address),
                 this.#store.get('starter', address),
                 this.#trading(address),
-                this.#store.get('agents-cash', address)
+                this.#store.get('agents-cash', address),
+                this.#berserk?.of(address) ?? 0
             ]);
-            const lunch = cents(Math.max(0, there - onWay)),
-                left = cents(Math.max(0, room - onWay));
+            const free = Math.max(0, there - onWay),
+                lunch = floored(free),
+                left = floored(Math.max(0, room - onWay));
             // cash: everything they can use now, wherever it is. pot: the part of it they set aside for agents, so it isn't in cash.
             // agents: the pot, and what theirs have in accounts of their own, on both markets.
-            const mine = Math.max(0, Math.floor((Number(usdc ?? 0) + lunch + old - matched) * 100) / 100),
+            const mine = floored(Math.max(0, Number(usdc ?? 0) + free + old - matched)),
                 pot = Math.min(mine, aside ?? 0);
             return {
                 address,
@@ -574,7 +582,8 @@ export class Hunch {
                 riding,
                 agents: Math.round((held + riding + trading + pot) * 100) / 100,
                 pot,
-                cash: cents(mine - pot),
+                cash: cents(mine - pot + playing),
+                berserk: playing /* the part of it that's in a game now */,
                 balance: lunch,
                 rank: null,
                 free: given && !given.sending ? given.time + 86_400_000 : 0
@@ -585,14 +594,16 @@ export class Hunch {
 
     /** When someone and their agents traded since then (ms), and whether they're in the Lunch run: what earns points. Real bets only: pretend ones earn nothing. */
     async #didSince(address, since) {
-        const [bets, past, run, xlm] = await Promise.all([
+        const [bets, past, run, xlm, ten] = await Promise.all([
             this.#calls(c => c.account === address && c.time >= since),
             this.#perps?.past(address).catch(() => []) ?? [],
             this.#races.view().catch(() => null),
-            this.#perps?.mine(address).catch(() => null)
+            this.#perps?.mine(address).catch(() => null),
+            this.#berserk?.bets(address) ?? []
         ]);
         const all = [
                 ...bets.map(c => [c.agent, c.time]),
+                ...ten.map(t => [null, t]),
                 ...past.map(e => [e.agent, e.t]),
                 ...(xlm?.open ?? []).map(p => [null, p.free])
             ].filter(([, t]) => t >= since),
@@ -766,9 +777,10 @@ export class Hunch {
     }
 
     // What the market maker can put behind a round: a tenth of its money, and never more than its own daily limit still has.
-    async #bank(book) {
+    async #bank(book, out = false) {
+        // out: somebody is getting out, and for that it may be all of it
         const { cash, left } = await book.purse(book.maker ?? book.account);
-        return Math.min(cash, left / ROUND_RISK);
+        return Math.min(cash, out ? left / ROUND_RISK : left); // left: what it may still lose today, so one round never uses that up for all the others
     }
 
     async available(name, address = null) {
@@ -918,37 +930,56 @@ export class Hunch {
         }
         if (this.#book) {
             // At most this much a round from one wallet.
-            await this.#underCap(address, question, amount);
-        }
-        if (this.#book) {
-            return this.#trade({
-                address,
-                question,
-                outcome,
-                side,
-                amount,
-                round,
-                agent,
-                note,
-                open,
-                capped,
-                key,
-                signed,
-                matched
-            });
+            const written = await this.#underCap(address, question, amount);
+            try {
+                return await this.#trade({
+                    address,
+                    question,
+                    outcome,
+                    side,
+                    amount,
+                    round,
+                    agent,
+                    note,
+                    open,
+                    capped,
+                    key,
+                    signed,
+                    matched: call => {
+                        written();
+                        matched?.(call);
+                    }
+                });
+            } finally {
+                written();
+            }
         }
     }
 
-    // At most this much a round from one wallet, what its limit orders are waiting to spend included.
+    // At most this much a round from one wallet, with what its limit orders wait to spend and what its agents are betting at this very moment. Gives back what to call once it's written down.
+    #going = new Map(); // dollars on their way into a round, by wallet and round
     async #underCap(address, question, amount) {
         const calls = await this.#calls(
                 call => call.usdc && !call.sold && call.account === address && call.question === question
             ),
             waiting = Object.values((await this.#store.all('orders')) ?? {}).filter(
                 o => o?.owner === address && o.question === question && o.state === 'open'
-            );
-        const staked = cents([...calls, ...waiting].reduce((sum, { amount }) => sum + amount, 0));
+            ),
+            key = `${address}:${question}`,
+            add = n => {
+                const now = (this.#going.get(key) ?? 0) + n;
+                now > 0 ? this.#going.set(key, now) : this.#going.delete(key);
+            };
+        const staked = cents(
+            [...calls, ...waiting].reduce((sum, { amount }) => sum + amount, this.#going.get(key) ?? 0)
+        );
         check(staked + amount <= CAP, `you have $${staked} in this round already. The most is $${CAP} a round`);
+        let on = true;
+        add(amount);
+        return () => {
+            if (on) add(-amount);
+            on = false;
+        };
     }
 
     // What a player's key signed, checked against what they asked for: { words, entry, most, size }, most being the worst price they take for
@@ -1012,14 +1043,14 @@ export class Hunch {
         check(
             cash >= amount,
             agent
-                ? `it has ${cash.toFixed(2)} USDC in its account right now`
-                : `not enough lunch money: you have ${cash.toFixed(2)} USDC there. Add more in your wallet menu`
+                ? `it has ${floored(cash).toFixed(2)} USDC in its account right now`
+                : `not enough lunch money: you have ${floored(cash).toFixed(2)} USDC there. Add more in your wallet menu`
         );
         check(
             today >= amount,
             agent
                 ? `it's at $${limit}, the most it may lose in a day. It plays on after midnight UTC`
-                : `that's over the $${limit} daily limit on this lunch money, with $${today.toFixed(2)} of it left today. Only its owner can raise it, in lunch's Settings`
+                : `that's over the $${limit} daily limit on this lunch money, with $${floored(today).toFixed(2)} of it left today. Only its owner can raise it, in lunch's Settings`
         );
         const yes = agent ? null : this.#agreed(signed, { seat, market: round.market, side: outcome, spend: amount });
         // The market maker's limit is on its own part: what others take is their risk.
@@ -1249,11 +1280,11 @@ export class Hunch {
         check(pulled < 3, '3 of your calls lost their lunch money on the way this hour. Try again in a while');
     }
 
-    // A trade that was priced and then refused, not lost on the way: the money or lunch's key was taken off the account meanwhile. The round having
-    // closed isn't theirs to answer for.
+    // A trade that was priced and then refused for something only its owner can do: too little money or a lower limit by the time it landed, or another
+    // key on the account. Stellar being full or silent, and the round having closed, aren't theirs to answer for.
     async #pulled(error, { id, ...rest }) {
         const said = String(error?.message ?? error);
-        if (!error?.moved && !/Contract, #[39]\)|never landed|didn't take/.test(said))
+        if (!error?.moved && /Contract, #[47]\)|Error\((Auth|Crypto)|failed on Stellar/.test(said))
             await this.#store.set('burned', id, rest).catch(console.error);
     }
 
@@ -1299,13 +1330,16 @@ export class Hunch {
         const done = [],
             tx = hash ?? got?.hash ?? got;
         for (const { map, id, then, or, tx: key } of rows) {
-            const row = !got
-                ? or
-                : fill
-                  ? { ...got.fills.reduce((call, f) => plus(call, partOf(f, fill)), fill.base), tx }
-                  : key
-                    ? { ...then, [key]: tx }
-                    : then;
+            const is = got && map === 'orders' ? await this.#store.get(map, id) : null; // somebody may have taken it before anybody told us it was there
+            const row = is
+                ? { ...is, ...(is.state === 'placing' && { state: 'open' }), [key]: tx }
+                : !got
+                  ? or
+                  : fill
+                    ? { ...got.fills.reduce((call, f) => plus(call, partOf(f, fill)), fill.base), tx }
+                    : key
+                      ? { ...then, [key]: tx }
+                      : then;
             await this.#store.set(map, id, row);
             done.push(row);
         }
@@ -1366,6 +1400,13 @@ export class Hunch {
                 ...order,
                 ...(Date.now() < order.stops * 1000 ? { state: 'cancelled' } : EXPIRED)
             });
+        // Taken off with the price on its way: the free look a pulled call is.
+        if (order && this.#taking.has(id) && Date.now() < order.stops * 1000)
+            await this.#store.set('burned', `${Date.now()}:${id}`, {
+                account: order.owner,
+                amount: order.amount,
+                time: Date.now()
+            });
     }
 
     /** Closes a call before its round is over: the market maker buys the shares back at the odds right now, and the money is free again at once.
@@ -1420,7 +1461,8 @@ export class Hunch {
                 time: Date.now(),
                 mm: ((call.size / 1000) * price) / UNIT
             };
-            const bank = await this.#bank(book),
+            // What was bought from somebody else is a new risk for the house, like any bet.
+            const bank = await this.#bank(book, !call.makerSize),
                 row = await this.#alone(
                     `round:${call.question}`,
                     async () =>
@@ -1480,20 +1522,22 @@ export class Hunch {
         });
     }
 
-    // Whether a round can take one more trade from the market maker: what it could lose if the worse side wins stays inside its share. It sells
-    // `shares` of a side for `paid`. What others took isn't its risk, and money still on its way isn't in yet.
+    // Whether a round can take one more trade from the market maker: what it could lose if the worse side wins stays inside its share, or doesn't
+    // grow. It sells `shares` of a side for `paid`. What others took isn't its risk, and money still on its way isn't in yet.
     async #room(bank, question, outcome, shares, paid) {
         const out = [0, 0];
-        out[outcome] += shares;
+        let had = 0;
         for (const t of this.#taking.values()) if (t.question === question) out[t.side] += t.shares;
         for (const call of await this.#calls(call => call.question === question)) {
             const side = SIDES.indexOf(call.side);
             out[side] += call.shares - (call.makerSize ?? 0) / UNIT;
-            if (!call.pending) paid += call.mm ?? (call.paid === undefined ? call.amount - (call.makerCost ?? 0) : 0);
+            if (!call.pending) had += call.mm ?? (call.paid === undefined ? call.amount - (call.makerCost ?? 0) : 0);
             if (call.sold || call.selling) out[1 - side] += call.shares; // closing one early is the market maker selling the other side
-            if (call.sold) paid += call.sold.mm ?? call.shares - call.sold.back;
+            if (call.sold) had += call.sold.mm ?? call.shares - call.sold.back;
         }
-        return Math.max(...out) - paid <= ROUND_RISK * bank;
+        const before = Math.max(...out) - had;
+        out[outcome] += shares;
+        return Math.max(...out) - had - paid <= Math.max(ROUND_RISK * bank, before);
     }
 
     async #round(question, book = this.#book) {
@@ -1529,9 +1573,10 @@ export class Hunch {
             pair = false,
             xdr = null,
             practice = false
-        }
+        },
+        net = null
     ) {
-        // xdr: its owner's signed payment into an account of its own (GET /api/me/usdc/agent). pair: it starts on XLM too, with the other half of its money
+        // net: where the request comes from. xdr: its owner's signed payment into an account of its own (GET /api/me/usdc/agent). pair: it starts on XLM too, with the other half of its money
         check(goodName(name), NAMING);
         const source = from === null ? null : await this.#store.get('agents', String(from));
         if (from !== null) {
@@ -1585,6 +1630,7 @@ export class Hunch {
             'only a Bitcoin rule of your own can practice'
         );
         if (!xlm) await this.#notTwice(owner, face); // with XLM its money has already moved, so that was asked before
+        if (practice) await this.#mayPractice(owner, net);
         const talked =
             chat === null
                 ? []
@@ -1597,6 +1643,7 @@ export class Hunch {
         // A playbook agent runs here and needs no key; your own code gets one, shown once.
         const secret = playbook || xlm ? null : randomBytes(24).toString('base64url');
         if (secret) days ??= 30; // no key works for ever
+        if (practice) days ??= 14; // and a place to practice comes free again
         const agent = {
             id,
             owner,
@@ -1695,6 +1742,11 @@ export class Hunch {
         if (got) await this.#store.set('agent-pays', readCode(hash), Date.now());
         if (got)
             await this.#alone(`home:${id}`, async () => {
+                // Sent back already? That's written down before it goes too, or a lost answer would send as much again, out of the agent's own money.
+                const now = await this.#store.get('topups', id),
+                    went = now?.back ? await this.#book.landed(now.back.hash, now.back.at) : false;
+                if (!now || went) return;
+                if (went === null) throw new Error('on its way back to its owner');
                 const seat = account ?? Number(got.value),
                     is = await this.#store.get('agents', id);
                 if (account !== null && is && !is.practice && !off(is)) {
@@ -1710,7 +1762,10 @@ export class Hunch {
                     return this.#aside(owner, -put);
                 }
                 const back = Math.min(put, (await this.#book.purseOf(seat)).cash);
-                if (back >= 0.01) await this.#book.home(seat, back);
+                if (back >= 0.01)
+                    await this.#book.home(seat, back, async hash =>
+                        this.#store.set('topups', id, { ...now, back: { hash, at: Date.now() } })
+                    );
             });
         await this.#store.set('topups', id, null);
     }
@@ -1719,7 +1774,7 @@ export class Hunch {
     // The agents' key signs it, so its owner doesn't have to, and the contract lets that key send it nowhere else.
     async #goHome(id) {
         return this.#alone(`home:${id}`, async () => {
-            if (!(await this.#arrived(id))) return;
+            if (!(await this.#arrived(id)) || (await this.#store.get('topups', id))) return; // nor while a payment into it is unknown: it would go home as money it had
             const agent = await this.#store.get('agents', id);
             if (!this.#book || agent?.account === undefined || agent.home || !off(agent)) return;
             const book = this.#at(agent);
@@ -1732,11 +1787,19 @@ export class Hunch {
                 );
             const { cash } = await book.purseOf(agent.account);
             if (cash >= 0.01) await this.#sendHome(agent, cash);
-            if (!riding)
-                await this.#edit(id, () => ({
-                    home: true,
-                    ...(book !== this.#book && { account: undefined, book: undefined })
-                }));
+            // It's all home once two looks in a row find nothing: the first one after a payout may be told what was there before it.
+            if (!riding || agent.empty)
+                await this.#edit(id, now =>
+                    riding || cash >= 0.01
+                        ? { empty: undefined }
+                        : !now.empty
+                          ? { empty: true }
+                          : {
+                                empty: undefined,
+                                home: true,
+                                ...(book !== this.#book && { account: undefined, book: undefined })
+                            }
+                );
         });
     }
     #edit(id, how) {
@@ -1804,6 +1867,50 @@ export class Hunch {
             'this agent already trades XLM'
         );
     }
+    /** Has put money on something here, once is enough: a bet, Berserk, an XLM trade or one that waits. A wallet is free, so what costs lunch something is counted by where they are for everybody else. */
+    async #plays(address) {
+        if (await this.#store.get('players', address)) return true;
+        const xlm = async () =>
+            (await this.#perps?.past(address))?.length > 0 ||
+            (({ open, waiting } = {}) => open?.length > 0 || waiting?.some(order => order.at))(
+                await this.#perps?.mine(address)
+            );
+        const is =
+            (await this.#calls(c => c.account === address)).length > 0 ||
+            (await this.#berserk?.bets(address))?.length > 0 ||
+            !!(await xlm());
+        if (is) await this.#store.set('players', address, Date.now());
+        return is;
+    }
+    /** Where a request comes from, as a code that says nothing about it. Null for players, and when it isn't known. */
+    async #newFrom(address, net) {
+        return !net || (await this.#plays(address).catch(() => false)) ? null : this.#placeOf(net);
+    }
+    #placeOf(net) {
+        return '@' + sha(`${this.#door ?? ''}:${net}`).slice(0, 12);
+    }
+
+    // Every practice agent makes work each round for good, and it costs nobody anything.
+    async #mayPractice(owner, net) {
+        const on = Object.values((await this.#store.all('agents')) ?? {}).filter(
+                agent => agent?.practice && !off(agent)
+            ).length,
+            plays = !net || (await this.#plays(owner).catch(() => false));
+        check(on < PRACTICE.all, 'too many agents are practicing right now. Start it with money, or try again later');
+        if (plays) return; // half of the places are kept for them
+        check(
+            on < PRACTICE.all / 2,
+            'too many agents are practicing right now. Place a bet of your own, or start it with money'
+        );
+        const now = Date.now(),
+            recent = (this.#practiced.get(net) ?? []).filter(t => now - t < 86_400_000);
+        check(
+            recent.length < PRACTICE.new,
+            "that's all the practice for today. Place a bet of your own, or start it with money"
+        );
+        this.#practiced.set(net, [...recent, now]);
+    }
+
     async #roomFor(owner) {
         const live = (
             await Promise.all(
@@ -1814,8 +1921,13 @@ export class Hunch {
     }
 
     /** Step two: the signed payment. The agent it belongs to is made here if it's new, so there's never an agent without its money. */
-    async traded(owner, copyId, { xdr, name, face = null, chat = null, take }) {
-        if (take !== undefined) return this.#perps.copies.take(owner, copyId, take);
+    async traded(owner, copyId, body) {
+        if (body.take !== undefined) return this.#perps.copies.take(owner, copyId, body.take);
+        return this.#alone(`xlm:${(await this.#perps.copies.agentOf(copyId)) ?? copyId}`, () =>
+            this.#traded(owner, copyId, body)
+        ); // one at a time, or two payments at the same moment both find it without XLM
+    }
+    async #traded(owner, copyId, { xdr, name, face = null, chat = null }) {
         const label = name ?? 'Trades XLM';
         check(goodName(label), NAMING);
         const has = await this.#perps.copies.agentOf(copyId),
@@ -2083,7 +2195,7 @@ export class Hunch {
                 !this.#book || budget >= Math.min(PURSE_LEAST, agent.budget ?? (agent.xlm ? HALF_LEAST : PURSE_LEAST)),
                 `an agent needs at least $${PURSE_LEAST}`
             );
-            check(!this.#book || !agent.playbook || body.practice === false, 'use add, to give it more money');
+            check(!this.#book || !agent.budget || body.practice === false, 'use add, to give it more money');
             next.budget = budget;
             next.done = null; // the next call checks its money again
         }
@@ -2195,14 +2307,15 @@ export class Hunch {
         // Never while its money is on the way home, and written down at once, or it would be sent straight back.
         if (this.#book && !next.practice && (next.playbook || next.budget) && !off(next))
             await this.#alone(`home:${id}`, async () => {
-                const is = await this.#store.get('agents', id),
+                const known = await this.#arrived(id),
+                    is = await this.#store.get('agents', id),
                     back = is.practice
                         ? 0
                         : this.#backIn(is, await this.#provisional(await this.#outcomes(await this.#betsOf(is)))),
                     put = cents((budget ?? back) + (add ?? 0));
                 if (put > 0 || xdr) {
                     // or only a higher daily limit, for bigger bets
-                    check(await this.#arrived(id), 'its money is still on its way back to you. Try again in a minute');
+                    check(known, 'its money is still on its way back to you. Try again in a minute');
                     check(
                         is.practice || is.account === undefined || this.#seat(is) !== undefined,
                         'its last bets are still running. Start it again once they are paid'
@@ -2448,16 +2561,21 @@ export class Hunch {
         if (first?.done !== done) this.#near.set(id, { done, t: Date.now() });
         return first?.done === done && Date.now() - first.t >= this.#sureFor;
     }
-    /** Stops agents that trade XLM once they're up, or down, as much as their owner said: the trade is closed and the money goes back.
+    /** Stops agents that trade XLM once they're up, or down, as much as their owner said, or their time is up: the trade is closed and the money goes back. Their Bitcoin money may be gone by then.
      *  One that only plays Bitcoin is stopped at its next call. */
     async limitsOnce() {
         for (const { id } of Object.values((await this.#store.all('agents')) ?? {}).filter(
-            a => a?.xlm && (a.target || a.loss) && !off(a)
+            a => a?.xlm && (a.target || a.loss || ended(a))
         ))
             try {
                 const agent = await this.#store.get('agents', id),
                     x = await this.#perps.copies.of(agent.xlm);
                 if (x?.state !== 'on') continue;
+                if (ended(agent)) {
+                    await this.#perps.copies.stop(agent.owner, agent.xlm);
+                    await this.#say(id, { who: 'note', text: 'Its time is up, so it stopped', t: Date.now() });
+                    continue;
+                }
                 const made =
                     (await this.#xlmMade(agent)) +
                     (agent.playbook
@@ -2687,11 +2805,13 @@ export class Hunch {
             ).filter(Boolean)) {
                 if (run === this.#run) continue;
                 const got = hash ? await this.#book.landed(readCode(hash), at, 330_000).catch(() => null) : false;
-                if (got) {
-                    await this.#store.set('agent-pays', readCode(hash), Date.now());
-                    await this.#made({ ...agent, ...(await this.#found(Number(got.value))) }, talked);
-                    await this.#aside(agent.owner, -agent.budget);
-                } else if (got === false) await this.#store.set('openings', id, null);
+                if (got)
+                    await (async () => {
+                        await this.#store.set('agent-pays', readCode(hash), Date.now());
+                        await this.#made({ ...agent, ...(await this.#found(Number(got.value))) }, talked);
+                        await this.#aside(agent.owner, -agent.budget);
+                    })().catch(error => console.error(`agent ${id}'s start:`, error.message));
+                else if (got === false) await this.#store.set('openings', id, null);
             }
             for (const pay of Object.values((await this.#store.all('topups')) ?? {}).filter(Boolean))
                 if (pay.run !== this.#run)
@@ -2725,13 +2845,17 @@ export class Hunch {
                         )
                     )
                         continue; // what waited comes off the book first, for a minute: nobody's lost order holds up everybody's pay
+                    const waited = Object.values((await this.#store.all('orders')) ?? {}).filter(
+                        o => o?.account !== undefined && this.#at(o) === book
+                    ); // paid too, whether lunch heard that their order was taken or not
                     let result; // a round has one market. If it ever got two, everyone on both is paid
                     for (const market of new Set(calls.map(call => call.market))) {
                         const on = calls.filter(call => call.market === market);
                         result = await this.#payRound(book, on[0], [
                             ...new Set([
                                 ...on.flatMap(call => [call.taker, ...(call.makers ?? [])]),
-                                ...(this.#makers?.dealt.get(market) ?? [])
+                                ...(this.#makers?.dealt.get(market) ?? []),
+                                ...waited.filter(o => o.market === market).map(o => o.account)
                             ])
                         ]);
                         if (result === null) break;
@@ -2744,6 +2868,7 @@ export class Hunch {
                         books: [...(paid?.books ?? []), book.id]
                     });
                 } catch (error) {
+                    if (/Contract, #9\)/.test(error.message) && Date.now() / 1000 < calls[0].close + 60) continue; // "too early": Stellar's clock runs a few seconds behind ours, and the next pass pays
                     console.error(
                         `round ${question} could not be settled, retrying next pass:`,
                         error.message ?? error
@@ -2777,17 +2902,20 @@ export class Hunch {
         }
     }
 
-    // Pays these accounts for a round, on its two signed prices. Safe to repeat. Null while those aren't in.
+    // Pays these accounts for a round, on its two signed prices. Safe to repeat. Null while those aren't in, and after two days without them it's called off.
+    // Not in the first hour after a start: lunch may have been away those two days, and one question that fails isn't "no price".
     async #payRound(book, on, accounts) {
         const { market, open, close } = on,
             coin = this.#coin(on),
             from = await coin.priceAt(open),
             to = await coin.priceAt(close, open);
-        return from && to
-            ? book.settle(market, accounts, [
-                  this.#oracle.report(open, from, coin.name),
-                  this.#oracle.report(close, to, coin.name)
-              ])
+        if (from && to)
+            return book.settle(market, accounts, [
+                this.#oracle.report(open, from, coin.name),
+                this.#oracle.report(close, to, coin.name)
+            ]);
+        return Date.now() / 1000 > close + VOID + 600 && Date.now() - this.#since > 60 * MINUTE
+            ? book.callOff(market, accounts)
             : null;
     }
 
@@ -2846,6 +2974,8 @@ export class Hunch {
         return this.#alone(`order:${owner}`, () => this.#order(owner, body));
     } // one at a time, or a few sent together would each count the others as not there yet
     async #order(owner, { question: id, side, amount, maxChance, signed }) {
+        const why = this.#off();
+        check(!why, why);
         const question = Number(id);
         const round = Number.isSafeInteger(question) && (await this.#round(question));
         check(round, 'not a lunch round');
@@ -2868,7 +2998,7 @@ export class Hunch {
         check(open.length < 3, 'at most 3 open limit orders at a time');
         await this.#steady(owner);
         await this.#afford(owner, amount);
-        if (this.#book) await this.#underCap(owner, question, amount);
+        if (this.#book) (await this.#underCap(owner, question, amount))();
         const order = {
             id: randomBytes(6).toString('hex'),
             owner,
@@ -2908,11 +3038,11 @@ export class Hunch {
         const { cash, left, limit } = await this.#book.purse(owner);
         check(
             cash >= amount,
-            `not enough lunch money: you have ${cash.toFixed(2)} USDC there. Add more in your wallet menu`
+            `not enough lunch money: you have ${floored(cash).toFixed(2)} USDC there. Add more in your wallet menu`
         );
         check(
             left >= amount,
-            `that's over the $${limit} daily limit on this lunch money, with $${left.toFixed(2)} of it left today. Only its owner can raise it, in lunch's Settings`
+            `that's over the $${limit} daily limit on this lunch money, with $${floored(left).toFixed(2)} of it left today. Only its owner can raise it, in lunch's Settings`
         );
         const now = {
             ...order,
@@ -2978,7 +3108,7 @@ export class Hunch {
             const own = order.account !== undefined,
                 over = now >= (order.stops + 6) * 1000,
                 book = own && this.#at(order);
-            if (own && book !== this.#book && !over) continue; // on the book before this one: it comes off after its round, like the rest
+            if (own && (book !== this.#book || this.#off()) && !over) continue; // on the book before this one, or lunch is switched off: it comes off after its round, like the rest
             if (!own || !book) {
                 await this.#store.set('orders', order.id, {
                     ...order,
@@ -2998,6 +3128,10 @@ export class Hunch {
                 pays = Math.ceil(price + feeOn(price, UNIT) * 1000 - 1e-9);
                 if (pays > at) continue;
             }
+            if (over) {
+                if (this.#sweeping) continue;
+                this.#sweeping = order.id;
+            } // one at a time: payouts and new rounds leave through the same line
             this.#claimed.set(order.id, account);
             (async () => {
                 if (over) {
@@ -3039,28 +3173,18 @@ export class Hunch {
                             ...is,
                             after: Date.now() + (error.moved ? 2_000 : 10_000)
                         });
-                    // It was gone when lunch got there: taken off with the price on its way, which is the free look a pulled call is.
-                    if (
-                        !over &&
-                        /Contract, #2\)/.test(String(error?.message ?? error)) &&
-                        (await this.#store.get('orders', order.id))?.state !== 'filled'
-                    )
-                        await this.#store.set('burned', `${Date.now()}:${order.id}`, {
-                            account: order.owner,
-                            amount: order.amount,
-                            time: Date.now()
-                        });
                 })
                 .catch(console.error)
-                .finally(() =>
+                .finally(() => {
+                    if (over) this.#sweeping = null;
                     setTimeout(
                         () => {
                             this.#claimed.delete(order.id);
                             this.#taking.delete(order.id);
                         },
                         over ? 0 : 8000
-                    )
-                ); // by then the book has said what became of it
+                    );
+                }); // by then the book has said what became of it
         }
     }
 
@@ -3116,17 +3240,19 @@ export class Hunch {
         }
     }
 
+    #went = new Map(); // the side an agent took in a round, for whoever copies it
     #idle = agent =>
         !agent?.playbook || off(agent) || (!!this.#book && this.#seat(agent) === undefined && !agent.practice);
 
     async #playOnce() {
         const last = this.#btc.prices.at(-1);
-        if (this.#running > Date.now() - 180_000 || !last || this.#off()) {
+        if (this.#running > Date.now() - 180_000 || !last || (!this.#book && this.#off())) {
             return;
         }
         this.#running = Date.now();
         try {
             await (this.#book ? this.#waitingOnce() : this.#limitsOnce());
+            if (this.#off()) return; // what waited comes off, and nothing new opens
             const now = Date.now() / 1000;
             // Known limit: reads every agent each pass; keep a list of live playbook agents once there are thousands.
             for (const agent of Object.values(await this.#store.all('agents'))) {
@@ -3138,10 +3264,7 @@ export class Hunch {
                     continue; // the one it copies isn't playing, so neither does this one
                 }
                 const { rest, waiting, played, rule } = source
-                    ? {
-                          ...(await this.#lessons(source)),
-                          rule: { ...(await this.#lessons(source)).rule, amount: agent.playbook.amount }
-                      }
+                    ? { rest: {}, rule: { amount: agent.playbook.amount } }
                     : await this.#lessons(agent);
                 if (waiting && (agent.learns || rule.when?.some(c => c.k === 'rest'))) {
                     continue;
@@ -3169,13 +3292,25 @@ export class Hunch {
                     if (rest[key] > entry.open) {
                         continue; // sitting this one out after a bad run
                     }
-                    const scene = await this.#scene(entry.open, seconds);
-                    const { side } = scene
-                        ? look(rule, { ...scene, resting: restLeft(rule, played[key] ?? [], entry.open, seconds) })
-                        : {};
+                    // A copy takes the side of the bet it copies, whatever the price did since. No bet, no copy.
+                    const theirs =
+                        source &&
+                        (this.#went.get(`${source.id}:${entry.question}`) ??
+                            SIDES.indexOf(
+                                (await this.#betsOf(source, call => call.question === entry.question))[0]?.side
+                            ));
+                    if (theirs === -1) continue;
+                    const scene = source ? null : await this.#scene(entry.open, seconds);
+                    const { side } = source
+                        ? { side: theirs }
+                        : scene
+                          ? look(rule, { ...scene, resting: restLeft(rule, played[key] ?? [], entry.open, seconds) })
+                          : {};
                     if (side === undefined) {
                         continue;
                     }
+                    if (this.#went.size > 2000) this.#went.clear();
+                    this.#went.set(`${agent.id}:${entry.question}`, side);
                     await this.#store.set('played', `${agent.id}:${entry.question}`, Date.now());
                     this.#call(agent.owner, { question: entry.question, side: SIDES[side], amount: rule.amount }, agent)
                         .then(() => this.#store.set('agent-notes', agent.id, null))
@@ -3490,8 +3625,20 @@ export class Hunch {
     }
 
     /** Puts one of your agents in a run, or a rule you haven't started an agent with. */
-    async enterRun(address, { agent: id, playbook, round, face }) {
+    async enterRun(address, body, net = null) {
         await this.#funded(address);
+        if (!net || (await this.#plays(address).catch(() => false))) return this.#enterRun(address, body);
+        const now = Date.now(),
+            here = new Map([...(this.#entered.get(net) ?? [])].filter(([, t]) => now - t < 86_400_000)); // they stay in for a day
+        check(
+            here.has(address) || here.size < RUNNERS,
+            `${RUNNERS} from one place are in already. Place a bet of your own and you can run too`
+        );
+        const is = await this.#enterRun(address, body);
+        this.#entered.set(net, here.set(address, now));
+        return is; // counted once they're in
+    }
+    async #enterRun(address, { agent: id, playbook, round, face }) {
         if (!id)
             return this.#races.enter(address, {
                 playbook,
@@ -3581,11 +3728,15 @@ export class Hunch {
     }
 
     watch() {
+        this.#store
+            .get('ai-days', 'bill')
+            .then(was => billGoesOn(was, bill => this.#store.set('ai-days', 'bill', bill).catch(console.error)))
+            .catch(console.error);
         for (const coin of Object.values(this.#coins))
             coin.watch(coin === this.#btc && this.#minutes ? () => this.#today().catch(() => {}) : undefined); // the replays are ready before the first person asks
     }
 
-    /** BTC's price, and every other coin's beside it, so a page asks once. */
+    /** BTC's price, and every other coin's beside it, so a page asks once. The third is what its odds go by, when that isn't its last trade. */
     price() {
         const last = this.#btc.last();
         check(last, 'no price yet');
@@ -3596,7 +3747,7 @@ export class Hunch {
             others: Object.fromEntries(
                 Object.values(this.#coins)
                     .filter(coin => coin !== this.#btc && coin.last())
-                    .map(coin => [coin.name, [coin.last().v, coin.last().t]])
+                    .map(coin => [coin.name, [coin.last().v, coin.last().t, coin.middle]])
             )
         };
     }
@@ -4129,7 +4280,7 @@ export class Hunch {
             case 'POST /api/me/agents-cash':
                 return this.move(await this.#signedIn(headers), Number(body?.amount));
             case 'POST /api/me/runs':
-                return this.enterRun(await this.#signedIn(headers), body ?? {});
+                return this.enterRun(await this.#signedIn(headers), body ?? {}, headers[FROM]);
             case 'GET /api/me/crew':
                 return this.crew(await this.#signedIn(headers));
             case 'POST /api/me/crew':
@@ -4189,13 +4340,13 @@ export class Hunch {
                 return list;
             }
             case 'POST /api/me/agents':
-                return this.mint(await this.#signedIn(headers), { ...body, xlm: null }); // an XLM side is only ever one lunch made, in traded
+                return this.mint(await this.#signedIn(headers), { ...body, xlm: null }, headers[FROM]); // an XLM side is only ever one lunch made, in traded
             case 'DELETE /api/me/agents/:id':
                 return this.revoke(await this.#signedIn(headers), revoke);
             case 'PATCH /api/me/agents/:id':
                 return this.change(await this.#signedIn(headers), revoke, body);
             case 'POST /api/me/chat':
-                return this.chat(await this.#signedIn(headers), body);
+                return this.chat(await this.#signedIn(headers), body, headers[FROM]);
             case 'GET /api/looks':
                 return this.#packs.all();
             case 'GET /api/me/looks':
@@ -4211,7 +4362,12 @@ export class Hunch {
             case 'POST /api/me/pack/open':
                 return this.#packs.bought(await this.#signedIn(headers), String(body.xdr ?? ''));
             case 'GET /api/berserk':
-                return { on: (await this.#berserk?.on()) ?? false };
+                return {
+                    on: (await this.#berserk?.on()) ?? false,
+                    who: await this.#named(
+                        (this.#berserk?.players() ?? []).slice(-300).map(([who, account]) => ({ who, account }))
+                    )
+                };
             case 'GET /api/me/berserk':
                 return this.#berserk?.mine(await this.#signedIn(headers)) ?? { on: false };
             case 'POST /api/me/berserk/in':
@@ -4248,10 +4404,12 @@ export class Hunch {
                     agent === undefined || (await this.#store.get('agents', String(agent)))?.owner === who,
                     'unknown agent'
                 );
-                return this.#notes.start(who, { ask, days, agent });
+                return this.#notes.start(who, { ask, days, agent, from: await this.#newFrom(who, headers[FROM]) });
             } // what a watched note finds is said in that agent's chat
-            case 'POST /api/me/notes/:id':
-                return this.#notes.more(await this.#signedIn(headers), myNote, body);
+            case 'POST /api/me/notes/:id': {
+                const who = await this.#signedIn(headers);
+                return this.#notes.more(who, myNote, { ...body, from: await this.#newFrom(who, headers[FROM]) });
+            }
             case 'PATCH /api/me/notes/:id':
                 return this.#notes.change(await this.#signedIn(headers), myNote, body);
             case 'DELETE /api/me/notes/:id':
@@ -4548,15 +4706,13 @@ export class Hunch {
                 return response.end(file.body);
             }
             // The public site knocks at an address only it knows, so only what it says about a visitor's address is believed. Anybody who comes straight
-            // to the tunnel is counted by the address Cloudflare saw.
+            // to this machine is counted by where the line comes from, whatever they say.
             const door = this.#door && `/${this.#door}`,
                 known = !door || request.url.startsWith(door + '/');
             if (door && known) request.url = request.url.slice(door.length);
             if (request.url.startsWith('/api/')) seen();
             request.headers[FROM] = netOf(
-                (known && this.#ipHeader && request.headers[this.#ipHeader]) ||
-                    request.headers['cf-connecting-ip'] ||
-                    request.socket.remoteAddress
+                (known && this.#ipHeader && request.headers[this.#ipHeader]) || request.socket.remoteAddress
             );
             if (this.#flooding(request)) {
                 return send(429, { error: 'Too many requests. Give it a minute.' });
@@ -4624,7 +4780,9 @@ export class Hunch {
         });
         this.#server.keepAliveTimeout = 120_000; // the tunnel keeps a quiet connection for 90 seconds: hanging up first loses whatever it sends just then
         return new Promise((resolve, reject) =>
-            this.#server.once('error', reject).listen(port, address, () => resolve(`http://${address}:${port}`))
+            this.#server
+                .once('error', reject)
+                .listen(port, address, () => resolve(`http://${address}:${this.#server.address().port}`))
         );
     }
 
@@ -4634,18 +4792,16 @@ export class Hunch {
             page = map && /^[0-9a-f]{12}$/.test(id) && (await this.#store.get(map, id));
         check(page?.open, "That page isn't here, or it isn't shared.");
         return this.#alone(`${map}:${id}`, async () => {
-            // Only players who have bet count towards taking it down: one line can look like many addresses, and a wallet is free.
+            // Only players who have bet count towards taking it down, each from a place of their own: one line can look like many addresses, and a wallet is free.
             const who = await this.#signedIn(headers).catch(() => null),
                 counts = who && (await this.#calls(call => call.account === who)).length > 0;
-            const by = [
-                ...new Set([
-                    ...((await this.#store.get('reports', `${kind}:${id}`))?.by ?? []),
-                    ...(counts ? [sha(`${id}:${who}`).slice(0, 16)] : [])
-                ])
-            ];
-            await this.#store.set('reports', `${kind}:${id}`, { by, time: Date.now() });
+            const had = await this.#store.get('reports', `${kind}:${id}`),
+                add = (list, one) => [...new Set([...(list ?? []), ...(counts ? [one] : [])])],
+                by = add(had?.by, sha(`${id}:${who}`).slice(0, 16)),
+                from = add(had?.from, this.#placeOf(headers[FROM]));
+            await this.#store.set('reports', `${kind}:${id}`, { by, from, time: Date.now() });
             console.error(`reported: ${kind} ${id}, by ${by.length}${counts ? '' : ', and somebody who has not bet'}`);
-            if (by.length >= 3)
+            if (Math.min(by.length, from.length) >= 3)
                 await this.#store.set(map, id, { ...(await this.#store.get(map, id)), open: false, held: true });
             return { ok: true };
         });
@@ -4654,7 +4810,7 @@ export class Hunch {
     // The owner talks to an agent, one they run or one they're still making. It answers from facts, and when they ask for a
     // change it drafts the new rule. Nothing changes until the owner takes the draft.
     // Known limit: in-memory per-account limit, resets on restart; move to the store if abuse shows up.
-    async chat(owner, body) {
+    async chat(owner, body, net = null) {
         const mine = body.agent === undefined ? null : await this.#store.get('agents', String(body.agent));
         check(
             body.agent === undefined || (mine?.owner === owner && !mine.revoked && (mine.playbook || mine.xlm)),
@@ -4683,18 +4839,21 @@ export class Hunch {
             plain =
                 (side?.state === 'on' && (closeIn(text) ? 'close' : !/\d/.test(text) && orderIn(text, goes))) || null;
         // "Tell me when XLM drops 5%": nothing to think about, and never a trade.
+        const tell = async (words, more) => {
+            if (mine)
+                await this.#say(
+                    mine.id,
+                    { who: 'you', text, t: now },
+                    { who: 'agent', text: words, ...more, t: Date.now() }
+                );
+            return { reply: words, draft: null, money: null, ...more };
+        };
         const alert = async want => {
                 const set = await this.#alerts.add(owner, want).catch(error => {
                     if (!error?.writer) throw error;
                     return { text: error.message };
                 });
-                if (mine)
-                    await this.#say(
-                        mine.id,
-                        { who: 'you', text, t: now },
-                        { who: 'agent', text: set.text, ...(set.id && { alert: set.id }), t: Date.now() }
-                    );
-                return { reply: set.text, draft: null, money: null, ...(set.id && { alert: set.id }) };
+                return tell(set.text, set.id && { alert: set.id });
             },
             want = hearAlert(
                 text,
@@ -4709,9 +4868,17 @@ export class Hunch {
                       : null
             );
         if (want) return alert(want);
+        const cant = side?.state === 'on' && side.rule && side.open?.length ? cantClose(text, side.open) : null;
+        if (cant) return tell(cant);
         // Wallets are free, so the bill needs a ceiling of its own, for each and for all. A plain order needs no AI, so it always gets through.
-        const said = (plain && plain === (goes ?? plain)) || plain === 'close' ? 0 : await this.#talked(owner, now);
+        const said =
+            (plain && plain === (goes ?? plain)) || plain === 'close' ? 0 : await this.#talked(owner, now, net);
         check(said !== 'all', 'I\'ve talked a lot today. Try again tomorrow. "Open it now" and "close it" still work.');
+        check(said !== 'most', "I've talked a lot today. Place a bet, any size, and we can keep talking.");
+        check(
+            said !== 'new',
+            `That's ${NEW} messages today without a bet. Place one, any size, and we can keep talking.`
+        );
         check(
             said !== 'own',
             `That's ${EACH} messages today. Try again tomorrow. "Open it now" and "close it" still work.`
@@ -4742,16 +4909,7 @@ export class Hunch {
                   this.#writer
               );
         if (wish) return alert(wish);
-        if (care || off) {
-            // nothing about trading goes with it
-            if (mine)
-                await this.#say(
-                    mine.id,
-                    { who: 'you', text, t: now },
-                    { who: 'agent', text: words, ...(care && { care }), t: Date.now() }
-                );
-            return { reply: words, draft: null, money: null, ...(care && { care }) };
-        }
+        if (care || off) return tell(words, care && { care }); // nothing about trading goes with it
         const reply =
             (sum || idea) && !told
                 ? words?.replace(/^(done|all set)[,.!:]+ *(.)/i, (_, done, first) => first.toUpperCase())
@@ -4823,11 +4981,14 @@ export class Hunch {
                 (idea.round === 'xlm' ? mine.playbook && !on : !mine.playbook) &&
                 /\b(instead|switch|swap|rather than|no more|stop (doing|trading|playing))\b/i.test(text);
         // It starts at once. When it can't, the reply is why.
-        const note = study
-                ? await this.#notes.start(owner, { ask: study, days, agent: mine?.id }).catch(error => {
-                      if (!error?.writer) throw error;
-                      return { error: error.message };
-                  })
+        const from = study && (await this.#newFrom(owner, net)),
+            note = study
+                ? await this.#notes
+                      .start(owner, { ask: study, days: from ? 0 : days, agent: mine?.id, from })
+                      .catch(error => {
+                          if (!error?.writer) throw error;
+                          return { error: error.message };
+                      })
                 : null,
             done = trade && mine && !open ? await this.#obey(owner, mine, trade, { idea, money, exits, text }) : null,
             draft = done?.used ? null : idea; // used: the order came with its rule, which it plays by now
@@ -4850,13 +5011,15 @@ export class Hunch {
                             ? "I'm still on. Stop agent turns me off, and my money goes back to your agents wallet."
                             : claims && on
                               ? `Nothing is open right now. ${inIts((await this.#perps.copies.of(mine.xlm)).doing ?? 'Watching the price')} Say "open it" and I go in at once.`
-                              : brags
-                                ? settled
-                                    ? `I've won ${won} of ${settled} calls, and I'm ${told$(profit)}.`
-                                    : xlm?.lately?.length
-                                      ? `I'm ${told$(xlm.worth - xlm.put)} on XLM so far.`
-                                      : "I haven't finished one yet, so I have no record to show."
-                                : reply || "I can't do that one from here.");
+                              : from && days
+                                ? "I'm looking into it now. Once you've placed a bet, any size, I can keep watching it for you too."
+                                : brags
+                                  ? settled
+                                      ? `I've won ${won} of ${settled} calls, and I'm ${told$(profit)}.`
+                                      : xlm?.lately?.length
+                                        ? `I'm ${told$(xlm.worth - xlm.put)} on XLM so far.`
+                                        : "I haven't finished one yet, so I have no record to show."
+                                  : reply || "I can't do that one from here.");
         if (mine) {
             await this.#say(
                 mine.id,
@@ -4878,22 +5041,23 @@ export class Hunch {
         };
     }
 
-    // One more message for the AI today: how many this wallet has had, or whose limit it is over, 'own' or 'all'. Kept, so a restart doesn't start it over.
-    #talked(owner, now) {
+    // One more message for the AI today: how many this wallet has had, or whose limit it is over, 'own', 'new', 'most' or 'all'. Kept, so a restart doesn't start it over.
+    async #talked(owner, now, net = null) {
+        const plays = !owner || (await this.#plays(owner).catch(() => false)),
+            at = owner && net && this.#placeOf(net),
+            who = !owner ? 'agents' : plays || !at ? owner : at;
         return this.#alone('talked', async () => {
             const was = await this.#store.get('ai-days', 'talk'),
                 { all, by } = was?.day === day(now) ? was : { all: 0, by: {} },
-                n = (by[owner] ?? 0) + 1;
-            if (
-                all >= TALKS ||
-                (owner && all >= TALKS / 2 && !(await this.#calls(call => call.account === owner)).length)
-            )
-                return 'all'; // half of it is kept for whoever plays: a wallet is free
-            if (owner && n > EACH) return 'own';
+                n = (by[who] ?? 0) + 1,
+                here = plays && at ? (by[`all${at}`] ?? 0) + 1 : 0; // here: everybody in one place who plays. A bet is $1, so they get half of the day between them at most
+            if (all >= TALKS || (!plays && bill() >= A_DAY)) return 'all';
+            if (!plays && (all >= TALKS / 2 || bill() >= A_DAY / 2)) return 'most'; // half of the day, in messages and in money, is kept for whoever plays: a wallet is free
+            if (here > TALKS / 2 || n > (!owner ? TALKS / 4 : plays ? EACH : NEW)) return plays ? 'own' : 'new'; // agents that look at their own trades have a quarter for all of them
             await this.#store.set('ai-days', 'talk', {
                 day: day(now),
                 all: all + 1,
-                by: owner ? { ...by, [owner]: n } : by
+                by: { ...by, [who]: n, ...(here && { [`all${at}`]: here }) }
             });
             return n;
         });
@@ -4929,8 +5093,8 @@ export class Hunch {
                             : 'I have no XLM trade open.'
                 };
             if (side.who) return { failed: true, text: 'I copy someone on XLM, so I only trade when they do.' };
-            const said = /(\d+(?:\.\d+)?) ?x\b/i.exec(text),
-                most = said ? Infinity : Math.min(agent.auto?.most ?? Infinity, money?.most ?? Infinity); // leverage only goes over what its owner allowed when they type the number
+            const said = text.match(/\d+(?:\.\d+)?(?= ?x\b)/gi),
+                most = said ? Math.max(...said) : Math.min(agent.auto?.most ?? Infinity, money?.most ?? Infinity); // leverage goes over what its owner allowed only when they type the number, and never over that
             if (idea?.round === 'xlm' && idea.playbook?.boost > most)
                 idea = { ...idea, playbook: { ...idea.playbook, boost: most } };
             if (idea?.round === 'xlm' && trade === 'exits' && side.rule && !said)
@@ -5020,6 +5184,7 @@ export class Hunch {
         );
         const key = `${agent.id}:${entry.question}`;
         check(!(await this.#store.get('played', key)), 'I have a call on this round already');
+        this.#went.set(key, side);
         await this.#store.set('played', key, Date.now());
         try {
             const call = await this.#call(
@@ -5029,6 +5194,7 @@ export class Hunch {
             );
             return `Done. I called ${SIDES[side]} for $${agent.playbook.amount} at ${Math.round(call.chance / 100)}%${entry === after ? ', on the next round' : ''}.`;
         } catch (error) {
+            this.#went.delete(key);
             await this.#store.set('played', key, null);
             throw error;
         }
@@ -5193,7 +5359,12 @@ export class Hunch {
         ].filter(Boolean);
         if (!due.length) return;
         for (const round of due) {
-            if ((await this.#talked(null, now)) === 'all') return;
+            if (typeof (await this.#talked(null, now)) === 'string') {
+                this.#later.set(id, now + 60 * MINUTE);
+                return;
+            }
+            const rules = async a => JSON.stringify([a.playbook, a.xlm && (await this.#perps.copies.of(a.xlm))?.rule]),
+                had = await rules(agent);
             const { reply, draft, trade } = await talk(
                     {
                         messages: [{ who: 'you', text: rethink(round, agent.auto.most) }],
@@ -5203,11 +5374,11 @@ export class Hunch {
                     this.#writer
                 ),
                 is = await this.#store.get('agents', id);
-            if (!is.auto || off(is)) return; // switched off while it was thinking
+            if (!is.auto || off(is) || (await rules(is)) !== had) return; // switched off, or on another rule, while it was thinking
             await this.#store.set('agents', id, { ...is, thought: now, thoughts: { day: day(now), n: today + 1 } });
             if (round === 'xlm' && trade === 'close' && x.open?.length) {
                 await this.#perps.copies.now(owner, agent.xlm);
-                await this.#say(id, { who: 'agent', text: reply, t: Date.now() });
+                await this.#say(id, { who: 'agent', text: reply || 'I closed the trade.', t: Date.now() });
             }
             if (!draft || draft.round !== round) continue;
             const plan =
@@ -5220,7 +5391,8 @@ export class Hunch {
             )
                 continue;
             await this.change(owner, id, round === 'xlm' ? { xlm: plan } : { playbook: plan }, true);
-            if (trade !== 'close') await this.#say(id, { who: 'agent', text: reply, t: Date.now() });
+            if (trade !== 'close')
+                await this.#say(id, { who: 'agent', text: reply || 'I changed my rule.', t: Date.now() });
         }
     }
 

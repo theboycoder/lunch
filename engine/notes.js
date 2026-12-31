@@ -3,7 +3,7 @@
 // A note can keep watching for days: the same rules are scored on prices that came after it was written, and a helper goes back in.
 // It belongs to whoever asked. They can edit it and share it by link; anyone who opens it can start an agent the same way.
 import { randomBytes } from 'node:crypto';
-import { fail, jsonOf, MARKETS, RULE, settle } from './writer.js';
+import { A_DAY as MONEY, bill, fail, jsonOf, MARKETS, RULE, settle } from './writer.js';
 import { offensive, posing } from './names.js';
 import { heldUp } from './stats.js';
 
@@ -12,8 +12,9 @@ const HELPERS = 3,
     TESTS = 4,
     ALL = 24; // helpers a study, answers and tests each gets, tests a note holds
 const A_DAY = 8,
+    NEW = 5,
     EVERYONE = 200,
-    AT_ONCE = 3; // studies a person and everyone may start a day, and how many run together
+    AT_ONCE = 3; // studies a day for a person, for everybody in one place who never played and for everyone, and how many run together
 const HOUR = 3_600_000,
     EVERY = 8 * HOUR,
     WATCHING = 3,
@@ -33,8 +34,14 @@ const clean = (text, most) => {
     return end > most / 3 ? cut.slice(0, end + 1) : cut;
 };
 /** Why a note can't be shared as it reads, or null. */
-const refused = ({ title, answer, sections, updates }) => {
-    const said = [title, answer, ...sections.flatMap(s => [s.heading, s.text]), ...updates.map(u => u.text)].join('\n');
+const refused = ({ title, answer, sections, updates, helpers = [] }) => {
+    const said = [
+        title,
+        answer,
+        ...sections.flatMap(s => [s.heading, s.text]),
+        ...updates.map(u => u.text),
+        ...helpers.flatMap(h => [h.name, h.said])
+    ].join('\n');
     return offensive(said)
         ? "There's a word in it that can't be shared."
         : posing(said)
@@ -182,12 +189,12 @@ export class Notes {
     }
 
     /** Starts a study and answers at once. The work goes on behind it, and `one` shows how far it is. */
-    async start(owner, { ask, days = 0, agent }, now = Date.now()) {
+    async start(owner, { ask, days = 0, agent, from = null }, now = Date.now()) {
         const text = clean(ask, 300),
             long = Math.min(7, Math.max(0, Math.round(Number(days) || 0)));
         if (text.length < 4) throw fail(400, 'What should I find out?');
         const mine = await this.#mine(owner);
-        await this.#room(owner, mine, now);
+        await this.#room(owner, mine, now, from, long);
         if (long && mine.filter(n => n.state === 'watching').length >= WATCHING)
             throw fail(400, `I'm already watching ${WATCHING} things for you. Stop one first.`);
         const note = {
@@ -215,21 +222,34 @@ export class Notes {
         this.#run(note, text);
         return this.#shown(note, owner);
     }
-    async #room(owner, mine, now) {
+    async #room(owner, mine, now, from, long) {
+        // from: where somebody is who never played. A wallet is free, so they count by that, and half of the day is kept for players
+        if (from && long) throw fail(400, "Once you've placed a bet, any size, I can keep watching things for you.");
         if (mine.some(n => this.#live.has(n.id)))
             throw fail(400, "I'm still on your last question. Ask again when it's done.");
         if (this.#live.size >= AT_ONCE) throw fail(429, 'My helpers are all busy. Try again in a minute.');
         const was = this.#began ?? (await this.#store.get('ai-days', 'notes')),
             { all, by } = (this.#began = was?.day === day(now) ? was : { day: day(now), all: 0, by: {} }); // kept, so deleting one or a restart doesn't start it over
-        if ((by[owner] ?? 0) >= A_DAY) throw fail(400, `That's ${A_DAY} studies today. Ask me again tomorrow.`);
-        if (all >= EVERYONE) throw fail(429, "I've done a lot of research today. Try again tomorrow.");
+        const who = from ?? owner;
+        if ((by[who] ?? 0) >= (from ? NEW : A_DAY))
+            throw fail(
+                400,
+                from
+                    ? `That's ${NEW} studies today without a bet. Place one, any size, and I can look into more.`
+                    : `That's ${A_DAY} studies today. Ask me again tomorrow.`
+            );
+        if (
+            all >= (from ? EVERYONE / 2 : EVERYONE) ||
+            bill() >= MONEY * (from ? 1 / 2 : 3 / 4) /* the last of it is for talking */
+        )
+            throw fail(429, "I've done a lot of research today. Try again tomorrow.");
         this.#began.all++;
-        by[owner] = (by[owner] ?? 0) + 1;
+        by[who] = (by[who] ?? 0) + 1;
         await this.#store.set('ai-days', 'notes', this.#began);
     }
 
     /** Another question on the same note. What's found is added under what's there. */
-    async more(owner, id, { ask, days = 0 }, now = Date.now()) {
+    async more(owner, id, { ask, days = 0, from = null }, now = Date.now()) {
         const note = await this.#own(owner, id),
             text = clean(ask, 300),
             long = Math.min(7, Math.max(0, Math.round(Number(days) || 0)));
@@ -237,7 +257,7 @@ export class Notes {
         if (Object.keys(note.tests).length > ALL - TESTS || note.sections.length > 9)
             throw fail(400, 'This note is full. Start a new one.');
         const mine = await this.#mine(owner);
-        await this.#room(owner, mine, now);
+        await this.#room(owner, mine, now, from, long);
         if (long && mine.filter(n => n.state === 'watching' && n.id !== id).length >= WATCHING)
             throw fail(400, `I'm already watching ${WATCHING} things for you. Stop one first.`);
         Object.assign(note, {

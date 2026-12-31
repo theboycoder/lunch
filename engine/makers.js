@@ -18,6 +18,7 @@ export class Makers {
     onGone = null; // and about every one that came off the book
     dealt = new Map(); // market -> the accounts that traded on it, whoever put them together
     #orders = new Map(); // "account:n" -> { market, account, n, bid, price, left }
+    #last = ''; // the newest event counted: a page is read again when what follows from it couldn't be written down
 
     constructor(rpcUrl, book) {
         this.#server = new rpc.Server(rpcUrl, { timeout: 15_000 });
@@ -44,7 +45,10 @@ export class Makers {
             for (const event of page.events) {
                 const name = scValToNative(event.topic[0]),
                     data = { ...scValToNative(event.value), market: scValToNative(event.topic[1]) };
-                this.apply(name, data);
+                if (event.id > this.#last) {
+                    this.apply(name, data);
+                    this.#last = event.id;
+                }
                 if (name === 'cancelled') await this.onGone?.({ account: Number(data.account), n: Number(data.n) });
                 if (name === 'filled')
                     await this.onFill?.({

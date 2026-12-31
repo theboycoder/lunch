@@ -16,6 +16,7 @@ import { roundOf } from "../components/agents/events";
 import { money } from "../components/social/CallRow";
 import { sfxWin, sfxLoss } from "../utils/sfx";
 import { coinOf, ROUNDS } from "../constants/config";
+import { middles } from "../contracts/oracle";
 import { quote, EVEN, fairChance } from "../utils/quote.js";
 
 export { quote };
@@ -25,7 +26,14 @@ export function chanceOf(round, price, now = Date.now(), exact = false) {
   const until = round ? round.open - now / 1000 : 0;
   if (until > 0 && round.sigma && price) return EVEN;
   if (round?.openPrice && round.sigma && price)
-    return fairChance(round.openPrice, price, round.close - now / 1000, round.sigma, exact);
+    return fairChance(
+      round.openPrice,
+      middles[coinOf(round.key).id] ?? price,
+      round.close - now / 1000,
+      round.sigma,
+      round.close - round.open,
+      exact,
+    );
   return round?.chance ?? null;
 }
 
@@ -237,7 +245,7 @@ export default function useLive(walletState) {
                 } else if (c.result === "void")
                   toast({
                     title: "A tie",
-                    sub: "Each side gets half back",
+                    sub: "Each side gets half",
                     amount: c.amount + c.profit,
                     logo: coinOf(c.round).logo,
                   });

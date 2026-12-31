@@ -228,6 +228,35 @@ assert.deepEqual(
     await c.tick(T + 30 * H);
     assert.ok(!(await c.view(T + 30 * H)).now.entries.some(e => e.by === 'GX'));
 }
+// Off while a run ended, and for two hours more: it still gets its result. And a run bets nothing a player couldn't: not the side that's all but lost either.
+{
+    const s = new SqliteStore(':memory:'),
+        H = 3600,
+        at = open => 50_000 + (open % 7),
+        make = scene => new Runs({ store: s, scene, priceAt: async t => at(t), edge: 0 }),
+        sees = chance => async open => ({
+            start: at(open),
+            moved: 6,
+            left: 200,
+            chance,
+            trend: () => 6,
+            last: [0],
+            swing: 1
+        }),
+        a = make(sees([7000, 3000]));
+    await a.enter('GX', { playbook: follow, face: 'x' }, T + 10);
+    for (let t = T + 20; t < T + 1200; t += 20) await a.tick(t);
+    const ran = async h =>
+        (await s.get('runs', String(T + h * H))) ?? Object.values(await s.all('runs')).find(r => r.start === T + h * H);
+    assert.ok((await ran(0)).entries.some(e => e.calls.length) && !(await ran(0)).done);
+    const b = make(async () => null);
+    await b.tick(T + 3 * H + 5);
+    assert.equal((await ran(0)).done, true);
+    const c = make(sees([9600, 400]));
+    await c.enter('GY', { playbook: { ...follow, play: 'fade' }, face: 'y' }, T + 3 * H + 10);
+    for (let t = T + 3 * H + 20; t < T + 3 * H + 1200; t += 20) await c.tick(t);
+    assert.equal((await ran(3)).entries.find(e => e.by === 'GY').calls.length, 0);
+}
 // Wallets that only tested lunch are in no ranking, and the places close up behind them.
 const tests = new Set(['GA']),
     all = await runs.view(clock),

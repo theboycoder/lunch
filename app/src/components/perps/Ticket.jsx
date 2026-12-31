@@ -199,7 +199,7 @@ export function Cap({ size, more, way, rules }) {
         <b style={{ fontWeight: 650, color: size >= max * 0.98 ? RED : TEXT }}>{usd(Math.round(size))}</b> of{" "}
         {usd(Math.floor(max))} max{" "}
         <InfoTip
-          text={`Zenex's vault pays the winners, so it sets limits. One trade can be up to ${usd(rules.biggest)}, and the more you put in, the less leverage you can use.${room < rules.biggest ? ` Right now there's room for ${usd(Math.floor(room))} more in ${side}.` : ""}`}
+          text={`lunch's vault pays the winners, so it sets limits. One trade can be up to ${usd(rules.biggest)}, and the more you put in, the less leverage you can use.${room < rules.biggest ? ` Right now there's room for ${usd(Math.floor(room))} more in ${side}.` : ""}`}
         />
       </span>
     </div>

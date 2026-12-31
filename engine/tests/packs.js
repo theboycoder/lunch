@@ -297,6 +297,18 @@ const T = Date.UTC(2026, 11, 27, 20),
     await p.mine('A', T + 700_000);
     land.add(three.id);
     assert.equal((await p.mine('A', T + 700_001)).points, 2 * COST + EARN, 'one that ran out is forgotten');
+    const store = memory(),
+        late = new Packs({ store, pay, to: 'FEES' }),
+        four = await late.buy('C');
+    pay.slow = true;
+    await assert.rejects(late.bought('C', four.id, T), /slow/);
+    land.delete(four.id);
+    await late.mine('C', T + 8 * DAY);
+    assert.equal(
+        (await store.get('looks', 'C')).sent.length,
+        1,
+        "a week later Stellar has forgotten it, so 'not found' says nothing: the note stays"
+    );
     const [c, d] = await Promise.allSettled([p.spend('A', T), p.spend('A', T), p.spend('A', T)]).then(l =>
         l.map(x => x.status)
     );

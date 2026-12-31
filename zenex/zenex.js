@@ -323,6 +323,7 @@ export class Zenex {
                 feed: FEED,
                 price,
                 store,
+                shut: () => !!held(),
                 out: async () => {
                     const m = await load(TEST),
                         now = sides(await price(), m),
@@ -538,7 +539,14 @@ export class Zenex {
                     way: o.isLong ? 1 : -1,
                     margin: usd(o.margin + o.execFee),
                     late: o.expiration < market.ledger,
-                    ...(o.kind === OrderKind.LimitIncrease && { at: share(o.triggerPrice), size: usd(o.notional) })
+                    ...(o.kind === OrderKind.LimitIncrease && {
+                        at: share(o.triggerPrice),
+                        size: usd(o.notional),
+                        ...(this.#filler?.refused(address, id) &&
+                            (o.isLong ? price.ask <= share(o.triggerPrice) : price.bid >= share(o.triggerPrice)) && {
+                                refused: true
+                            })
+                    })
                 }))
         };
     }
@@ -801,7 +809,7 @@ export class Zenex {
         return (await testnet.getTransaction(hash)).status;
     }
 
-    /** Sends a signed transaction, only if lunch made it for this wallet, and waits for Zenex to fill the order. pay: a payment into one of
+    /** Sends a signed transaction, only if lunch made it for this wallet, and waits for Zenex to fill the order. unsure: nobody knows yet whether it went in. pay: a payment into one of
      *  their agents, which only the agent it was made for may send, so it's always counted there. */
     async send(address, signed, pay = false) {
         let tx;
@@ -825,7 +833,7 @@ export class Zenex {
         const { before } = made,
             side = m => m.open.find(p => p.way === made.way);
         const sent = await submit(testnet, tx);
-        if (sent.error) return { ok: false, error: sent.error };
+        if (sent.error) return { ok: false, error: sent.error, unsure: !!sent.unsure };
         const done = await testnet.pollTransaction(hash, { attempts: 30, sleepStrategy: () => 1000 });
         if (done.status !== 'SUCCESS')
             return {
@@ -836,7 +844,8 @@ export class Zenex {
                         : pay
                           ? 'Stellar is slow right now. If the money left your wallet, it comes back or gets added by itself.'
                           : 'Stellar did not confirm in time, check your wallet',
-                hash
+                hash,
+                unsure: done.status !== 'FAILED'
             };
         if (made.kind !== 'pay') await this.#filler?.look(address).catch(e => console.error('perps fill:', e.message));
         if (['pay', 'guard', 'cancel', 'collect', 'limit'].includes(made.kind))

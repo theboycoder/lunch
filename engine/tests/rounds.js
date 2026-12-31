@@ -64,5 +64,41 @@ assert.deepEqual(
     ['5m', '15m', '1h'],
     'agents test their rules on 5 minute marks'
 );
+// A round that's over before its turn comes is let go, and the rest open. Any other refusal is an error.
+{
+    const clock = Date.now,
+        store = {
+            get: async (n, k) => kept.get(n + k),
+            set: async (n, k, v) => {
+                kept.set(n + k, v);
+            }
+        },
+        kept = new Map(),
+        asked = [];
+    let t = 1_800_000_255;
+    Date.now = () => t * 1000;
+    const late = {
+            id: 'B',
+            openRound: async ({ open, close, stop, coin = 'BTC' }) => {
+                t += 8;
+                asked.push(`${coin} ${open - 1_800_000_000}`);
+                if (t >= close - stop) throw new Error('HostError: Error(Contract, #1)');
+                return 1;
+            }
+        },
+        r = new Rounds({ store, name: 'B', book: late });
+    await r.post();
+    assert.ok(
+        asked.includes('HYPE 0') && !kept.has('roundsB:HYPE:hype5m:1800000000'),
+        'the round that was over is kept'
+    );
+    assert.ok(kept.has('roundsB:HYPE:hype1h:1800000000'), 'the one after it never opened');
+    late.openRound = async () => {
+        throw new Error('txInsufficientBalance');
+    };
+    t += 3600;
+    await assert.rejects(r.post(), /txInsufficientBalance/);
+    Date.now = clock;
+}
 console.log('rounds: all checks pass');
 process.exit(0);

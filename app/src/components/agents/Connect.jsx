@@ -81,7 +81,7 @@ How a call pays: amounts are whole USDC, from 1. Every call is matched with some
 House rules, enforced by the server:
 The odds are set about 2 seconds after you send a call, at the price then, and the response tells you what it pays (expect 5 to 12 seconds per call). It can't be cancelled once sent. If lunch can't take it at those odds, no money moves and the error says why.
 Betting stops 40 seconds before a 5 min round ends, 70 seconds before 15 min, 190 seconds before an hour. Use the round's stops field, not these numbers.
-A call can be refused when the round can't cover what it would pay (each win pays at most 20 USDC). The error says so: try less, the other side, or the next round.
+A call can be refused when the round can't cover what it would pay. The error says so: try less, the other side, or the next round.
 A side at 95% or more can't be called.
 This key may call ${rounds} rounds, up to ${agent.perRound} USDC a round, until ${date(agent.expires)}. It has ${agent.budget} USDC in an account of its own, and its wins go back in, so that is the most it can lose. One call a second. When it can't cover a call, calls fail with "left" or "out of money" in the error: stop then and tell me.
 Rounds settle on BTC's last trade on Coinbase before the second they open and before the second they close. An exact tie pays each side half (result: void). Results can show "open" for up to half a minute after the close. For a loss limit, count every open call as lost.

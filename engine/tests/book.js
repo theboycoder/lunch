@@ -56,6 +56,7 @@ const clock = Date.now,
     into = clock() % 900_000,
     skip = into > 600_000 ? 960_000 - into : 0;
 Date.now = () => clock() + skip;
+S.rpc.Server.prototype.getLedgerEntries = async () => ({ entries: [] }); // nobody here has a wallet on Stellar
 const store = new SqliteStore(':memory:');
 const [alice, bob] = [S.Keypair.random(), S.Keypair.random()];
 const seats = new Map([
@@ -326,7 +327,7 @@ let paused = false; // lunch's off switch
 let asked = 0; // more requests than one address may make in a minute
 hunch.watch();
 await new Promise(resolve => setTimeout(resolve, 50));
-const base = await hunch.listen(3993);
+const base = await hunch.listen(0);
 const raw = async (method, path, body, token) => {
     const response = await fetch(base + path, {
         method,
@@ -766,7 +767,10 @@ try {
         "a call that's all but lost sells for next to nothing, and a sure one for no more than a call can cost"
     );
     assert.deepEqual(
-        [fairChance(100_000, 99_900, 45, 6e-5)[0] < 500, fairChance(100_000, 99_900, 45, 6e-5, true)[0] < 100],
+        [
+            fairChance(100_000, 99_800, 45, 6e-5, 300)[0] < 500,
+            fairChance(100_000, 99_800, 45, 6e-5, 300, true)[0] < 100
+        ],
         [false, true],
         'the odds stop at 5%, what a share is worth does not'
     );
@@ -775,6 +779,44 @@ try {
     assert.match((await close(own.id)).error, /closed already/);
     const [done] = (await call('GET', `/api/people/${bob.publicKey()}`)).calls.filter(c => c.id === own.id);
     assert.deepEqual([done.result, done.profit], ['sold', -0.36]);
+    {
+        // One round gets a tenth of what the market maker may still lose today, so it never uses the day up for the others. What makes a round safer goes in, and getting out may take all of it.
+        const bet = (side, amount) =>
+                quiet(() => call('POST', '/api/calls', { question: fifteen.question, side, amount }, b)),
+            up = await bet('Up', 5);
+        assert.equal(up.status, 200, up.error);
+        limits[0] = 60;
+        assert.match((await bet('Up', 3)).error, /this round can't cover a 3 USDC call on Up/);
+        const down = await bet('Down', 3);
+        assert.equal(down.status, 200, down.error);
+        downs[0] = 50;
+        assert.match((await bet('Up', 3)).error, /can't cover/);
+        for (const { id } of [up, down]) {
+            const { status, error } = await close(id);
+            assert.equal(status, 200, error);
+        }
+        delete limits[0];
+        delete downs[0];
+        // Two wallets of one person bet against each other, and then one gets out early: what the house would buy there is a new risk, so it's a tenth too.
+        const were = { ...cash },
+            { market } = await store.get('round-of', fifteen.question),
+            waits = { account: 3, n: 77, market, bid: false, price: 500, left: 90 * UNIT };
+        cash[2] = 1000;
+        limits[0] = 100;
+        orders.set('3:77', waits);
+        await heard('rested', waits);
+        const took = await bet('Up', 45);
+        assert.equal(took.status, 200, took.error);
+        assert.equal(cash[0], were[0], 'the house has nothing in it');
+        assert.match((await close(took.id)).error, /nobody can take that much/);
+        assert.equal(cash[0], were[0]);
+        delete limits[0];
+        const out = await close(took.id);
+        assert.equal(out.status, 200, out.error);
+        await heard('cancelled', waits);
+        orders.delete('3:77');
+        Object.assign(cash, were);
+    }
     const other = await call('POST', '/api/calls', { question: fifteen.question, side: 'Down', amount: 5 }, b);
     fault = 'lost'; // it landed, but nobody told us
     const quietly = await close(other.id);
@@ -1245,6 +1287,20 @@ try {
             (await quietly('PATCH', '/api/me/agents/' + tries.id, { practice: true })).error,
             /only an agent that practices/
         );
+        {
+            // It costs nothing and a wallet is free, so wallets that never bet share nine a day from one place. A player who has bet doesn't count, nor does another place.
+            const one = (net, who = S.Keypair.random().publicKey()) =>
+                    hunch.mint(
+                        who,
+                        { name: 'Tries', perRound: 2, markets: ['1h'], budget: 20, practice: true, playbook: rule },
+                        net
+                    ),
+                made = [];
+            for (let i = 0; i < 9; i++) made.push(await one('203.0.113.7'));
+            await assert.rejects(one('203.0.113.7'), /all the practice for today/);
+            made.push(await one('203.0.113.8'), await one('203.0.113.7', bob.publicKey()));
+            for (const { id } of made) await store.set('agents', id, { ...(await its(id)), revoked: true });
+        }
         await store.set('agents', tries.id, { ...(await its(tries.id)), revoked: true, home: true });
         // The same payment sent again is still one payment: it doesn't make a second agent, or a bigger one that's off.
         {
@@ -1353,13 +1409,22 @@ try {
         ])
             assert.equal((await call('DELETE', `/api/me/orders/${o.id}`, undefined, who)).state, 'cancelled');
         // Its round stops taking bets: what's left comes off the book by itself, and the money is back.
-        const late = await orderBy(b, { side: 'Up', amount: 2, maxChance: 1000 }),
-            then = cash[2];
-        await store.set('orders', late.id, { ...(await store.get('orders', late.id)), stops: Date.now() / 1000 - 10 });
-        for (let i = 0; i < 40 && (await orderOf(b, late)).state === 'open'; i++)
-            await new Promise(resolve => setTimeout(resolve, 50));
-        assert.equal((await orderOf(b, late)).state, 'expired');
-        assert.ok(Math.abs(cash[2] - then - 2) < 0.001);
+        for (paused of [false, 'no new bets right now']) {
+            const says = paused;
+            paused = false;
+            const late = await orderBy(b, { side: 'Up', amount: 2, maxChance: 1000 }),
+                then = cash[2];
+            paused = says;
+            await store.set('orders', late.id, {
+                ...(await store.get('orders', late.id)),
+                stops: Date.now() / 1000 - 10
+            });
+            for (let i = 0; i < 40 && (await orderOf(b, late)).state === 'open'; i++)
+                await new Promise(resolve => setTimeout(resolve, 50));
+            assert.equal((await orderOf(b, late)).state, 'expired', `switched off: ${!!says}`);
+            assert.ok(Math.abs(cash[2] - then - 2) < 0.001);
+        }
+        paused = false;
     }
 
     // Settling. Nothing before the close; then every round with calls, once, on its two signed prices.
@@ -1670,6 +1735,19 @@ try {
         assert.equal(open.status, 200, open.error);
         paused = true;
         assert.equal((await bet()).error, 'no new bets right now');
+        assert.equal(
+            (
+                await quiet(() =>
+                    call(
+                        'POST',
+                        '/api/me/orders',
+                        { question: hour.question, side: 'Up', amount: 3, maxChance: 3000 },
+                        a
+                    )
+                )
+            ).error,
+            'no new bets right now'
+        );
         assert.equal(bets.length, sent);
         assert.equal(
             (await quiet(() => call('POST', `/api/calls/${encodeURIComponent(open.id)}/close`, {}, a))).status,

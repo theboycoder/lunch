@@ -82,6 +82,11 @@ export default function Ready({ address, amount, tx, passkey, onClose }) {
         )}
         {row("Network", "Stellar testnet")}
         {row("Key", passkey ? "Your passkey" : "Only in this browser")}
+        {!passkey && (
+          <p style={{ margin: "4px 0 0", fontSize: 15, lineHeight: 1.45, color: MUTED }}>
+            Clear its data and the account is gone.
+          </p>
+        )}
         <button
           onClick={() => {
             haptic.light();

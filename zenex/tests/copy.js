@@ -401,4 +401,35 @@ assert.deepEqual(go({ 1: at(2000, 200) }, { 1: true }, { 1: at(2000, 200) }), []
     await c.tick();
     assert.deepEqual(sent, ['open']); // one of its own is on its way in
 }
+// The machine dies right after somebody paid, and the next one starts on older records: it makes them the same wallet, so nobody's money is behind a lost key.
+{
+    const memory = () => {
+            const data = {};
+            return {
+                get: async (n, k) => structuredClone(data[n + k]),
+                set: async (n, k, v) => {
+                    data[n + k] = structuredClone(v);
+                }
+            };
+        },
+        paid = [],
+        zenex = {
+            ready: async () => {},
+            mine: async () => ({ usdc: 0, open: [] }),
+            pay: async (owner, amount, to) => {
+                paid.push(to);
+                return { xdr: 'x', hash: 'h' + paid.length };
+            }
+        };
+    const rule = { side: 'dip', look: 6, move: 4, boost: 2, win: 4, stop: 2, hold: 24 },
+        on = store => new Copier({ zenex, store, secret: 'x', price: async () => ({ price: 0.1 }) }),
+        first = on(memory()),
+        next = on(memory());
+    await first.make('me', { rule, budget: 100 });
+    await next.make('me', { rule, budget: 50 });
+    assert.equal(paid[1], paid[0]);
+    await next.make('me', { rule, budget: 50 });
+    await next.make('you', { rule, budget: 50 });
+    assert.equal(new Set(paid).size, 3, 'and every agent has its own');
+}
 console.log('copy: all checks pass');

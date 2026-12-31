@@ -79,7 +79,7 @@ export function CopySheet({ t, on: already, me, cash, login, onClose, onDone }) 
       await forTrades(me, give);
       const { agent } = await startCopy(t.who, give, () => setBusy("Starting your copy"));
       haptic.success();
-      toast.success({ title: `Copying ${short(t.who)}`, sub: "Their next trade is yours too" });
+      toast.success({ title: `Copying ${short(t.who)}`, sub: "You follow their next trades" });
       onDone(agent);
     } catch (e) {
       toast.error(e.message);

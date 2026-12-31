@@ -1,5 +1,6 @@
 // The words and the sums for a ten second bet. stake and paid are dollars.
 export const cash = n => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+export const payOf = bet => Math.round(bet * 195) / 100; // what Flyby's market pays a winner
 export const gain = n => (n < 0 ? "-" : "+") + cash(Math.abs(Math.round(n * 100) / 100));
 /** way: 1 won, 0 the price was the same, -1 lost. */
 export const ended = ({ paid }, stake) => ({

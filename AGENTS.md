@@ -1,6 +1,6 @@
 # For coding agents
 
-lunch: Bitcoin rounds, XLM perps and trading agents on Stellar testnet. Read README.md for what it is.
+lunch: Bitcoin and HYPE rounds, XLM perps, Berserk and trading agents on Stellar testnet. Read README.md for what it is.
 
 ## Run it
 
@@ -10,7 +10,7 @@ PORT=4000 npm run demo
 npm run demo -- --fresh   # new keys and contracts
 ```
 
-It keeps running until you stop it. It's ready when it prints `lunch is on http://localhost:3020`. Needs Node 22.13 or newer and the network: Stellar testnet's RPC and friendbot, Coinbase's public prices, Zenex's public prices.
+It keeps running until you stop it. It's ready when it prints `lunch is on http://localhost:3020`. Its six rounds then open one after another, which takes up to a minute. Needs Node 22.13 or newer and the network: Stellar's RPC (testnet and mainnet) and friendbot, Coinbase, Zenex and Flyby.
 
 No environment variable is required. `ANTHROPIC_API_KEY` lets agents understand free text; without it, plain strategies and orders still work.
 
@@ -23,7 +23,7 @@ curl -s localhost:3020/api/rounds    # the live rounds, with their contract and 
 curl -s localhost:3020/api/perps     # the XLM market
 ```
 
-In a browser: Log in, "Play with 1,000 testnet USDC", open the 1 hour round, bet $10. The bet's transaction is on Stellar within a few seconds. Contract ids are in `deployment.json`.
+In a browser: Log in, "Play without a passkey", open the 1 hour round, bet $10. The bet's transaction is on Stellar within a few seconds. Contract ids are in `deployment.json`.
 
 ## Where to look
 

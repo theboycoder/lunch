@@ -1157,6 +1157,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "lunch-prices"
 version = "0.1.0"
 dependencies = [
+ "ed25519-dalek",
  "soroban-sdk",
 ]
 
@@ -1283,6 +1284,7 @@ checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 name = "perps-oracle"
 version = "0.1.0"
 dependencies = [
+ "ed25519-dalek",
  "soroban-sdk",
 ]
 
@@ -1356,8 +1358,10 @@ dependencies = [
 name = "price-rounds"
 version = "0.1.0"
 dependencies = [
+ "ed25519-dalek",
  "lunch-prices",
  "outcomes",
+ "signed",
  "soroban-sdk",
 ]
 

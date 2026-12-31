@@ -541,7 +541,13 @@ for (const [text, is] of [
     ['CLOSE MY SHORT!!', 1],
     ['should i close it?', 0],
     ['close half', 0],
-    ["don't close it", 0]
+    ["don't close it", 0],
+    ['close it?', 0],
+    ['close?', 0],
+    ['sell it?', 0],
+    ['get out??', 0],
+    ['close it\uFF1F', 0],
+    ['close it? please', 0]
 ])
     assert.equal(closeIn(text), !!is, text);
 // Clear enough to trade on at once, or something the AI only read as an order: then it asks first.
@@ -549,6 +555,7 @@ for (const t of [
     'get me out',
     'lock in some profit',
     'can you open a short?',
+    'can you close it?',
     'i think it goes up, go long',
     'no open xlm short right now',
     'move the stop to where i got in',
@@ -565,7 +572,10 @@ for (const t of [
     'i think xlm will go down',
     'hmm maybe',
     'is it going to drop?',
-    'should i sell?'
+    'should i sell?',
+    'close it?',
+    'sell it?',
+    'get out?'
 ])
     assert.ok(!tells(t), t);
 // A crowd asking for the price costs one request, a slow source holds nobody up while the last price is good, and one that fails leaves the last price with its own time.

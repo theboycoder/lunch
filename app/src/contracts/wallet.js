@@ -75,7 +75,8 @@ async function ownKey(name, plain) {
     } else if (!k) {
       const made = await crypto.subtle.generateKey(ED, false, ["sign", "verify"]);
       await kept("readwrite", s => s.add(made, name)).catch(() => {});
-      k = await look(name); // another tab may have been first
+      navigator.storage?.persist?.().catch(() => {});
+      /* asks the browser not to clear it to save space */ k = await look(name); // another tab may have been first
     }
     if (old) {
       const test = crypto.getRandomValues(new Uint8Array(32));

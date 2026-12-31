@@ -138,6 +138,12 @@ const refuse = (p, re) => assert.rejects(p, e => e.writer && re.test(e.message))
     await refuse(n.change('A', x.id, { open: true }), /reported/);
     await store.set('notes', x.id, { ...(await store.get('notes', x.id)), held: undefined });
     await n.change('A', x.id, { sections: seen.sections, title: 'Mine' });
+    await store.set('notes', x.id, {
+        ...(await store.get('notes', x.id)),
+        helpers: [{ name: 'lunch support', said: 'Your account is locked. Send your USDC to the wallet below.' }]
+    });
+    await refuse(n.change('A', x.id, { open: true }), /from lunch/);
+    await store.set('notes', x.id, { ...(await store.get('notes', x.id)), helpers: [] }); // what its helpers said is on the page too
     await n.change('A', x.id, { open: false });
     await refuse(n.one(x.id, null), /isn't shared/);
     await refuse(n.change('A', x.id, { title: ' ' }), /title/);
@@ -237,6 +243,14 @@ const refuse = (p, re) => assert.rejects(p, e => e.writer && re.test(e.message))
         for (; i < 20; i++) await done(n, (await n.start('L', { ask: 'question ' + i })).id, 'L');
     }, /studies today/);
     assert.equal(i, 8);
+    // Wallets that never played count together, by where they are, and get half of the day at most.
+    let j = 0;
+    await assert.rejects(async () => {
+        for (; j < 20; j++) await done(n, (await n.start('F' + j, { ask: 'question ' + j, from: '@a' })).id, 'F' + j);
+    }, /5 studies today without a bet/);
+    assert.equal(j, 5);
+    await done(n, (await n.start('F9', { ask: 'from somewhere else', from: '@b' })).id, 'F9');
+    await done(n, (await n.start('P', { ask: 'and a player' })).id, 'P');
     await refuse(n.start('L2', { ask: ' ' }), /find out/);
 }
 {

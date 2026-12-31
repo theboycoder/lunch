@@ -468,7 +468,7 @@ function useRows({ open: all, feed, onRound, onXlm, onAgent, onSell }) {
                 <Way up={w.way > 0}>{sideOf(w.way)}</Way> XLM at {at(w.at)}
               </>
             ),
-            sub: "Waiting for that price",
+            sub: w.refused ? "No room for it yet, still trying" : "Waiting for that price",
             main: money(w.margin),
             small: "Limit order",
             name: (

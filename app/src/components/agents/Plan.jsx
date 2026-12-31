@@ -92,8 +92,8 @@ function useXlmPlan(rule, stake) {
           { label: "Stop loss", at: exit(rule.stop, -1), tone: RED },
         ]
       : [
-          go.long && { label: "Goes long at", at: go.long, tone: "#15803d" },
-          go.short && { label: "Goes short at", at: go.short, tone: RED },
+          go.long && { label: "Goes Long at", at: go.long, tone: "#15803d" },
+          go.short && { label: "Goes Short at", at: go.short, tone: RED },
         ].filter(Boolean),
   };
 }

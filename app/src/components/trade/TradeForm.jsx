@@ -54,6 +54,7 @@ export default function TradeForm({
     setLimitPx(Math.max(5, Math.min(94, actPct - 3)));
   }, [side, orderType]); // eslint-disable-line react-hooks/exhaustive-deps
   const isLimit = orderType === "limit";
+  const decided = !closed && !isLimit && Math.max(yPct, nPct) >= 95; // no bets now, so no payout to show either
   const raise = me && amt >= 1 && !closed ? raisesTo(me, Math.floor(amt)) : null; // said beside the fee: the same tap also raises the daily limit
   const stack = useTall() && isMobile; // payout under its label, where there's room
 
@@ -141,7 +142,7 @@ export default function TradeForm({
               }}
             >
               {pct >= 95
-                ? "No fill"
+                ? "\u00a0"
                 : pct > 0
                   ? ((quote?.(k, 10000) ?? (10000 * 100) / pct) / 10000).toFixed(2) + "x"
                   : "\u2014"}
@@ -234,56 +235,58 @@ export default function TradeForm({
       {/* ── Divider ── */}
       <div style={{ height: 1, background: BORDER, marginBottom: 16 }} />
 
-      {/* ── To win ── always there: opening it on the first dollar pushed the slider out from under your finger ── */}
-      <div
-        style={{
-          display: "flex",
-          flexDirection: stack ? "column" : "row",
-          justifyContent: stack ? "center" : "space-between",
-          alignItems: "center",
-          paddingBottom: 20,
-          gap: stack ? 4 : 8,
-        }}
-      >
-        <div style={{ minWidth: 0 }}>
-          <div
-            style={{
-              fontSize: 15,
-              fontWeight: 700,
-              color: TEXT,
-              letterSpacing: "-0.01em",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: stack ? "center" : "flex-start",
-              gap: 6,
-            }}
-          >
-            Payout
-            <InfoTip
-              text={`${isLimit ? "The least you get if it fills and you're right." : `What you get if you're right, after a ${money(fee?.(side, Math.floor(amt)) ?? 0)} fee. The odds can move a little while it's being placed. If they move more than 5 points against you, nothing is spent.`}${raise ? ` This also raises your daily limit to $${raise.toLocaleString("en-US")}.` : ""}`}
-            />
-          </div>
-        </div>
+      {/* ── To win ── there before the first dollar: opening it then pushed the slider out from under your finger ── */}
+      {!closed && !decided && (
         <div
           style={{
-            fontSize: toWin >= 100000 ? 20 : toWin >= 10000 ? 24 : toWin >= 1000 ? 28 : 32,
-            fontWeight: 800,
-            lineHeight: 1,
-            letterSpacing: "-0.03em",
-            color: amt > 0 ? GREEN : MUTED,
-            transition: "color 0.2s",
-            fontFamily: SF,
-            textAlign: stack ? "center" : "right",
-            whiteSpace: "nowrap",
+            display: "flex",
+            flexDirection: stack ? "column" : "row",
+            justifyContent: stack ? "center" : "space-between",
+            alignItems: "center",
+            paddingBottom: 20,
+            gap: stack ? 4 : 8,
           }}
         >
-          {money(isLimit ? atMost?.(limitPx, Math.floor(amt)) || toWin : toWin)}
+          <div style={{ minWidth: 0 }}>
+            <div
+              style={{
+                fontSize: 15,
+                fontWeight: 700,
+                color: TEXT,
+                letterSpacing: "-0.01em",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: stack ? "center" : "flex-start",
+                gap: 6,
+              }}
+            >
+              Payout
+              <InfoTip
+                text={`${isLimit ? "The least you get if it fills and you're right." : `What you get if you're right, after a ${money(fee?.(side, Math.floor(amt)) ?? 0)} fee. The odds can move a little while it's being placed. If they move too far against you, nothing is spent.`}${raise ? ` This also raises your daily limit to $${raise.toLocaleString("en-US")}.` : ""}`}
+              />
+            </div>
+          </div>
+          <div
+            style={{
+              fontSize: toWin >= 100000 ? 20 : toWin >= 10000 ? 24 : toWin >= 1000 ? 28 : 32,
+              fontWeight: 800,
+              lineHeight: 1,
+              letterSpacing: "-0.03em",
+              color: amt > 0 ? GREEN : MUTED,
+              transition: "color 0.2s",
+              fontFamily: SF,
+              textAlign: stack ? "center" : "right",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {money(isLimit ? atMost?.(limitPx, Math.floor(amt)) || toWin : toWin)}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ── CTA ── messages stay above this part of the drawer (common/Toast.jsx) */}
       <div data-foot>
-        {!closed && !isLimit && Math.max(yPct, nPct) >= 95 ? (
+        {decided ? (
           <div
             style={{
               width: "100%",
@@ -295,9 +298,9 @@ export default function TradeForm({
             }}
           >
             <div style={{ fontSize: 15, fontWeight: 700, color: TEXT, letterSpacing: "-0.01em" }}>
-              Round all but decided
+              {yPct > nPct ? "Up" : "Down"} has all but won
             </div>
-            <div style={{ fontSize: 12.5, color: MUTED, marginTop: 3 }}>One side is at 95%</div>
+            <div style={{ fontSize: 12.5, color: MUTED, marginTop: 3 }}>This round takes no more bets</div>
             {onNext && <NextRound onClick={onNext} />}
           </div>
         ) : closed ? (

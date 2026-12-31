@@ -11,7 +11,7 @@ const points = Array.from({ length: 400 }, (_, i) => ({ t: (i - 50) * 1000, v: (
   line = pathOf(points, 0, seconds * 1000);
 assert.equal(line.length, 301, "the round's own seconds and no others");
 line.forEach(([t, y], i) => {
-  const [up] = fairChance(at, y, seconds - t / 1000, 0.00006);
+  const [up] = fairChance(at, y, seconds - t / 1000, 0.00006, seconds);
   if (Math.abs(up - 5000) > 5) assert.equal(up > 5000, y > at, `second ${i}`);
   if (i && y > at !== line[i - 1][1] > at) crossed++;
 });

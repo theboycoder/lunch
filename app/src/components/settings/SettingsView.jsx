@@ -80,7 +80,7 @@ function Limit({ me, setMe }) {
             Daily limit <span style={{ fontVariantNumeric: "tabular-nums" }}>${me.limit.toLocaleString("en-US")}</span>
           </div>
           <div style={{ ...sub, margin: "3px 0 0" }}>
-            The most your own Bitcoin bets can lose in a day. Only you can change it.
+            The most your own round bets can lose in a day. Only you can change it.
           </div>
         </div>
         <button

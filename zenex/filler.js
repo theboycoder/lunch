@@ -76,6 +76,7 @@ export class Filler {
     #store;
     #out;
     #events;
+    #shut;
     #line = Promise.resolve();
     #held = new Map();
     #served = new Map();
@@ -85,8 +86,9 @@ export class Filler {
     #busy = 0;
 
     // held: what each player has, as last read. news: every trade on the market. met: the ones whose trader was looked at.
-    /** price: { bid, ask } in dollars. out(): how to tell the price a side is liquidated at, as things are now. events: every trade on the market, by anybody, as { id, who }. */
-    constructor({ key, network, market, feed, price, store, out, events = async () => [] }) {
+    /** price: { bid, ask } in dollars. out(): how to tell the price a side is liquidated at, as things are now. events: every trade on the market, by anybody, as { id, who }. shut(): while nothing new may open, only ways out are filled. */
+    constructor({ key, network, market, feed, price, store, out, events = async () => [], shut = () => false }) {
+        this.#shut = shut;
         this.#key = key;
         this.#network = network;
         this.#market = market;
@@ -151,13 +153,22 @@ export class Filler {
         );
     }
 
+    /** Whether the market keeps refusing an order, too full for it say. It's tried again every minute all the same. */
+    refused(user, id) {
+        return (this.#held.get(user)?.fails.get(id) ?? 0) > 2;
+    }
+    /** The next thing to do for these players, if any. */
+    async next(held, served) {
+        return jobs(held, await this.#now(), await this.#out(), served).find(job => job.rank < 2 || !this.#shut());
+    }
+
     /** Looks at someone again, right after they trade or move a stop, and does what can be done for them now. */
     async look(user) {
         await this.#read(user);
         const ran = [];
         for (let i = 0; i < 3; i++) {
             const h = this.#held.get(user),
-                [job] = h ? jobs(new Map([[user, h]]), await this.#now(), await this.#out()) : [];
+                job = h && (await this.next(new Map([[user, h]])));
             if (!job) break;
             ran.push(await this.#do(job));
         }
@@ -207,7 +218,7 @@ export class Filler {
             return r;
         } // done, or somebody else did it
         const n = (held?.fails.get(id) ?? 0) + (/#721\)/.test(r.error) ? 0 : 1);
-        held?.fails.set(id, n); // 721: a new trade can't close for its first 35 seconds
+        held?.fails.set(id, n); // 721: a new trade can't close for its first 30 seconds
         // Tried again with a newer price in a few seconds: an order only waits a minute to be filled. One that ran out (731) can only be taken off by its owner. A limit, a way out or a liquidation is never given up on.
         held?.skip.set(id, Date.now() + (/#731\)/.test(r.error) ? 86_400_000 : again(order, n)));
         if (n && !/#731\)/.test(r.error))
@@ -245,7 +256,7 @@ export class Filler {
             ); // one that can't be read never holds up the rest
         for (const e of fresh) if (known.has(e.who)) this.#met.add(e.id);
         for (const until = Date.now() + 25_000; this.#held.size && Date.now() < until; ) {
-            const [job] = jobs(this.#held, await this.#now(), await this.#out(), this.#served);
+            const job = await this.next(this.#held, this.#served);
             if (!job) break;
             await this.#do(job).catch(e => {
                 this.#held.get(job.user)?.skip.set(job.id, Date.now() + 4_000);

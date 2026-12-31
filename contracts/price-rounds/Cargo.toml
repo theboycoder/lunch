@@ -21,3 +21,9 @@ soroban-sdk = { workspace = true }
 soroban-sdk = { workspace = true, features = ["testutils"] }
 outcomes = { path = "../outcomes" }
 lunch-prices = { path = "../lunch-prices" }
+signed = { path = "../signed" }
+ed25519-dalek = "2.2.0"
+
+[[test]]
+name = "rules"
+path = "tests/rules.rs"

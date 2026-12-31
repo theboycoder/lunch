@@ -172,6 +172,9 @@ await lunch.thinkOnce(now);
 assert.equal(asked, null, 'a stopped one stays stopped');
 // The link knocks at an address only it knows. What it says about where a visitor is counts, and what anybody else says about themselves doesn't.
 {
+    const real = Date.now,
+        still = real();
+    Date.now = () => still; // requests are counted by the minute, so this one doesn't end halfway
     const { lookOf } = await import('../names.js');
     assert.ok(
         lookOf('mila') === lookOf('rnila') && lookOf('lola') === lookOf('1o_la') && lookOf('gas2') !== lookOf('gas3')
@@ -186,7 +189,7 @@ assert.equal(asked, null, 'a stopped one stays stopped');
             door,
             ipHeader: 'x-ip'
         }),
-        base = await site.listen(3987);
+        base = await site.listen(0);
     const write = (path, headers, body = {}) =>
         fetch(base + path, { method: 'POST', headers, body: JSON.stringify(body) }).then(r => r.status);
     const many = async (path, headers) => {
@@ -195,12 +198,17 @@ assert.equal(asked, null, 'a stopped one stays stopped');
         return blocked;
     };
     assert.equal(
-        await many('/api/none', i => ({ 'x-ip': `9.9.9.${i}`, 'cf-connecting-ip': '1.1.1.1' })),
+        await many('/api/none', i => ({
+            'x-ip': `9.9.9.${i}`,
+            'cf-connecting-ip': `8.8.8.${i}`,
+            'x-forwarded-for': `8.8.4.${i}`,
+            'x-real-ip': `8.8.6.${i}`
+        })),
         30,
         'a made-up address is one visitor all the same'
     );
     assert.equal(
-        await many(`/${door}/api/none`, i => ({ 'x-ip': `9.9.9.${i}`, 'cf-connecting-ip': '1.1.1.1' })),
+        await many(`/${door}/api/none`, i => ({ 'x-ip': `9.9.9.${i}` })),
         0,
         'through the link each is their own'
     );
@@ -226,14 +234,37 @@ assert.equal(asked, null, 'a stopped one stays stopped');
     for (const who of ['N1', 'N2', 'N3']) await known(who);
     console.error = () => {};
     await store.set('boards', 'abcabcabcabc', { id: 'abcabcabcabc', owner: 'G1', title: 'Hi', open: true, pins: [] });
-    const as = who => ({ 'x-ip': '5.5.5.5', ...(who && { Authorization: 'Bearer ' + who }) }),
-        report = who => write(`/${door}/api/report`, as(who), { kind: 'board', id: 'abcabcabcabc' });
+    const as = (who, at = 5) => ({ 'x-ip': '5.5.5.' + at, ...(who && { Authorization: 'Bearer ' + who }) }),
+        report = (who, at) => write(`/${door}/api/report`, as(who, at), { kind: 'board', id: 'abcabcabcabc' });
     for (const who of ['P1', 'P1', 'P1', 'P2', 'N1', 'N2', 'N3', null, null, null])
         assert.equal(await report(who), 200);
     assert.equal((await store.get('boards', 'abcabcabcabc')).open, true, 'two players are two');
     await report('P3');
+    await report('P2', 6);
+    assert.equal(
+        (await store.get('boards', 'abcabcabcabc')).open,
+        true,
+        'three players in two places could be two people'
+    );
+    await report('P3', 7);
     const held = await store.get('boards', 'abcabcabcabc');
     assert.deepEqual([held.open, held.held, await report('P1')], [false, true, 400]);
+    // Ten wallets from one place may be in the hourly runs. One that's in may change what it runs.
+    const runIn = (who, at = '8.8.8.8') =>
+        site.enterRun(
+            who,
+            { playbook: { play: 'follow', move: 0, from: 45, to: 240, min: 0, odds: 80, amount: 1 }, round: '5m' },
+            at
+        );
+    for (let i = 0; i < 10; i++) await runIn('R' + i);
+    await assert.rejects(runIn('R10'), /10 from one place/);
+    await runIn('R3');
+    await runIn('R10', '8.8.8.9');
+    // Somebody who has played isn't counted with whoever is on the same wifi, and one that never got in used nobody's place.
+    await runIn('P1');
+    for (let i = 0; i < 10; i++)
+        await assert.rejects(site.enterRun('X' + i, { playbook: { nonsense: true }, round: '5m' }, '8.8.7.7'));
+    await runIn('R11', '8.8.7.7');
     // What a note finds is said in an agent's own voice, so it can only be asked for with an agent of your own.
     assert.equal(
         await write(`/${door}/api/me/notes`, as('P1'), { ask: 'do drops come back?', days: 1, agent: 'a1' }),
@@ -264,5 +295,97 @@ await store.set('agent-chats', 'a1', [
 ]);
 assert.ok((await lunch.chat('G1', { agent: 'a1', text: 'how are you doing' })).reply);
 assert.equal(asked.text, 'how are you doing');
+// A wallet is free, so everybody who never played shares one place's messages. Whoever has bet has their own.
+{
+    const says1 = (who, at) => lunch.chat(who, { messages: [{ who: 'you', text: 'how are you doing' }] }, at);
+    let n = 0;
+    await assert.rejects(async () => {
+        for (; n < 60; n++) await says1('W' + n, '9.9.9.1');
+    }, /40 messages today without a bet/);
+    assert.equal(n, 40);
+    await says1('W99', '9.9.9.2');
+    await says1('P1', '9.9.9.1');
+}
+Date.now = () => performance.timeOrigin + performance.now();
+// Who has played, once and for good: a bet, Berserk, or an XLM trade, open, waiting or long over. They don't share the newcomers' messages, nor the newcomers' practice places.
+{
+    const plan = {
+        round: '5m',
+        play: 'follow',
+        move: 0,
+        from: 45,
+        to: 300,
+        min: 0,
+        odds: 95,
+        trend: null,
+        streak: null,
+        swing: null,
+        rest: null,
+        reply: 'Hi.',
+        change: false,
+        name: 'X'
+    };
+    let past = ['OLD'];
+    const make = extra =>
+            new Hunch({
+                ...extra,
+                engine: {},
+                store,
+                tournament: { rounds: [] },
+                oracle: { priceAt: async () => null },
+                spot: async () => ({ price: 50_000, timestamp: Date.now() }),
+                sureFor: 0,
+                writer: async () => plan,
+                berserk: { of: async () => 0, bets: async who => (who === 'BERSERKER' ? [Date.now()] : []) },
+                perps: {
+                    copies: null,
+                    facts: async () => ({ price: 0.115 }),
+                    past: async who => (past.includes(who) ? [{}] : []),
+                    mine: async who => ({ open: [], waiting: who === 'WAITER' ? [{ id: 1, at: 0.1, margin: 50 }] : [] })
+                }
+            }),
+        is = make();
+    const say = (who, at) =>
+        is.chat(who, { messages: [{ who: 'you', text: 'how are you doing' }] }, at).then(
+            () => 'ok',
+            e => e.message
+        );
+    delete maps['ai-days'];
+    delete maps.players;
+    for (const who of ['P1', 'P2']) maps.calls['c' + who].usdc = true;
+    for (let i = 0; i < 40; i++) assert.equal(await say('v' + i, '9.9.9.1'), 'ok');
+    assert.match(await say('v40', '9.9.9.1'), /40 messages today without a bet/);
+    for (const who of ['BERSERKER', 'WAITER', 'OLD', 'P1']) assert.equal(await say(who, '9.9.9.1'), 'ok', who);
+    past = [];
+    await new Promise(done => setTimeout(done, 1100));
+    assert.equal(await say('OLD', '9.9.9.1'), 'ok', 'once is enough');
+    for (let p = 0; p < 6; p++) for (let i = 0; i < 40; i++) await say(`w${p}${i}`, `10.0.${p}.1`);
+    assert.match(await say('judge', '7.7.7.7'), /Place a bet, any size, and we can keep talking/);
+    assert.equal(await say('P2', '7.7.7.7'), 'ok');
+    const cash = make({ book: { id: 'B', account: 1, maker: 1 } }),
+        practice = (who, at) =>
+            cash
+                .mint(
+                    who,
+                    {
+                        name: 'Practice',
+                        perRound: 1,
+                        markets: ['5m'],
+                        budget: 20,
+                        practice: true,
+                        playbook: { play: 'follow', move: 0, from: 45, to: 200, min: 0, odds: 80, amount: 1 }
+                    },
+                    at
+                )
+                .then(
+                    () => 'ok',
+                    e => e.message
+                );
+    maps.agents = Object.fromEntries(
+        Array.from({ length: 150 }, (_, i) => ['p' + i, { id: 'p' + i, owner: 'W' + i, practice: true, markets: [] }])
+    );
+    assert.match(await practice('new', '7.7.7.8'), /Place a bet of your own/);
+    assert.equal(await practice('P1', '7.7.7.8'), 'ok', 'half of the places are for who plays');
+}
 console.log('limits: all checks pass');
 process.exit(0);

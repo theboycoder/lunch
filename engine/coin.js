@@ -8,6 +8,7 @@ const MINUTE = 60_000,
 
 export class Coin {
     prices = [];
+    middle = null; // of what it's bought and sold at right now, for a coin whose last trade can be old news (live.js)
     sigma = 8e-5; // about BTC's usual move, for the second it takes to read the last hour
     #store;
     #oracle;
@@ -85,9 +86,10 @@ export class Coin {
         }
         return fairChance(
             openPrice,
-            last.v,
+            this.middle ?? last.v,
             close - Date.now() / 1000,
             this.sigma * opening(Date.now() / 1000, close),
+            close - open,
             exact
         );
     }
@@ -154,7 +156,8 @@ export class Coin {
                     const mark = Math.floor(Date.now() / 1000 / MARK) * MARK;
                     if (Date.now() / 1000 - mark < 30) this.priceAt(mark);
                 }
-                const { price, timestamp } = await this.#spot();
+                const { price, timestamp, middle = null } = await this.#spot();
+                this.middle = middle;
                 if (timestamp > (this.last()?.t ?? 0)) {
                     this.prices.push({ t: timestamp, v: price });
                     if (this.prices.length > POINTS) {

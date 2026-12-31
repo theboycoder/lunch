@@ -87,7 +87,13 @@ export class Rounds {
         const { key, seconds, label, stop, coin } = round;
         if (await this.#store.get('rounds', name)) return;
         const close = open + seconds;
-        const market = await this.#book.openRound({ open, close, stop, coin });
+        let market;
+        try {
+            market = await this.#book.openRound({ open, close, stop, coin });
+        } catch (error) {
+            if (now() < close - stop) throw error;
+            return;
+        } // betting on it stopped before its turn came
         // A round's number comes from its opening second, so it never repeats, whatever contract it runs on.
         const entry = {
             question: open * 10 + ROUNDS.indexOf(round),
