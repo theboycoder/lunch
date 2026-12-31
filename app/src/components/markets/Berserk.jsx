@@ -3,13 +3,14 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { BRAND, BRAND_TINT, CARD2, DIM, GREEN, NIGHT, RED, SF, TEXT } from "../../constants/theme";
 import { COINS } from "../../constants/config";
-import { berserkNow, getMe, joinBerserk, leaveBerserk, myBerserk } from "../../contracts/api";
+import { berserkNow, cache, getMe, joinBerserk, leaveBerserk, myBerserk } from "../../contracts/api";
 import { LEAST, LIMITS, MOST } from "../../../../engine/stakes.js";
 import { fmtUSD } from "../../utils";
 import { haptic } from "../../utils/haptic";
 import { sfxLoss, sfxPick, sfxWin } from "../../utils/sfx";
 import LiveChart from "../charts/LiveChart";
 import { box } from "../agents/AgentCard";
+import { every } from "../perps/live";
 import useWide, { useTall } from "../../hooks/useWide";
 import { Amount, Bets, Ticket } from "./BerserkSide";
 import Busy from "../common/Busy";
@@ -68,32 +69,23 @@ const Fires = ({ hot = 0, wide, style }) => (
   </span>
 );
 
-/** Whether it can be played now. Looked at when the page opens and once a minute. */
-export function useBerserk() {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    let gone = false;
-    const look = () =>
-      berserkNow().then(
-        b => gone || setOn(!!b.on),
-        () => gone || setOn(false),
-      );
-    look();
-    const id = setInterval(() => document.hidden || look(), 60_000);
-    return () => {
-      gone = true;
-      clearInterval(id);
-    };
-  }, []);
-  return on;
-}
-
-/** The way in, on Markets. */
+/** The way in, on Markets. It's there with the rest of the page: waiting for the server to say it's on made it come in late and push the rounds down. When it's off, its button says so. */
 export function BerserkCard({ mobile, onOpen }) {
+  const [on, setOn] = useState(cache.berserk);
+  useEffect(
+    () =>
+      every(60_000, () =>
+        berserkNow().then(
+          b => setOn((cache.berserk = !!b.on)),
+          () => {},
+        ),
+      ),
+    [],
+  );
   return (
     <button
       onClick={onOpen}
-      aria-label="Play berserk mode"
+      aria-label={on ? "Play berserk mode" : "Berserk mode, off now"}
       style={{
         position: "relative",
         isolation: "isolate",
@@ -128,14 +120,14 @@ export function BerserkCard({ mobile, onOpen }) {
           lineHeight: "48px",
           padding: "0 26px",
           borderRadius: 999,
-          background: "#fff",
-          color: EMBER,
+          background: on ? "#fff" : COAL,
+          color: on ? EMBER : SOFT,
           fontSize: 16,
           fontWeight: 750,
           flexShrink: 0,
         }}
       >
-        Play
+        {on ? "Play" : "Off now"}
       </span>
     </button>
   );

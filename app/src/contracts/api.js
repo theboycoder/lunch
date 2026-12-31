@@ -84,6 +84,7 @@ export const cache = {
   calls: null,
   agents: null,
   bars: null,
+  berserk: true,
   records: {},
   talks: {},
 };

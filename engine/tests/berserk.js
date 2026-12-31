@@ -312,4 +312,12 @@ is(row('A').tries, tries, 'and is not tried again at once');
 fails = null;
 await later(9);
 is(sent.pop(), ['A', 250]);
+b = await make();
+market = { ...real, now: () => new Promise(() => {}) };
+is(
+    await Promise.race([b.mine('A').then(m => m.bank), new Promise(done => setTimeout(done, 300, 'it waits'))]),
+    'BANK',
+    'opening the game never waits for Flyby'
+);
+market = real;
 console.log(`berserk: ${checks} checks pass`);

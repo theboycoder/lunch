@@ -5,7 +5,7 @@ import { ROUNDS } from "../../constants/config";
 import XlmCard from "../perps/XlmCard";
 import RoundCard, { liveRound } from "./RoundCard";
 import RoundRow from "./RoundRow";
-import { BerserkCard, useBerserk } from "./Berserk";
+import { BerserkCard } from "./Berserk";
 
 const head = { fontSize: 26, fontWeight: 750, color: TEXT, letterSpacing: "-0.03em", margin: "0 2px 14px" };
 
@@ -18,8 +18,7 @@ export default function MarketsView({ coins, rounds, mobile, feed, onEnter, onXl
 
   const three = useWide(920),
     two = useWide(600); // a row for each coin, or two by two. A phone gets Home's list
-  const berserk = useBerserk(),
-    live = ROUNDS.map(r => liveRound(r, coins, now, rounds?.[r.key]));
+  const live = ROUNDS.map(r => liveRound(r, coins, now, rounds?.[r.key]));
 
   return (
     <div
@@ -34,7 +33,7 @@ export default function MarketsView({ coins, rounds, mobile, feed, onEnter, onXl
       <XlmCard mobile={mobile} onOpen={onXlm} />
 
       <h2 style={{ ...head, marginTop: 34 }}>Prediction Markets</h2>
-      {berserk && <BerserkCard mobile={mobile} onOpen={onBerserk} />}
+      <BerserkCard mobile={mobile} onOpen={onBerserk} />
       {!two ? (
         <div
           style={{

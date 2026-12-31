@@ -230,7 +230,6 @@ export class Berserk {
         const row = (await this.#all())[address];
         if (row) row.seen = Date.now();
         return {
-            on: await this.on(),
             bank: this.bank,
             ...(this.#held() && { closed: true }),
             ...(row && {
