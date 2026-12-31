@@ -164,12 +164,23 @@ const bringHome = async me => {
   }
   return me;
 };
+/** What's set aside for Berserk comes back first, when the rest of your cash doesn't cover something else. */
+const fromBerserk = async (me, need) => {
+  const short = () => Number(me.usdc ?? 0) + (me.lunch ?? 0) + (me.old ?? 0) < need;
+  if (!(me?.berserk > 0) || !short()) return me;
+  await leaveBerserk();
+  for (let i = 0; i < 25 && short(); i++) {
+    await new Promise(done => setTimeout(done, 1000));
+    me = await getMe(true);
+  } // a bet that's still running ends first
+  return me;
+};
 // You see one balance. Trades are paid from your wallet and calls from your account on the order book, so these move what's
 // missing to where it's needed, with one signature. Both give back the new balances.
 /** Enough for your own calls: `need` in all. A little extra goes along, so the next calls don't ask you to sign. The last browser you used bets for
  *  you until this one takes over. risk: how much may be lost today. When that's over your daily limit, the limit goes up too: the ticket said so. */
 export async function forCalls(was, need, risk = need) {
-  let me = await bringHome(await settled(was));
+  let me = await bringHome(await fromBerserk(await settled(was), need));
   if (me.account == null) me = await getMe(true); // it may have just been opened
   if ((me.lunch ?? 0) < need) {
     await setLunchMoney(
@@ -189,7 +200,7 @@ export async function forCalls(was, need, risk = need) {
 }
 /** Enough in the wallet for a trade, or for an agent. */
 export async function forTrades(was, need) {
-  const me = await bringHome(await settled(was));
+  const me = await bringHome(await fromBerserk(await settled(was), need));
   const lack = need - Number(me.usdc ?? 0);
   if (lack <= 0) return me;
   await setLunchMoney(Math.max(0, Math.floor(((me.lunch ?? 0) - lack) * 100) / 100));
@@ -256,7 +267,7 @@ export async function closeCall(c, round, least, alone) {
             size: c.size,
             spend: saleSpend(c.size, price, fee, alone),
           }),
-        { market: c.market, open: round.open, close: round.close, fee },
+        { ...round, market: c.market },
       );
   return mine("POST", `/calls/${encodeURIComponent(c.call)}/close`, { least, signed }).then(moved);
 }

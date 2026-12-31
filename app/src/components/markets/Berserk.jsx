@@ -21,6 +21,9 @@ import { Flame } from "../looks/Streak";
 import Blaze from "./Blaze";
 import { cash as usd, ended, failed, gain, now as standing, payOf, row } from "./berserkSays";
 
+const NEW = { n: 0, won: 0, run: 0, best: 0 }; // how a game goes: bets over, bets won, how many in a row now, and the most
+let left = { limit: 50, bet: LEAST }; // what they had when they went to another page, to come back to at once. The engine keeps the real one
+
 const RUNS = 10_000,
   STEPS = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100],
   cents = n => Math.round(n * 100) / 100,
@@ -69,9 +72,31 @@ const Fires = ({ hot = 0, wide, style }) => (
   </span>
 );
 
+const CROWD = {
+  wide: [
+    [-306, 176],
+    [-414, 118],
+    [-494, 80],
+    [148, 118],
+    [256, 80],
+  ],
+  small: [
+    [-306, 168],
+    [128, 96],
+  ],
+  phone: [
+    [-16, 108],
+    [62, 60],
+  ],
+}; // who stands in the fire on the card: where from, in px, and how big
+
 /** The way in, on Markets. It's there with the rest of the page: waiting for the server to say it's on made it come in late and push the rounds down. When it's off, its button says so. */
-export function BerserkCard({ mobile, onOpen }) {
-  const [on, setOn] = useState(cache.berserk);
+export function BerserkCard({ me, onOpen }) {
+  const [on, setOn] = useState(cache.berserk),
+    w = window.innerWidth,
+    phone = w < 600,
+    small = w < 380,
+    going = on && !!me && (me.berserk > 0 || (left.of === me.address && !!left.seat)); // they left a game running
   useEffect(
     () =>
       every(60_000, () =>
@@ -85,53 +110,101 @@ export function BerserkCard({ mobile, onOpen }) {
   return (
     <button
       onClick={onOpen}
-      aria-label={on ? "Play berserk mode" : "Berserk mode, off now"}
+      aria-label={going ? "Back to your berserk game" : on ? "Play berserk mode" : "Berserk mode, off now"}
       style={{
         position: "relative",
         isolation: "isolate",
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
-        gap: 16,
         width: "100%",
-        minHeight: mobile ? 132 : 148,
+        height: phone ? 132 : 148,
         marginBottom: 14,
-        padding: mobile ? "0 20px 0 14px" : "0 32px 0 26px",
+        padding: phone ? "0 16px 0 0" : "0 30px",
         border: "none",
         borderRadius: 24,
         background: EMBER,
         overflow: "hidden",
         fontFamily: SF,
-        textAlign: "left",
         cursor: "pointer",
       }}
     >
-      <Blaze high={1} />
-      <Fires wide={!mobile} style={{ bottom: -22 }} />
-      <Sticker skin="orange" lines={["berserk"]} width={mobile ? 178 : 230} fat={11} tag="10 sec" />
-      {!mobile && (
-        <span style={{ flex: 1, fontSize: 18, fontWeight: 700, letterSpacing: "-0.02em", color: "#fff" }}>
-          Tap Up or Down. Ten seconds later you know
-        </span>
-      )}
+      <Blaze bright high={0.95} />
+      {(phone ? CROWD.phone : w < 1040 ? CROWD.small : CROWD.wide).map(([x, size]) => (
+        <Flame
+          key={x}
+          size={size}
+          burns
+          style={{ position: "absolute", left: phone ? x : `calc(50% + ${x}px)`, bottom: -size * 0.12, zIndex: -1 }}
+        />
+      ))}
+      <Sticker
+        skin="fire"
+        lines={["berserk"]}
+        width={phone ? (small ? 170 : 200) - (going ? 14 : 0) : 306}
+        fat={11}
+        tag="10 sec"
+        style={
+          phone
+            ? { margin: `-8px 0 0 ${small ? 34 : 44}px` }
+            : { position: "absolute", left: "50%", top: 6, marginLeft: -153 }
+        }
+      />
       <span
         style={{
-          minHeight: 48,
+          marginLeft: "auto",
           lineHeight: "48px",
-          padding: "0 26px",
+          padding: phone ? "0 18px" : "0 26px",
           borderRadius: 999,
           background: on ? "#fff" : COAL,
           color: on ? EMBER : SOFT,
           fontSize: 16,
           fontWeight: 750,
+          whiteSpace: "nowrap",
           flexShrink: 0,
         }}
       >
-        {on ? "Play" : "Off now"}
+        {going ? "Resume" : on ? "Play" : "Off now"}
       </span>
     </button>
   );
 }
+
+/** What's left of the limit: it runs down like the power in a game. */
+const Left = ({ left, limit, big }) => (
+  <span
+    style={{
+      position: "relative",
+      isolation: "isolate",
+      overflow: "hidden",
+      minWidth: big ? 168 : 132,
+      boxSizing: "border-box",
+      padding: "0 18px",
+      lineHeight: big ? "48px" : "40px",
+      borderRadius: 999,
+      background: COAL,
+      textAlign: "center",
+      fontSize: big ? 23 : 19,
+      fontWeight: 790,
+      letterSpacing: "-0.03em",
+      whiteSpace: "nowrap",
+      fontVariantNumeric: "tabular-nums",
+    }}
+  >
+    <i
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex: -1,
+        background: "#b5360b",
+        transform: `scaleX(${Math.min(1, left / limit)})`,
+        transformOrigin: "0 50%",
+        transition: "transform .35s cubic-bezier(.32,.72,0,1)",
+      }}
+    />
+    {usd(left)} left
+  </span>
+);
 
 const Price = ({ name, v, ink = "#fff" }) => (
   <span style={{ lineHeight: 1.2 }}>
@@ -150,7 +223,7 @@ const Price = ({ name, v, ink = "#fff" }) => (
   </span>
 );
 
-/** One of your bets: its price to beat, what it makes if it ended now, and its ten seconds running out. */
+/** One of your bets: what it makes if it ended now, and its ten seconds running out. */
 function Mine({ b, at, price }) {
   const is = b.over ?? standing(b, price, b.bet, payOf(b.bet)),
     ink = !is || is.way === 0 ? "#fff" : is.way > 0 ? UP : DOWN,
@@ -171,20 +244,15 @@ function Mine({ b, at, price }) {
         overflow: "hidden",
         background: b.over ? ink : COAL,
         color: b.over ? COAL : ink,
-        fontSize: (is?.text.length ?? 0) > 6 ? 13 : 15,
-        fontWeight: 780,
+        fontSize: [17, 15, 12.5][Math.max(0, Math.min(2, (is?.text.length ?? 0) - 5))],
+        fontWeight: 800,
         letterSpacing: "-0.02em",
         fontVariantNumeric: "tabular-nums",
         whiteSpace: "nowrap",
       }}
     >
-      <span style={{ lineHeight: 1.15, textAlign: "center", paddingBottom: b.over ? 0 : 8 }}>
+      <span style={{ paddingBottom: b.over ? 0 : 8 }}>
         {b.up ? "↑" : "↓"} {is ? is.text : usd(b.bet)}
-        <span
-          style={{ display: "block", fontSize: 11.5, fontWeight: 650, letterSpacing: 0, color: b.over ? COAL : SOFT }}
-        >
-          {b.from ? fmtUSD(b.from).slice(1) : "starting"}
-        </span>
       </span>
       {!b.over && (
         <i
@@ -321,15 +389,12 @@ function Stepper({ value, most, onChange }) {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          gap: 10,
           borderRadius: 18,
           background: COAL,
           cursor: "text",
-          whiteSpace: "nowrap",
         }}
       >
-        <Amount value={value} onChange={onChange} size={25} ink="#fff" />
-        <span style={{ fontSize: 14.5, fontWeight: 600, color: SOFT }}>pays {usd(payOf(value))}</span>
+        <Amount value={value} onChange={onChange} size={30} ink="#fff" />
       </label>
       {step(1, value >= Math.min(MOST, most))}
     </div>
@@ -360,20 +425,23 @@ function Limit({ limit, onLimit, cash, busy, onGo, down, dark }) {
     <div
       style={{ flexShrink: 0, fontFamily: SF, ...(dark ? { paddingTop: 12 } : { ...box, padding: 20, color: TEXT }) }}
     >
-      <div role="status" style={{ textAlign: "center", fontSize: 20, fontWeight: 760, letterSpacing: "-0.03em" }}>
-        {down || "Set your limit"}
-      </div>
       <div
         style={{
-          margin: "4px 0 14px",
+          marginBottom: dark ? 10 : 14,
           textAlign: "center",
-          textWrap: "balance",
-          fontSize: 15,
-          lineHeight: 1.4,
-          color: dark ? SOFT : DIM,
+          ...(dark && {
+            padding: "9px 12px 11px",
+            borderRadius: 20,
+            background: COAL,
+          }) /* no words straight on the fire */,
         }}
       >
-        The most you can lose. Bets come out of your cash
+        <div role="status" style={{ fontSize: 20, fontWeight: 760, letterSpacing: "-0.03em" }}>
+          {down || "Set your limit"}
+        </div>
+        <div style={{ marginTop: 3, textWrap: "balance", fontSize: 15, lineHeight: 1.4, color: dark ? SOFT : DIM }}>
+          The most you can lose
+        </div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${LIMITS.length}, 1fr)`, gap: 6 }}>
         {LIMITS.map(n => {
@@ -518,11 +586,13 @@ function End({ end: { made, n, won, best }, cash, onAgain, onDone }) {
 
 /** Will Bitcoin be higher in ten seconds? Set a limit, then every tap is a bet out of your cash, a few at once. On a phone it has the whole screen; on a computer the bet card and everybody's bets are beside it. */
 export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) {
+  const [was] = useState(() => (me && left.of === me.address ? left : { limit: left.limit, bet: left.bet }));
   const [points, setPoints] = useState([]),
     [bets, setBets] = useState([]),
-    [seat, setSeat] = useState(null),
-    [cash, setCash] = useState(0),
-    [hot, setHot] = useState(0),
+    [seat, setSeat] = useState(was.seat ?? null),
+    [cash, setCash] = useState(was.seat ? was.cash : (me?.berserk ?? 0)),
+    [told, setTold] = useState(false) /* the engine has said where they are */,
+    [behind, setBehind] = useState(false) /* bets from before they came back are still being read */,
     [note, setNote] = useState(""),
     [lost, setLost] = useState(0),
     [ready, setReady] = useState(false),
@@ -532,9 +602,10 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
     [last, setLast] = useState(null),
     [busy, setBusy] = useState(""),
     [off, setOff] = useState(false);
-  const [limit, setLimit] = useState(50),
-    [bet, setBet] = useState(LEAST),
-    [tally, setTally] = useState({ n: 0, won: 0, best: 0 }) /* since they set this limit */,
+  const [limit, setLimit] = useState(was.limit),
+    [bet, setBet] = useState(was.bet),
+    [tally, setTally] = useState(was.seat ? was.tally : NEW) /* since they set this limit */,
+    hot = tally.run,
     [stopping, setStopping] = useState(false),
     [end, setEnd] = useState(null),
     [live, setLive] = useState([]),
@@ -551,14 +622,15 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
     price = points.at(-1)?.v,
     room = Math.floor(cash - sent.reduce((s, x) => s + x.bet, 0)),
     amount = Math.min(bet, Math.max(LEAST, Math.min(MOST, room)));
-  const settled = cents(cash + running.reduce((s, b) => s + b.bet, 0) - (seat?.in ?? 0)),
+  const settled = seat ? cents(cash + running.reduce((s, b) => s + b.bet, 0) - seat.in) : 0,
     made = cents(
       settled + running.reduce((s, b) => s + (standing(b, price, b.bet, payOf(b.bet))?.makes ?? 0), 0),
     ) /* with every running bet as it stands now */,
     beat = running.findLast(b => b.from)?.from ?? null /* the newest bet's */,
     spent =
       !!key &&
-      ready /* or bets from before a reload aren't in yet */ &&
+      ready &&
+      !behind /* or what they had running isn't counted yet */ &&
       room < LEAST &&
       !running.length &&
       !sent.length;
@@ -569,34 +641,49 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
   };
 
   // Where they are, from the engine, which reads the same results as this page.
+  const here = s => {
+    const on = !!s.key && !s.leaving;
+    setSeat(on ? s : null);
+    if (on) {
+      setCash(s.cash);
+      setTally(s.tally);
+      setBehind(s.open > 0);
+    }
+  };
   useEffect(() => {
     if (me)
-      myBerserk().then(
-        s => {
-          setSeat(s.key ? s : null);
-          setCash(s.cash ?? 0);
-        },
-        () => {},
-      );
+      myBerserk()
+        .then(here, () => {})
+        .finally(() => setTold(true));
     else setSeat(null);
   }, [me?.address]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    left = { of: me?.address, seat, cash, tally, limit, bet };
+  }, [me?.address, seat, cash, tally, limit, bet]);
+  useEffect(() => {
     if (!key) return;
-    const id = setInterval(() => {
-      if (!document.hidden) {
-        const then = stirred.current;
-        myBerserk().then(
-          s => {
-            if (!s.key) return setSeat(null);
-            /* their money went home */ if (s.closed) setStopping(true);
-            if (then === stirred.current && Date.now() - then > 8000 && !s.open) setCash(s.cash);
-          },
-          () => {},
-        );
-      }
-    }, 15_000);
+    const id = setInterval(
+      () => {
+        if (!document.hidden) {
+          const then = stirred.current;
+          myBerserk().then(
+            s => {
+              if (!s.key) return setSeat(null);
+              /* their money went home */ if (s.closed) setStopping(true);
+              if (then === stirred.current && Date.now() - then > 8000 && !s.open) {
+                setCash(s.cash);
+                setTally(s.tally);
+                setBehind(false);
+              }
+            },
+            () => {},
+          );
+        }
+      },
+      behind ? 3000 : 15_000,
+    );
     return () => clearInterval(id);
-  }, [key]);
+  }, [key, behind]);
   // It's all one cash: the number in the top bar moves with every bet.
   useEffect(() => {
     if (key && me && me.berserk !== cash)
@@ -647,12 +734,10 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
             setCash(c => cents(c + b.paid));
             setBets(was => was.map(x => (x.id === b.id ? { ...x, over } : x)));
             setTimeout(() => gone || setBets(was => was.filter(x => x.id !== b.id)), 1500);
-            setHot(n => {
-              const now = row(n, over.way);
-              setTally(t => ({ ...t, best: Math.max(t.best, now) }));
-              return now;
+            setTally(t => {
+              const run = row(t.run, over.way);
+              return { n: t.n + 1, won: t.won + (over.way > 0), run, best: Math.max(t.best, run) };
             });
-            setTally(t => ({ ...t, n: t.n + 1, won: t.won + (over.way > 0) }));
             pop({ text: over.text, way: over.way, big: true });
             if (over.way > 0) {
               sfxWin();
@@ -738,8 +823,7 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
       setEnd(null);
       setSeat(s);
       setCash(s.cash);
-      setHot(0);
-      setTally({ n: 0, won: 0, best: 0 });
+      setTally(NEW);
       setNote("");
       haptic.success();
       getMe(true).then(onMe, () => {});
@@ -748,22 +832,23 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
     }
     setBusy("");
   };
-  // What's left goes back to their wallet: when they stop, or leave the page any way at all.
-  const inside = useRef(false),
+  // What's left goes back to their wallet when they stop. Going to another page isn't stopping: the game is still there when they come back, for as long as the engine keeps it.
+  const quits = useRef(false),
     home = () => leaveBerserk().finally(() => getMe(true).then(onMe, () => {}));
   useEffect(() => {
-    inside.current = !!key;
-  }, [key]);
+    quits.current = stopping;
+  }, [stopping]);
   useEffect(
     () => () => {
-      if (inside.current) home().catch(() => {});
+      if (quits.current) home().catch(() => {});
     },
     [],
   ); // eslint-disable-line react-hooks/exhaustive-deps
   const stop = () => {
     haptic.light();
-    if (!key || stopping || (!tally.n && !settled && !running.length && !sent.length)) onBack();
-    else setStopping(true);
+    if (key && !stopping && (tally.n || settled || running.length || sent.length)) return setStopping(true);
+    if (key && !stopping) (home().catch(e => toast.error(e.message)), (left.seat = null));
+    onBack();
   };
   useEffect(() => {
     if (spent && !busy) setStopping(true);
@@ -772,20 +857,20 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
   useEffect(() => {
     if (!stopping || running.length || sent.length || busy) return;
     setEnd({ made: settled, ...tally });
-    inside.current = false;
+    quits.current = false;
     setBusy("Finishing");
     home()
       .catch(e => toast.error(e.message))
       .then(() => {
         setSeat(null);
-        setHot(0);
+        setTally(NEW);
         setLast(null);
         setBusy("");
         setStopping(false);
       });
   }, [stopping, running.length, sent.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const playing = !!key && !spent,
+  const playing = (!!key || (!told && me?.berserk > 0)) /* it's there, and on its way to this page */ && !spent,
     says =
       off || lost === 2
         ? "Flyby isn't answering right now"
@@ -800,7 +885,7 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
                   ? `${mobile ? "Four" : "Five"} at once is the most`
                   : playing && room < LEAST
                     ? "All of your limit is in"
-                    : "Where's Bitcoin in 10 seconds?");
+                    : "Higher or lower in 10 seconds?");
   const fly = (p, style) => (
     <motion.span
       key={p.id}
@@ -945,11 +1030,19 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
             <path d="M2 2l14 14M16 2L2 16" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
           </svg>
         </button>
-        {mobile && me && !end && (
-          <span style={{ fontSize: 17, fontWeight: 720, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>
-            {fmtUSD(me.cash ?? 0)} <span style={{ fontWeight: 600, color: SOFT }}>cash</span>
-          </span>
-        )}
+        {me &&
+          !end &&
+          (playing ? (
+            <Left left={Math.max(0, room)} limit={seat?.in ?? limit} big={!mobile} />
+          ) : (
+            mobile && (
+              <span
+                style={{ fontSize: 18, fontWeight: 760, letterSpacing: "-0.025em", fontVariantNumeric: "tabular-nums" }}
+              >
+                {fmtUSD(me.cash ?? 0)} cash
+              </span>
+            )
+          ))}
       </div>
       {end ? (
         <End
@@ -980,16 +1073,7 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
             {playing ? (
               <>
                 <span role="status" style={{ fontSize: 15, fontWeight: 650, color: hot > 1 ? LINE : SOFT }}>
-                  {hot > 1
-                    ? `${hot} in a row`
-                    : running.length
-                      ? "Right now"
-                      : made > 0
-                        ? "You're up"
-                        : made < 0
-                          ? "You're down"
-                          : "You're even"}
-                  {tally.n > 0 && `, won ${tally.won} of ${tally.n}`}
+                  {hot > 1 ? `${hot} in a row` : "Right now"}
                 </span>
                 <motion.span
                   key={settled}
@@ -1009,7 +1093,7 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
                 </motion.span>
               </>
             ) : (
-              <Sticker skin="orange" lines={["berserk"]} width={mobile ? 232 : 280} fat={11} tag="10 sec" />
+              <Sticker skin="fire" lines={["berserk"]} width={mobile ? 250 : 300} fat={11} tag="10 sec" />
             )}
           </div>
           <div style={{ position: "relative", flex: 1, minHeight: 60, margin: `6px -${mobile ? 14 : 24}px 0` }}>
@@ -1110,14 +1194,24 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
                   style={{
                     display: "grid",
                     placeItems: "center",
-                    height: 42,
+                    height: 48,
                     flexShrink: 0,
-                    fontSize: 18,
+                    fontSize: 17,
                     fontWeight: 740,
                     letterSpacing: "-0.025em",
                   }}
                 >
-                  {says}
+                  <span
+                    style={{
+                      padding: "0 16px",
+                      lineHeight: "34px",
+                      borderRadius: 999,
+                      background: COAL,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {says}
+                  </span>
                 </div>
                 <Stepper value={amount} most={room} onChange={setBet} />
                 <div style={{ height: 10, flexShrink: 0 }} />
@@ -1159,7 +1253,7 @@ export default function Berserk({ mobile, me, onMe, login, signingIn, onBack }) 
         {game}
         <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0, minHeight: 0 }}>
           {playing && !end ? (
-            <Ticket says={says} value={amount} most={room} onChange={setBet} left={room} limit={seat.in}>
+            <Ticket says={says} value={amount} most={room} onChange={setBet}>
               {pair}
             </Ticket>
           ) : (

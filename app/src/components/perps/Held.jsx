@@ -145,10 +145,9 @@ export function HeldRow({ t, value, look, old, busy, first, onExit, onClose }) {
           XLM
           <Side way={t.way} boost={t.boost} />
         </span>
-        <span style={{ display: "block", marginTop: 3, fontSize: 13.5, color: DIM }}>
-          {usd(Math.round(t.put))} in, size {usd(Math.round(t.size))}
-        </span>
+        <span style={{ display: "block", marginTop: 3, fontSize: 13.5, color: DIM }}>{usd(Math.round(t.put))} in</span>
       </span>
+      <Cell k="Size">{usd(Math.round(t.size))}</Cell>
       {room && <Cell k={many ? "Average" : "Entry"}>{at(t.entry)}</Cell>}
       <Cell k="Liquidation" ink={RED}>
         {at(t.out)}
@@ -235,14 +234,13 @@ export function HeldCard({ t, value, old, busy, onExit, children }) {
         whiteSpace: "nowrap",
       }}
     >
-      <div style={{ fontSize: 15, color: DIM }}>
-        Your {sideOf(t.way)}, {usd(Math.round(t.put)) /* without the cent it costs to place */} at {Math.round(t.boost)}
-        x, size {usd(Math.round(t.size))}
+      <div style={{ display: "flex", fontSize: 16 }}>
+        <Side way={t.way} boost={t.boost} />
       </div>
       <div
         data-big=""
         style={{
-          margin: "2px 0 14px",
+          margin: "6px 0 12px",
           fontSize: 46,
           lineHeight: 1.12,
           fontWeight: 760,
@@ -250,7 +248,23 @@ export function HeldCard({ t, value, old, busy, onExit, children }) {
           color: old ? DIM : tone(value),
         }}
       >
-        <Live value={value} format={v => signed(Math.round(v * 100) / 100)} />
+        <Live
+          value={value}
+          format={
+            v =>
+              signed(Math.round(v * 100) / 100).replace(
+                "-",
+                "−",
+              ) /* a minus as wide as the plus, so both start at the edge */
+          }
+        />
+      </div>
+      <div style={{ display: "flex", gap: 14, padding: "12px 0 14px", borderTop: "1px solid " + BSOFT }}>
+        <Cell k="You put in">{usd(Math.round(t.put)) /* without the cent it costs to place */}</Cell>
+        <Cell k="Size">{usd(Math.round(t.size))}</Cell>
+        <Cell k="Liquidation" ink={RED}>
+          {at(t.out)}
+        </Cell>
       </div>
       {EXITS.map(([k, name]) => (
         <div key={k} style={row}>
@@ -277,9 +291,6 @@ export function HeldCard({ t, value, old, busy, onExit, children }) {
           </button>
         </div>
       ))}
-      <div style={row}>
-        Liquidation<span style={{ fontWeight: 560, color: DIM }}>{at(t.out)}</span>
-      </div>
       {children && <div style={{ padding: "8px 0 14px" }}>{children}</div>}
     </section>
   );

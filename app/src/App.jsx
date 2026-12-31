@@ -19,7 +19,7 @@ import Toasts, { toast } from "./components/common/Toast";
 import { useMine } from "./hooks/useLooks";
 import { useAlertWatch } from "./hooks/useAlerts";
 import { COST, EARN, rung, STREAK } from "../../engine/looks.js";
-import Stamps from "./components/common/Stamp";
+import Stamps, { stamping } from "./components/common/Stamp";
 
 // Styles
 import { globalStyles } from "./styles/global";
@@ -62,14 +62,22 @@ import { readWho, WhoPage } from "./components/social/Who";
 import { Book } from "./components/agents/Stickers";
 import Look from "./components/looks/Look";
 import Pack, { PackPop } from "./components/looks/Pack";
-import Streak from "./components/looks/Streak";
+import Streak, { earned } from "./components/looks/Streak";
 import BoardView from "./components/board/BoardView";
 import PinBtn from "./components/board/PinBtn";
 import { useMyBoard } from "./components/board/pins";
 import { MoveMoney } from "./components/agents/Purse";
 import SettingsView from "./components/settings/SettingsView";
 import AccountPanel from "./components/social/AccountPanel";
-import RoundCard, { callsOn, lineOf, sinceOf, liveRound, roundNow, shutWords } from "./components/markets/RoundCard";
+import RoundCard, {
+  callsOn,
+  fmtLeft,
+  lineOf,
+  sinceOf,
+  liveRound,
+  roundNow,
+  shutWords,
+} from "./components/markets/RoundCard";
 import WalletPicker from "./components/wallet/WalletPicker";
 import Ready from "./components/wallet/Ready";
 import { AnimatePresence } from "motion/react";
@@ -165,11 +173,11 @@ export default function App() {
     const more = mine.points - was.points;
     if (step && traded && !was.streak.traded)
       toast.success({ title: "Double streak", sub: won, logo: "/looks/streak.png" });
-    else if (mine.gift > was.gift) toast.success(`+${COST} points, a free pack`);
+    else if (mine.gift > was.gift) toast.success(earned(was.points, mine.points, () => setLooks("pack")));
     else if (more > 0 && more < COST)
       (function tell() {
-        if (document.querySelector("[data-sonner-toast]")) setTimeout(tell, 500);
-        else toast.success(`+${more} points`);
+        if (stamping() || document.querySelector("[data-sonner-toast]")) setTimeout(tell, 500);
+        else toast.success(earned(was.points, mine.points, () => setLooks("pack")));
       })(); // one message at a time
   }, [mine]);
   const [waited, setWaited] = useState(false),
@@ -422,6 +430,8 @@ export default function App() {
     closed,
     pending: view.pending,
     stop: round.stop,
+    early: view.early,
+    time: fmtLeft(view),
     onNext: upcoming && !view.early ? () => setPicked(upcoming.open) : undefined,
     usdcBalance: walletState.me?.cash ?? 0,
     me: walletState.me,
@@ -686,6 +696,7 @@ export default function App() {
             )}
             {activeView === "markets" && (
               <MarketsView
+                me={walletState.me}
                 onBerserk={() => setActiveView("berserk")}
                 coins={coins}
                 rounds={live.rounds}

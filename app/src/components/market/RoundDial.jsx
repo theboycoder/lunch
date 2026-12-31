@@ -1,7 +1,7 @@
 import { Digit } from "../common/Roll";
 import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion, useSpring, useTransform } from "motion/react";
-import { TEXT, MUTED, GREEN, RED, SF } from "../../constants/theme";
+import { BRAND, BRAND_TINT, TEXT, MUTED, GREEN, RED, SF } from "../../constants/theme";
 import { pad } from "../../utils";
 
 const REACH = 126; // degrees either side of the top
@@ -64,11 +64,43 @@ const arc = (c, r, from, to) => {
   return `M${x1},${y1}A${r},${r} 0 ${Math.abs(to - from) > 180 ? 1 : 0} ${to > from ? 1 : 0} ${x2},${y2}`;
 };
 
+/** For a round that hasn't started. In words and without the ring: with the running round's own clock "0:32" read as 32 seconds left. */
+export function StartsIn({ at, size = 52 }) {
+  const left = useSecondsLeft(at),
+    time = Math.floor(left / 60) + ":" + pad(left % 60),
+    big = size > 56;
+  return (
+    <div
+      role="img"
+      aria-label={`Starts in ${time}`}
+      style={{
+        flexShrink: 0,
+        fontFamily: SF,
+        fontVariantNumeric: "tabular-nums",
+        textAlign: big ? "center" : "right",
+        whiteSpace: "nowrap",
+        color: BRAND,
+        ...(big && { padding: "7px 14px 6px", borderRadius: 16, background: BRAND_TINT }),
+      }}
+    >
+      <div aria-hidden="true" style={{ fontSize: 12.5, fontWeight: 600, lineHeight: 1.3 }}>
+        Starts in
+      </div>
+      <div
+        aria-hidden="true"
+        style={{ fontSize: big ? 21 : 18, fontWeight: 760, letterSpacing: "-0.02em", lineHeight: 1.1 }}
+      >
+        <Clock time={time} />
+      </div>
+    </div>
+  );
+}
+
 /**
  * The round's timer: the time left, and one thin arc that runs down with it, green while Up is ahead and red while Down is.
  * up: the chance of Up in percent, or null while there are no odds. of: how long the whole wait is, in ms.
  */
-export default function RoundDial({ endsAt, up, of, early = false, size = 52 }) {
+export default function RoundDial({ endsAt, up, of, size = 52 }) {
   const still = useReducedMotion();
   const left = useSecondsLeft(endsAt);
   const time = Math.floor(left / 60) + ":" + pad(left % 60);
@@ -82,12 +114,12 @@ export default function RoundDial({ endsAt, up, of, early = false, size = 52 }) 
     still ? turn.jump(end) : turn.set(end);
   }, [end, still, turn]);
   const d = useTransform(turn, v => arc(c, r, -REACH, Math.max(0.5 - REACH, v)));
-  const color = early || up == null ? MUTED : up >= 50 ? GREEN : RED;
+  const color = up == null ? MUTED : up >= 50 ? GREEN : RED;
 
   return (
     <div
       role="img"
-      aria-label={`${time} ${early ? "until it starts" : "left"}${up == null ? "" : up >= 50 ? `, Up ${up}%` : `, Down ${100 - up}%`}`}
+      aria-label={`${time} left${up == null ? "" : up >= 50 ? `, Up ${up}%` : `, Down ${100 - up}%`}`}
       style={{
         position: "relative",
         width: size,

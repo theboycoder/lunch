@@ -39,6 +39,7 @@ export async function openTen({ seed, onPrices, onOpen, onBet, onOver, onLive })
     feed = engineAddress(fly.status.feeds[0].engine),
     mine = p => !!me && toBase58(p) === toBase58(me);
   let points = [],
+    filling = false,
     ahead = 0,
     over = new Set(),
     stopped = false,
@@ -116,8 +117,13 @@ export async function openTen({ seed, onPrices, onOpen, onBet, onOver, onLive })
           ahead = t - Date.now();
           if (t - (points.at(-1)?.t ?? 0) > SILENT) {
             points = [];
-            before(t).catch(() => {});
-          }
+            filling = true;
+            Promise.race([before(t), new Promise(r => setTimeout(r, 1500))])
+              .catch(() => {})
+              .finally(() => {
+                filling = false;
+              });
+          } // the line starts whole, not on a few points that jump when the rest comes
           points = [...points.filter(p => p.t > t - LOOK), { t, v }];
           continue;
         }
@@ -135,7 +141,7 @@ export async function openTen({ seed, onPrices, onOpen, onBet, onOver, onLive })
         }
       }
       if (any) tell();
-      if (points.length && !stopped) onPrices(points);
+      if (points.length && !filling && !stopped) onPrices(points);
       return ours;
     },
   });

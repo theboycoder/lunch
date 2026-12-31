@@ -368,8 +368,8 @@ export default function HomeView({
                   }}
                 >
                   {lead.decided
-                    ? `${lead.up > 50 ? "Up" : "Down"} has all but won. Call the next`
-                    : "Call the next round"}
+                    ? `${lead.up > 50 ? "Up" : "Down"} has all but won. Bet on the next`
+                    : "Bet on the next round"}
                 </button>
               ) : lead.shut ? (
                 <div

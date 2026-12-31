@@ -2,18 +2,20 @@ import { useEffect, useRef } from "react";
 import { useReducedMotion } from "motion/react";
 import { useAsleep } from "../common/Party";
 
-// Big flames like an old game's: four rows of tongues in flat, dark colors, in squares, eleven pictures a second. Words on them stay easy to read.
-// [color, how tall next to the tallest, px between tongues, half a tongue's width in px, how fast it licks]
+// Big flames like an old game's: four rows of tongues in flat colors, in squares, eleven pictures a second.
+// [how tall next to the tallest, px between tongues, half a tongue's width in px, how fast it licks]
 const ROWS = [
-    ["#46150a", 1, 92, 62, 2.6],
-    ["#641c09", 0.74, 74, 50, 3.3],
-    ["#852709", 0.5, 60, 42, 4.1],
-    ["#ab3b0e", 0.29, 48, 34, 5],
+    [1, 92, 62, 2.6],
+    [0.74, 74, 50, 3.3],
+    [0.5, 60, 42, 4.1],
+    [0.29, 48, 34, 5],
   ],
   CELL = 4;
+const DIM = ["#46150a", "#641c09", "#852709", "#ab3b0e"] /* a game can be read on these */,
+  BRIGHT = ["#7d1f0a", "#cf430c", "#ff8a1f", "#ffd84a"];
 
-/** Goes behind what's in something with position: relative and isolation: isolate. high: how far up it burns, 0 to 1; it climbs and drops there by itself. */
-export default function Blaze({ high = 0.6 }) {
+/** Goes behind what's in something with position: relative and isolation: isolate. high: how far up it burns, 0 to 1; it climbs and drops there by itself. bright: where nothing has to be read on it. */
+export default function Blaze({ high = 0.6, bright }) {
   const ref = useAsleep(),
     calm = useReducedMotion(),
     to = useRef(high);
@@ -30,8 +32,8 @@ export default function Blaze({ high = 0.6 }) {
         h = el.height,
         fit = CELL / Math.min(1, Math.max(0.36, (h * CELL) / 520));
       /* squares to a px of the sizes above: smaller flames in a small place */ ctx.clearRect(0, 0, w, h);
-      ROWS.forEach(([color, tall, gap, half, fast], r) => {
-        ctx.fillStyle = color;
+      ROWS.forEach(([tall, gap, half, fast], r) => {
+        ctx.fillStyle = (bright ? BRIGHT : DIM)[r];
         for (let i = 0; i <= (w * fit) / gap + 1; i++) {
           const odd = Math.sin(i * 12.9 + r * 7.3),
             top = h * at * tall * (0.74 + 0.16 * odd + 0.1 * Math.sin(now * fast * 0.55 + i * 2.1 + r)),

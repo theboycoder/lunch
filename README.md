@@ -53,7 +53,7 @@ The first run takes about two minutes. It installs, puts its own order book and 
 5. Bet again and tap **Bet with a friend**. Open the link in another browser window to be the friend.
 6. In **Lunch run**, open **Crews** and start one. Its invite link works in another browser window, for a second player.
 7. Open today's pack from Home.
-8. In **Markets**, open **Berserk**, set a limit, and tap Up and Down. A bet is locked in until its ten seconds are up. The X stops the game once your last bets finish and shows how it went. On a computer, everybody's live bets are beside it.
+8. In **Markets**, open **Berserk**, set a limit, and tap Up and Down. A win pays $9.75 on a $5 bet. A bet is locked in until its ten seconds are up. Look at another page and your game waits for you. The X stops it once your last bets finish and shows how it went. On a computer, everybody's live bets are beside it.
 
 ## How a bet works
 

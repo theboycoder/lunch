@@ -1,5 +1,6 @@
 // Berserk mode: ten second bets on Bitcoin, out of a player's cash and never more than the limit they set. A payment on Stellar takes about five seconds, too
-// slow for every tap, so one payment puts the limit here, and what's left goes back the moment they leave. In between, every bet is a real one in Flyby's
+// slow for every tap, so one payment puts the limit here. What's left goes back when they stop, when they need it for something else, or when they've been gone
+// for a while: just looking at another page doesn't end a game. In between, every bet is a real one in Flyby's
 // ten second market, on the engine of Project Thruput, with one of its free test XLM for every PER dollars. Its contract says who won. This reads that, and
 // nothing else changes what a player has.
 import { createHmac } from 'node:crypto';
@@ -9,7 +10,8 @@ import { fail } from './writer.js';
 
 const SESSION = 'https://session.flyby.network',
     MARKET = 'https://predict.flyby.network/app.json';
-const AWAY = 5 * 60_000; // nobody's there any more: their money goes home by itself
+const AWAY = 15 * 60_000; // how long a game waits for them. After that nobody's there any more, and their money goes home by itself
+const NEW = { n: 0, won: 0, run: 0, best: 0 }; // how it goes: bets over, bets won, how many in a row now, and the most
 const LONG = 2 * 60_000; // a bet is over in ten seconds. After this one without a result comes back, and so does everything while Flyby can't be read
 const cents = n => Math.round(n * 100) / 100,
     whole = row => cents(row.cash + Object.values(row.open).reduce((a, b) => a + b, 0)),
@@ -80,7 +82,7 @@ export function thruput() {
 
 /** What a player has after these. A bet counts if they had the money for it when it came, and its result only if the bet did. shut: lunch is switched off, so no new one counts. */
 export function played(row, news, shut = false) {
-    let { cash, open } = row,
+    let { cash, open, tally = NEW } = row,
         last = row.t;
     open = { ...open };
     for (const { who, id, stake, paid } of news) {
@@ -95,9 +97,11 @@ export function played(row, news, shut = false) {
         } else if (open[id] !== undefined) {
             cash = cents(cash + open[id] * (paid / stake));
             delete open[id];
+            const run = paid > stake ? tally.run + 1 : paid < stake ? 0 : tally.run; // the same price doesn't break it
+            tally = { n: tally.n + 1, won: tally.won + (paid > stake ? 1 : 0), run, best: Math.max(tally.best, run) };
         }
     }
-    return { ...row, cash, open, t: last };
+    return { ...row, cash, open, tally, t: last };
 }
 
 export class Berserk {
@@ -236,8 +240,9 @@ export class Berserk {
                 in: row.in,
                 cash: row.cash,
                 open: Object.keys(row.open).length,
+                tally: row.tally ?? NEW,
                 key: this.#from(address).toString('hex'),
-                ...(row.going && { leaving: true })
+                ...((row.going || row.out) && { leaving: true })
             })
         };
     }

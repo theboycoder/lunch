@@ -112,7 +112,7 @@ export default function PositionsPanel({ positions, feed, onSell, onFriend, wide
   return (
     <section style={{ marginTop: 20, fontFamily: SF, fontVariantNumeric: "tabular-nums" }}>
       <h2 style={{ fontSize: 18, fontWeight: 700, color: TEXT, letterSpacing: "-0.02em", margin: "0 2px 10px" }}>
-        {positions.length > 1 ? "Your calls" : "Your call"}
+        {positions.length > 1 ? "Your bets" : "Your bet"}
       </h2>
       <div
         style={{
@@ -199,7 +199,7 @@ export default function PositionsPanel({ positions, feed, onSell, onFriend, wide
                   </span>
                 ) : (
                   <>
-                    {roomy && <Cell k="Called at">{Math.round(p.entryPct)}%</Cell>}
+                    {roomy && <Cell k="Bought at">{Math.round(p.entryPct)}%</Cell>}
                     <Cell k={`Pays if ${side}`}>{money(p.toWin)}</Cell>
                     <Cell k={p.start > now ? "Starts in" : "Ends in"}>
                       {left(Math.max(0, ((p.start > now ? p.start : p.settlesAt) - now) / 1000))}
@@ -253,8 +253,8 @@ export default function PositionsPanel({ positions, feed, onSell, onFriend, wide
                   <div style={{ margin: "10px 0 14px" }}>
                     <Rows
                       rows={[
-                        [by ? "It called" : "You called", `${side} at ${Math.round(p.entryPct)}%`],
-                        by && !many && ["Called by", by.name.replace(/^Agent\b/, "Your agent")],
+                        [by ? "It picked" : "You picked", `${side} at ${Math.round(p.entryPct)}%`],
+                        by && !many && ["Placed by", by.name.replace(/^Agent\b/, "Your agent")],
                         [by ? "It put in" : "You put in", money(p.amt)],
                         [`Pays if ${side}`, money(p.toWin)],
                       ]}

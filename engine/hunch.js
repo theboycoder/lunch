@@ -1015,9 +1015,9 @@ export class Hunch {
         const pays = ask(now).shares;
         check(
             pays <= this.#maxPay,
-            `at ${Math.round(now[outcome] / 100)}% a ${amount} USDC call would pay ${pays.toFixed(2)}, over the ${this.#maxPay} USDC a call can win. Try ${Math.max(1, Math.floor((this.#maxPay * amount) / pays))} USDC`
+            `at ${Math.round(now[outcome] / 100)}% a $${amount} bet would pay $${pays.toFixed(2)}, over the $${this.#maxPay} one bet can win. Try $${Math.max(1, Math.floor((this.#maxPay * amount) / pays))}`
         );
-        const full = `this round can't cover a ${amount} USDC call on ${side} right now. Try a smaller call, the other side, or the next round`;
+        const full = `this round can't take $${amount} on ${side} right now. Try less, the other side, or the next round`;
         if (agent?.practice)
             return this.#pretend({
                 address,

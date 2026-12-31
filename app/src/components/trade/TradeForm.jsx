@@ -36,6 +36,8 @@ export default function TradeForm({
   pending,
   stop,
   onNext,
+  early,
+  time,
   quote,
   atMost,
   costs,
@@ -102,6 +104,23 @@ export default function TradeForm({
           onChange={setOrderType}
           size={14}
         />
+        {!pending && (
+          <div
+            style={{
+              textAlign: "right",
+              fontSize: 13.5,
+              lineHeight: 1.35,
+              color: MUTED,
+              fontVariantNumeric: "tabular-nums",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <div style={{ fontSize: 14.5, fontWeight: 700, color: early ? BRAND : TEXT }}>
+              {early ? "Next round" : "This round"}
+            </div>
+            {time}
+          </div>
+        )}
       </div>
 
       {/* ── Up / Down, with what a win pays under each ── */}
@@ -349,7 +368,7 @@ export default function TradeForm({
             ) : isLimit ? (
               "Place limit order"
             ) : amt >= 1 ? (
-              `${side === "up" ? "Up" : "Down"} with $${Math.floor(amt).toLocaleString("en-US")}`
+              `${side === "up" ? "Up" : "Down"} with $${Math.floor(amt).toLocaleString("en-US")}${early ? " on the next round" : ""}`
             ) : (
               "Pick an amount"
             )}
@@ -446,7 +465,7 @@ const NextRound = ({ onClick }) => (
       cursor: "pointer",
     }}
   >
-    Call the next round
+    Bet on the next round
   </button>
 );
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { haptic } from "../utils";
+import { fmtT, haptic } from "../utils";
 import { coinOf } from "../constants/config";
 import { sfxPick, sfxTrade } from "../utils/sfx";
 import { toast } from "../components/common/Toast";
@@ -196,6 +196,15 @@ export default function useTrading(priceStream, walletState, live, round) {
       const r = await call;
       const odds = said.success(r); // the sticker and the bar say it went in: a message only when it isn't what you saw
       if (odds.off) toast[r.pending ? "loading" : "success"](odds, { id });
+      else if (o.round.open * 1000 > Date.now())
+        toast.success(
+          {
+            title: "You're in the next round",
+            sub: `It starts at ${fmtT(new Date(o.round.open * 1000))}`,
+            logo: coinOf(o.round.key).logo,
+          },
+          { id },
+        );
       else toast.dismiss(id);
       if (r.pending)
         r.final.then(

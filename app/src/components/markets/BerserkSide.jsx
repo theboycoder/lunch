@@ -6,8 +6,7 @@ import { ago, short } from "../../contracts/api";
 import { haptic } from "../../utils/haptic";
 import { box, tone } from "../agents/AgentCard";
 import Face from "../common/Face";
-import InfoTip from "../common/InfoTip";
-import { cash as usd, gain, payOf } from "./berserkSays";
+import { cash as usd, gain } from "./berserkSays";
 
 /** "$25", and any other amount you type. */
 export function Amount({ value, onChange, size, ink }) {
@@ -57,17 +56,14 @@ export function Amount({ value, onChange, size, ink }) {
 }
 
 /** The bet card on a computer: how much, and Up or Down (children). */
-export function Ticket({ says, value, most, onChange, left, limit, children }) {
+export function Ticket({ says, value, most, onChange, children }) {
   return (
     <section aria-label="Your bet" style={{ ...box, padding: 20, flexShrink: 0, fontFamily: SF, color: TEXT }}>
       <div role="status" style={{ fontSize: 19, fontWeight: 740, letterSpacing: "-0.025em", textAlign: "center" }}>
         {says}
       </div>
-      <label style={{ display: "grid", justifyItems: "center", padding: "12px 0 14px", cursor: "text" }}>
-        <Amount value={value} onChange={onChange} size={62} ink={TEXT} />
-        <span style={{ fontSize: 15.5, fontWeight: 600, color: DIM }}>
-          Win and get <b style={{ fontWeight: 740, color: GREEN }}>{usd(payOf(value))}</b>
-        </span>
+      <label style={{ display: "grid", justifyItems: "center", padding: "14px 0 18px", cursor: "text" }}>
+        <Amount value={value} onChange={onChange} size={72} ink={TEXT} />
       </label>
       <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
         {[5, 10, 25, 50, 100].map(n => (
@@ -99,25 +95,6 @@ export function Ticket({ says, value, most, onChange, left, limit, children }) {
         ))}
       </div>
       {children}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginTop: 16,
-          fontSize: 15,
-          fontWeight: 600,
-          color: DIM,
-        }}
-      >
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          Left to bet{" "}
-          <InfoTip
-            text={`Your limit is $${limit}, and what you win adds to it. When you stop, it's all back in your wallet.`}
-          />
-        </span>
-        <b style={{ fontWeight: 740, color: TEXT, fontVariantNumeric: "tabular-nums" }}>{usd(Math.max(0, left))}</b>
-      </div>
     </section>
   );
 }

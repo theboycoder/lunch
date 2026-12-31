@@ -358,7 +358,7 @@ function useRows({ open: all, feed, onRound, onXlm, onAgent, onSell }) {
               {money(p.amt).replace(".00", "")} on <Way up={side === "Up"}>{side}</Way>
             </>
           ),
-          sub: `${its ? whose(its.name) : p.late && left > 0 ? "Locked in" : `At ${Math.round(p.entryPct)}%`}, ${when}`,
+          sub: `${its ? whose(its.name) : p.start > now ? "Next round" : p.late && left > 0 ? "Locked in" : `At ${Math.round(p.entryPct)}%`}, ${when}`,
           main:
             made !== null ? (
               signed(made)
@@ -374,7 +374,9 @@ function useRows({ open: all, feed, onRound, onXlm, onAgent, onSell }) {
           under: its ? whose(its.name) : `${coinOf(p.roundKey).name} round`,
           cells: [
             ["Bought at", `${Math.round(p.entryPct)}%`],
-            ["Time left", left > 0 ? clock(left) : "Over"],
+            p.start > now
+              ? ["Starts in", clock((p.start - now) / 1000)]
+              : ["Time left", left > 0 ? clock(left) : "Over"],
             made !== null
               ? ["Profit", signed(made), ink(made)]
               : flat

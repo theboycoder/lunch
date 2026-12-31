@@ -9,7 +9,7 @@ import { rulesOf } from "../../engine/book.js";
 const x = S.xdr,
   open = 1_798_350_300,
   close = open + 300,
-  round = { market: 7, open, close, fee: 175 },
+  round = { market: 7, coin: "BTC", open, close, fee: 175 },
   sym = k => x.ScVal.scvSymbol(k),
   u64 = n => S.nativeToScVal(BigInt(n), { type: "u64" });
 const real = {
@@ -81,6 +81,19 @@ const now = Date.now;
 Date.now = () => now() + 11_000;
 assert.equal(await onStellar(S, round), 500);
 assert.deepEqual(asked.at(-1), "getLatestLedger");
+// Each coin is its own market. A round that doesn't say which is refused: closing a HYPE bet once left it out, and it was taken for Bitcoin.
+Date.now = now;
+for (const coin of ["BTC", "HYPE"]) {
+  market = { ...real, rules: x.ScVal.scvBytes(rulesOf({ open, close, coin })) };
+  const its = { ...round, market: coin.length, coin };
+  assert.equal(await onStellar(S, its), 400, coin);
+  await assert.rejects(onStellar(S, { ...its, market: 90, coin: undefined }), wrong, `${coin}, unsaid`);
+  await assert.rejects(
+    onStellar(S, { ...its, market: 91, coin: coin === "BTC" ? "HYPE" : "BTC" }),
+    wrong,
+    `${coin}, said to be the other`,
+  );
+}
 // One missed answer is asked again. No answer means nothing is signed.
 Date.now = () => now() + 30_000;
 down = 1;

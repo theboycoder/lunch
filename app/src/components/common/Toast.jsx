@@ -59,8 +59,8 @@ const MARKS = {
   ),
 };
 
-/** One message: what happened, a line under it, and the money on the right if there is any. Money won wears the win card's green. */
-function Note({ id, kind, title, sub, amount, logo, action }) {
+/** One message: what happened, a line under it (or anything else: under), and the money on the right if there is any. Money won wears the win card's green. */
+function Note({ id, kind, title, sub, under, amount, logo, action }) {
   const won = amount > 0,
     line = { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden" };
   return (
@@ -85,7 +85,9 @@ function Note({ id, kind, title, sub, amount, logo, action }) {
         cursor: "pointer",
       }}
     >
-      {logo ? (
+      {isValidElement(logo) ? (
+        logo
+      ) : logo ? (
         <img src={logo} alt="" style={{ width: 38, height: 38, borderRadius: "50%", flexShrink: 0 }} />
       ) : (
         MARKS[kind]
@@ -108,6 +110,7 @@ function Note({ id, kind, title, sub, amount, logo, action }) {
             {sub}
           </span>
         )}
+        {under}
       </span>
       {amount !== undefined && (
         <span
@@ -179,7 +182,7 @@ const show = (kind, x, { id, ...rest } = {}) => {
   return it;
 };
 
-/** Every message in the app. Takes a sentence, or { title, sub, amount, logo }. */
+/** Every message in the app. Takes a sentence, or { title, sub, under, amount, logo }. logo: a picture's address, or something drawn. */
 export const toast = Object.assign((x, o) => show("plain", x, o), {
   loading: (x, o) => show("loading", x, o),
   success: (x, o) => show("success", x, o),

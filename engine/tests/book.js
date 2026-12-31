@@ -502,7 +502,7 @@ try {
     cash[0] = 5;
     assert.match(
         (await ask({}, b)).error,
-        /this round can't cover a 1 USDC call on Up/,
+        /this round can't take \$1 on Up/,
         'the market maker never risks more than a tenth of what it has on a round'
     );
     cash[0] = 1000;
@@ -786,11 +786,11 @@ try {
             up = await bet('Up', 5);
         assert.equal(up.status, 200, up.error);
         limits[0] = 60;
-        assert.match((await bet('Up', 3)).error, /this round can't cover a 3 USDC call on Up/);
+        assert.match((await bet('Up', 3)).error, /this round can't take \$3 on Up/);
         const down = await bet('Down', 3);
         assert.equal(down.status, 200, down.error);
         downs[0] = 50;
-        assert.match((await bet('Up', 3)).error, /can't cover/);
+        assert.match((await bet('Up', 3)).error, /can't take/);
         for (const { id } of [up, down]) {
             const { status, error } = await close(id);
             assert.equal(status, 200, error);

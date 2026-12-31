@@ -48,7 +48,7 @@ export default function MobileTradeBar({ yPct, nPct, setSide, setDrawer, shut, w
                 cursor: "pointer",
               }}
             >
-              {won ? `${won} has all but won. Call the next` : "Call the next round"}
+              {won ? `${won} has all but won. Bet on the next` : "Bet on the next round"}
             </button>
           ) : shut ? (
             <div

@@ -54,7 +54,7 @@ export async function onStellar(S, round = null) {
   if (
     m.resolver !== JUDGE ||
     m.token !== USDC ||
-    hex(m.rules) !== FEED(round.coin ?? "BTC") + at(round.open) + at(round.close) ||
+    hex(m.rules) !== FEED(round.coin) + at(round.open) + at(round.close) ||
     m.close > BigInt(round.close) ||
     m.fee !== (round.fee ?? 0) ||
     m.void_at !== BigInt(round.close + 172_800) ||

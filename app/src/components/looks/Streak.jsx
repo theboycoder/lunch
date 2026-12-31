@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { EARN, rung, STREAK, thing } from "../../../../engine/looks.js";
+import { COST, EARN, rung, STREAK, thing } from "../../../../engine/looks.js";
 import { BRAND, CARD2, CARD3, MUTED, SF, TEXT } from "../../constants/theme";
 import { haptic } from "../../utils";
 import { Reel } from "../common/Face";
@@ -60,6 +61,36 @@ export const Fill = ({ part, sky, h = 14, style }) => (
     />
   </span>
 );
+/** Points you just earned, as a message: the coin, and your bar filling up to the next pack. onOpen: they got you there. */
+export const earned = (from, to, onOpen) => ({
+  title: `+${to - from} points`,
+  logo: <Coin size={44} turns style={{ margin: "0 -3px" }} />,
+  under: <Toward from={from} to={to} />,
+  ...(from < COST && to >= COST && { action: { label: "Open a pack", onClick: onOpen } }),
+});
+function Toward({ from, to }) {
+  const [at, setAt] = useState(from);
+  useEffect(() => {
+    const id = setTimeout(() => setAt(to), 350);
+    return () => clearTimeout(id);
+  }, [to]); // it fills once it's there to be seen
+  return (
+    <span style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
+      <Fill part={at / COST} h={10} style={{ flex: 1 }} />
+      <span
+        style={{
+          fontSize: 13.5,
+          fontWeight: 650,
+          color: MUTED,
+          whiteSpace: "nowrap",
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {to < COST ? `${to} of ${COST}` : `${to.toLocaleString("en-US")} in all`}
+      </span>
+    </span>
+  );
+}
 
 export const title = { fontSize: 17, fontWeight: 700, letterSpacing: "-0.02em", color: TEXT };
 /** The streak's smiley in its fire, drawn like an old GIF: big pixels, sixteen frames, no smoothing. burns: it moves. */

@@ -3,7 +3,7 @@ import { CARD, CARD2, BORDER, TEXT, MUTED, GREEN, RED, SF } from "../../constant
 import { coinOf } from "../../constants/config";
 import { pad, fmtT } from "../../utils";
 import { oddsOf } from "../../hooks/useLive";
-import RoundDial from "../market/RoundDial";
+import RoundDial, { StartsIn } from "../market/RoundDial";
 
 const clock = ms => Math.floor(Math.max(0, ms) / 60000) + ":" + pad(Math.floor(Math.max(0, ms) / 1000) % 60);
 export const fmtLeft = r => (r.early ? "Starts in " + clock(r.left - r.ms) : clock(r.left) + " left");
@@ -92,15 +92,12 @@ export const shutWords = r =>
       : fmtNext(r.left);
 
 /** A round's timer: the time to its end, or to its start if it hasn't started. */
-export const Dial = ({ r, size }) => (
-  <RoundDial
-    endsAt={r.early ? r.start : r.start + r.ms}
-    early={r.early}
-    of={r.ms}
-    up={r.known ? r.up : null}
-    size={size}
-  />
-);
+export const Dial = ({ r, size }) =>
+  r.early ? (
+    <StartsIn at={r.start} size={size} />
+  ) : (
+    <RoundDial endsAt={r.start + r.ms} of={r.ms} up={r.known ? r.up : null} size={size} />
+  );
 
 function Side({ label, pct, color, known }) {
   return (

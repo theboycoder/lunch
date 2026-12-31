@@ -1,5 +1,5 @@
 import { coinOf } from "../../constants/config";
-import { BSOFT, CARD2, GREEN, GREENL, MUTED, RED, REDL, SF, TEXT } from "../../constants/theme";
+import { BRAND, BSOFT, CARD2, GREEN, GREENL, MUTED, RED, REDL, SF, TEXT } from "../../constants/theme";
 import { fmtUSD } from "../../utils";
 import Roll from "../common/Roll";
 import { fmtLeft, Spark } from "./RoundCard";
@@ -32,7 +32,7 @@ export default function RoundRow({ r, first, mobile, onEnter }) {
           <div
             style={{
               fontSize: 13,
-              color: MUTED,
+              ...(r.early ? { color: BRAND, fontWeight: 650 } : { color: MUTED }),
               marginTop: 2,
               fontVariantNumeric: "tabular-nums",
               whiteSpace: "nowrap",

@@ -16,6 +16,7 @@ const SKINS = {
   purple: { ink: ["#c9a0ff", "#7c35ff"], line: "#36108a", sheet: "#fff", rim: "#7c35ff" },
   red: { ink: ["#ff8a80", "#e8182f"], line: "#7a0614", sheet: "#fff", rim: "#e8182f" },
   lime: { ink: ["#d3f75a", "#5fc400"], line: "#1f5a00", sheet: "#fff", rim: "#5fc400" },
+  fire: { ink: ["#ffe45c", "#ff9a1f", "#f2410c"], line: "#5a1200", sheet: "#fff", rim: "#2b0d06" },
   pinkglitter: {
     glitter: ["#ff2e93", "#ff62b0", "#d9107a", "#ffb3da", "#ffffff"],
     line: "#6d0540",

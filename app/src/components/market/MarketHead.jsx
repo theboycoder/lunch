@@ -54,7 +54,8 @@ export default function MarketHead({ r, price, mobile }) {
         />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: mobile ? 16 : 17, fontWeight: 750, color: TEXT, letterSpacing: "-0.01em" }}>
-            {name}, {r.label} round
+            {name}, {r.early ? "next " : ""}
+            {r.label} round
           </div>
           <div
             style={{
@@ -68,7 +69,7 @@ export default function MarketHead({ r, price, mobile }) {
               textOverflow: "ellipsis",
             }}
           >
-            {r.early ? "Starts at " + fmtT(new Date(r.start)) : times(r)}
+            {times(r)}
           </div>
         </div>
         <Dial r={r} size={mobile ? 60 : 72} />

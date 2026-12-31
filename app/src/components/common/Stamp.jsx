@@ -16,6 +16,7 @@ export const stamp = s => {
   free = at + STAY + 420;
   setTimeout(() => show?.({ ...s, id: at }), at - now);
 }; // one at a time: the next waits until the last one has dropped away
+export const stamping = () => Date.now() < free;
 /** What sits beside the words when it's a coin with a logo. */
 export const logo = src => size => (
   <img src={src} alt="" width={size} height={size} style={{ display: "block", borderRadius: "50%" }} />

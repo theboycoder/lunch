@@ -128,6 +128,22 @@ is(
     'any amount, won, lost and the same price'
 );
 is(any(500, 101, 196.95).cash, 500, 'more than the most is not a bet');
+const went = pays =>
+    played(
+        { who: 'T', cash: 100, open: {}, t: 0 },
+        pays.flatMap((paid, i) => [
+            { who: 'T', id: i, stake: 1 },
+            { who: 'T', id: i, stake: 1, paid }
+        ])
+    ).tally;
+is(
+    [went([1.95, 1.95, 1, 1.95, 0, 1.95]), went([])],
+    [
+        { n: 6, won: 4, run: 1, best: 3 },
+        { n: 0, won: 0, run: 0, best: 0 }
+    ],
+    'how it goes: a tie breaks nothing, a loss does'
+);
 is(
     [await b.of('A'), await b.of('B'), b.players()],
     [29.75, 0, [[me, 'A']]],
@@ -152,10 +168,10 @@ market = { ...market, id: 'two' };
 await b.pass();
 is([sent.pop(), maps.berserk.A], [['A', 10], null], 'their network started over: the bet and the money come back');
 await b.bring('A', (await b.ask('A', 50)).xdr);
-await b.pass(Date.now() + 200_000);
-is(maps.berserk.A.cash, 50);
-await b.pass(Date.now() + 301_000);
-is(sent.pop(), ['A', 50], 'away for five minutes: it goes home by itself');
+await b.pass(Date.now() + 840_000);
+is(maps.berserk.A.cash, 50, 'away for a while: the game is still there');
+await b.pass(Date.now() + 901_000);
+is(sent.pop(), ['A', 50], 'away for fifteen minutes: it goes home by itself');
 fails = 'in';
 const late = (await b.ask('A', 25)).xdr;
 await assert.rejects(b.bring('A', late), /no/);
