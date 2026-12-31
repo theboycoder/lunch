@@ -47,7 +47,8 @@ import { cashIn, logo, stamp } from "../common/Stamp";
 
 const MODE = "lunch.xlm-chart",
   MENU = 52,
-  TOP = 62; // the menu bar's height, and the price's under it
+  TOP = 62,
+  LOW = 60; // the menu bar's height, the price's under it, and the least the chart keeps over the amount
 const RANGES = { Live: null, "1H": ["1m", 60], "1D": ["5m", 288], "1W": ["1h", 168], "1M": ["4h", 180] }; // which candles a range is drawn from, and how many
 const cents = n => Math.round(n * 100) / 100;
 
@@ -678,7 +679,7 @@ export default function PerpsView({
     high = !stack
       ? 380
       : above && tall
-        ? Math.max(80, Math.min(300, room - tall + 14))
+        ? Math.max(LOW, Math.min(300, room - tall + 14))
         : Math.min(
             300,
             Math.max(
@@ -926,7 +927,7 @@ export default function PerpsView({
             }}
           />
           {createPortal(
-            <Drawer clear={128} open={above} onDismiss={shut}>
+            <Drawer clear={TOP + LOW - 14} open={above} onDismiss={shut}>
               <div ref={above ? sheet : undefined}>{(above || up) && kept.current}</div>
             </Drawer>,
             document.body,

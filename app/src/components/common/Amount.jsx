@@ -8,7 +8,7 @@ import Segmented from "./Segmented";
 
 const nice = n => (n < 20 ? Math.round(n) : n < 100 ? Math.round(n / 5) * 5 : Math.round(n / 10) * 10);
 
-/** How much to put in: type it, drag it or tap it. Every ticket uses this one. Whole dollars, up to `most`. slim: without the slider, for a ticket that has another one. all: offer the most as a button too. */
+/** How much to put in: type it, drag it or tap it. Every ticket uses this one. Whole dollars, up to `most`. slim: without the slider, for a ticket that has another one. all: offer the most as a button too. aside: what it comes to, at the end of the slim one. */
 export default function Amount({
   label = "Amount",
   value,
@@ -18,6 +18,7 @@ export default function Amount({
   chips = [10, 50, 250],
   slim,
   all = true,
+  aside,
 }) {
   const top = Math.max(0, Math.floor(most)),
     set = n => {
@@ -101,6 +102,22 @@ export default function Amount({
           >
             <span aria-hidden="true">$</span>
             {typed}
+            {aside && (
+              <span
+                style={{
+                  flexShrink: 0,
+                  alignSelf: "flex-end",
+                  marginLeft: 10,
+                  paddingBottom: 6,
+                  fontSize: 14,
+                  fontWeight: 400,
+                  letterSpacing: 0,
+                  color: DIM,
+                }}
+              >
+                {aside}
+              </span>
+            )}
           </span>
         </label>
         <div

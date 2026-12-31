@@ -145,7 +145,9 @@ export function HeldRow({ t, value, look, old, busy, first, onExit, onClose }) {
           XLM
           <Side way={t.way} boost={t.boost} />
         </span>
-        <span style={{ display: "block", marginTop: 3, fontSize: 13.5, color: DIM }}>{usd(Math.round(t.put))} in</span>
+        <span style={{ display: "block", marginTop: 3, fontSize: 13.5, color: DIM }}>
+          {usd(Math.round(t.put))} in, size {usd(Math.round(t.size))}
+        </span>
       </span>
       {room && <Cell k={many ? "Average" : "Entry"}>{at(t.entry)}</Cell>}
       <Cell k="Liquidation" ink={RED}>
@@ -196,7 +198,7 @@ export function HeldRow({ t, value, look, old, busy, first, onExit, onClose }) {
           <>
             Profit{" "}
             <InfoTip
-              text={`After fees: ${money(fees)} to get in and out. It trades like ${usd(t.size)} of XLM. Holding it: ${holding(carry).replace(/^[UP]/, l => l.toLowerCase())}.`}
+              text={`After fees: ${money(fees)} to get in and out. Holding it: ${holding(carry).replace(/^[UP]/, l => l.toLowerCase())}.`}
             />
           </>
         }
@@ -235,7 +237,7 @@ export function HeldCard({ t, value, old, busy, onExit, children }) {
     >
       <div style={{ fontSize: 15, color: DIM }}>
         Your {sideOf(t.way)}, {usd(Math.round(t.put)) /* without the cent it costs to place */} at {Math.round(t.boost)}
-        x
+        x, size {usd(Math.round(t.size))}
       </div>
       <div
         data-big=""

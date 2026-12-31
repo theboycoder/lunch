@@ -9,7 +9,7 @@ import { signed } from "../agents/AgentCard";
 import { money } from "../social/CallRow";
 import { bounds, exitAt, picks, typed } from "./exits";
 import { gain, near as about } from "./Held";
-import { Cap, Place, Versus, When, at, holding, sideOf, usd, useWaits } from "./Ticket";
+import { Cap, Place, Versus, When, at, holding, sideOf, sized, usd, useWaits } from "./Ticket";
 
 const pill = {
   display: "inline-flex",
@@ -203,7 +203,7 @@ function Amount({
   onText,
   ink,
   num = TEXT,
-  size = "clamp(46px,7.200dvh,62px)",
+  size = "clamp(44px,7.200dvh,62px)",
   touch,
   sub,
   name = "Amount",
@@ -297,7 +297,9 @@ function Amount({
         </span>
         <i key={text} aria-hidden="true" className="caret" style={{ background: ink }} />
       </span>
-      {sub && <span style={{ display: "block", marginTop: 5, fontSize: 14.5, color: DIM }}>{sub}</span>}
+      {sub && (
+        <span style={{ display: "block", marginTop: 3, fontSize: 14.5, lineHeight: 1.25, color: DIM }}>{sub}</span>
+      )}
     </label>
   );
 }
@@ -526,7 +528,6 @@ export default function Quick({
               <Fact k="In and out, up to">{money(fees)}</Fact>
               <Fact k="Holding it">{holding(p.hold)}</Fact>
               <Fact k="Breaks even at">{at(p.even)}</Fact>
-              <Fact k="Trades like">{usd(p.size)}</Fact>
             </div>
           ) : (
             then && (
@@ -535,7 +536,7 @@ export default function Quick({
                 rows={[
                   ["Average entry", at(have.entry), at(then.entry)],
                   ["You put in", money(have.put), money(then.put)],
-                  ["Trades like", usd(have.size), usd(then.size)],
+                  ["Size", usd(have.size), usd(then.size)],
                   ["Leverage", `${Math.round(have.boost)}x`, `${Math.round(then.boost)}x`],
                   ["Liquidation", at(have.out), at(then.out), RED],
                 ]}
@@ -563,7 +564,17 @@ export default function Quick({
         </button>
         <Shut onClick={onClose} disabled={!!busy} />
       </div>
-      <Amount text={stake ? String(stake) : ""} onText={v => set(Number(typed(v)))} ink={ink} touch={touch} />
+      <Amount
+        text={stake ? String(stake) : ""}
+        onText={v => set(Number(typed(v)))}
+        ink={ink}
+        touch={touch}
+        sub={
+          <>
+            Size <b style={{ fontWeight: 650, color: stake ? TEXT : DIM }}>{sized(stake, p)}</b>
+          </>
+        }
+      />
       <Settle at={show}>
         {show === "boost" ? (
           <div style={{ paddingBottom: 6 }}>

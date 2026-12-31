@@ -16,7 +16,8 @@ import { canWait, typed } from "./exits";
 export const at = n => "$" + n.toFixed(5),
   usd = n => money(n).replace(".00", ""),
   pct = n => `${Math.abs(n) >= 10 ? Math.round(Math.abs(n)) : Math.round(Math.abs(n) * 10) / 10}%`,
-  sideOf = way => (way > 0 ? "Long" : "Short");
+  sideOf = way => (way > 0 ? "Long" : "Short"),
+  sized = (stake, p) => usd(stake ? Math.round(p.size) : 0); // how much XLM it moves like: the amount times the leverage
 
 /** Where a trade gets in and out, as prices: [name, what it means, price, colour]. */
 export const Prices = ({ rows }) => (
@@ -187,17 +188,16 @@ const Sides = ({ way, onWay }) => (
   </div>
 );
 
-/** How big the trade is, next to the most it can be: Zenex's own limit for one trade, or what its vault still has room for on this side. */
+/** The biggest it can be, once it's over half of that: Zenex's own limit for one trade, or what its vault still has room for on this side. */
 export function Cap({ size, more, way, rules }) {
   const room = rules.room[way > 0 ? "up" : "down"],
     max = Math.min(rules.biggest, size - more + room),
     side = way > 0 ? "longs" : "shorts";
   return (
     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, color: DIM, whiteSpace: "nowrap" }}>
-      <span>Size</span>
+      <span>Max size</span>
       <span>
-        <b style={{ fontWeight: 650, color: size >= max * 0.98 ? RED : TEXT }}>{usd(Math.round(size))}</b> of{" "}
-        {usd(Math.floor(max))} max{" "}
+        <b style={{ fontWeight: 650, color: size >= max * 0.98 ? RED : TEXT }}>{usd(Math.floor(max))}</b>{" "}
         <InfoTip
           text={`lunch's vault pays the winners, so it sets limits. One trade can be up to ${usd(rules.biggest)}, and the more you put in, the less leverage you can use.${room < rules.biggest ? ` Right now there's room for ${usd(Math.floor(room))} more in ${side}.` : ""}`}
         />
@@ -388,7 +388,7 @@ export default function Ticket({
     dear = fees >= put * 0.05 /* a real part of the money: said up front */,
     gap = { display: "grid", gap: 8, alignContent: "start", gridTemplateColumns: "minmax(0,1fr)" };
   const five = Math.round((p.left(price * (1 + way * 0.05)) - put) * 100) / 100; // what the leverage means, in dollars, after fees
-  const tip = `It trades like ${usd(p.size)} of XLM. You break even at ${at(p.even)}. A 1% move in XLM is ${money(p.size / 100)}, up or down. Holding it: ${holding(p.hold).replace(/^[UP]/, l => l.toLowerCase())}.`;
+  const tip = `You break even at ${at(p.even)}. A 1% move in XLM is ${money(p.size / 100)}, up or down. Holding it: ${holding(p.hold).replace(/^[UP]/, l => l.toLowerCase())}.`;
   const facts = (
     <div
       style={{
@@ -426,7 +426,29 @@ export default function Ticket({
       <div style={gap}>
         <div style={gap}>
           <Sides way={way} onWay={onWay} />
-          <Amount slim value={stake} onChange={onStake} most={most} cash={cash} />
+          <Amount
+            slim
+            value={stake}
+            onChange={onStake}
+            most={most}
+            cash={cash}
+            aside={
+              <>
+                Size{" "}
+                <b
+                  style={{
+                    marginLeft: 3,
+                    fontSize: 20,
+                    fontWeight: 750,
+                    letterSpacing: "-0.03em",
+                    color: stake ? TEXT : DIM,
+                  }}
+                >
+                  {sized(stake, p)}
+                </b>
+              </>
+            }
+          />
         </div>
         <div style={gap}>
           <div style={{ padding: "10px 0 0" }}>
