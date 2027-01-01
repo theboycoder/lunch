@@ -9,7 +9,7 @@ import { BerserkCard } from "./Berserk";
 
 const head = { fontSize: 26, fontWeight: 750, color: TEXT, letterSpacing: "-0.03em", margin: "0 2px 14px" };
 
-export default function MarketsView({ me, coins, rounds, mobile, feed, onEnter, onXlm, onBerserk }) {
+export default function MarketsView({ coins, rounds, mobile, feed, onEnter, onXlm, onBerserk }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -33,7 +33,7 @@ export default function MarketsView({ me, coins, rounds, mobile, feed, onEnter, 
       <XlmCard mobile={mobile} onOpen={onXlm} />
 
       <h2 style={{ ...head, marginTop: 34 }}>Prediction Markets</h2>
-      <BerserkCard me={me} onOpen={onBerserk} />
+      <BerserkCard onOpen={onBerserk} />
       {!two ? (
         <div
           style={{

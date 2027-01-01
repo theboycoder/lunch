@@ -12,6 +12,7 @@ import Busy from "../common/Busy";
 import { money } from "../social/CallRow";
 import { motion } from "motion/react";
 import Orb from "../common/Orb";
+import Signal from "../common/Signal";
 
 const PER_ROUND = 1000; // the most one wallet may put on a round
 
@@ -45,6 +46,7 @@ export default function TradeForm({
   onAutopilot,
   placing,
   used = 0,
+  takes,
 }) {
   const actPct = side === "up" ? yPct : nPct;
   // The engine's fill for this amount ; a plain estimate until it loads.
@@ -60,9 +62,15 @@ export default function TradeForm({
   const raise = me && amt >= 1 && !closed ? raisesTo(me, Math.floor(amt)) : null; // said beside the fee: the same tap also raises the daily limit
   const stack = useTall() && isMobile; // payout under its label, where there's room
 
+  const can = isLimit ? PER_ROUND : (takes?.[side === "up" ? 0 : 1] ?? PER_ROUND); // the most this side takes right now. A limit order waits, so it isn't held to that
   const left = Math.max(0, PER_ROUND - used),
-    most = me ? Math.min(left, Math.floor(usdcBalance ?? 0)) : PER_ROUND,
+    own = me ? Math.min(left, Math.floor(usdcBalance ?? 0)) : PER_ROUND,
+    most = Math.min(own, can),
     broke = !!wallet && !!me && Math.floor(usdcBalance ?? 0) < 1; // used: what you have on this round already
+
+  useEffect(() => {
+    if (amt > can) setAmt(can);
+  }, [can]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Resolved past market — show outcome instead of trade controls ──
   if (resolved) {
@@ -249,6 +257,12 @@ export default function TradeForm({
         ) : (
           <Amount value={Math.floor(amt) || 0} onChange={setAmt} most={most} cash={me ? (usdcBalance ?? 0) : null} />
         )}
+        {!broke && !closed && !decided && !isLimit && (!isMobile || can < own) && (
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14, fontSize: 14, color: MUTED }}>
+            Liquidity
+            <Signal d={{ max: can, level: can < PER_ROUND && amt >= can * 0.98 ? 0 : 3 }} />
+          </div>
+        )}
       </div>
 
       {/* ── Divider ── */}
@@ -369,6 +383,8 @@ export default function TradeForm({
               "Place limit order"
             ) : amt >= 1 ? (
               `${side === "up" ? "Up" : "Down"} with $${Math.floor(amt).toLocaleString("en-US")}${early ? " on the next round" : ""}`
+            ) : can < 1 ? (
+              `${side === "up" ? "Up" : "Down"} is full`
             ) : (
               "Pick an amount"
             )}

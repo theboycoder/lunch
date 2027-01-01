@@ -44,3 +44,14 @@ export const typed = (text, places = 0) => {
     whole = a.replace(/^0+(?=\d)/, "").slice(0, 7);
   return places && b.length ? `${whole || 0}.${b.join("").slice(0, places)}` : whole;
 };
+/** Is there enough behind a trade this big? The more its size adds to the fee, the less there is, until it's as big as it can get. size: what's bought now. total: the whole trade after it.
+ *  level: 3 good, 2 OK, 1 low, 0 at its max. extra: what the size adds to the fee, in and out. */
+export function depth(size, total, way, rules) {
+  const max = Math.min(rules.biggest, total - size + rules.room[way > 0 ? "up" : "down"]),
+    share = rules.impact * size;
+  return {
+    max,
+    extra: share * size * 2,
+    level: total >= max * 0.98 ? 0 : share > rules.trade * 3 ? 1 : share > rules.trade ? 2 : 3,
+  };
+}

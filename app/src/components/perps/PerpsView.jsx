@@ -453,7 +453,7 @@ export default function PerpsView({
         ? ["Adding 1,000 testnet USDC", null, null, true]
         : [freeIn(me) ? `Your next 1,000 is free ${freeIn(me)}` : "Add 1,000 testnet USDC", freeIn(me) ? null : claim]
       : fits < 1
-        ? [rules.room[side0] < 1 ? `${way > 0 ? "Longs" : "Shorts"} are full right now` : "This trade is at its max"]
+        ? [rules.room[side0] < 1 ? "Not enough liquidity" : "This trade is at its max"]
         : stake < 1
           ? ["Pick an amount"]
           : old

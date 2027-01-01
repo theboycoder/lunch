@@ -436,6 +436,7 @@ export default function App() {
     usdcBalance: walletState.me?.cash ?? 0,
     me: walletState.me,
     onMe: walletState.setMe,
+    takes: engineRound?.takes,
     fee: (s, amount) => feeOf(engineRound, s, amount, chanceOf(engineRound, its.price)),
     quote: (s, amount) => quote(engineRound, s, amount, chanceOf(engineRound, its.price)),
     atMost: (percent, amount) => atMost(engineRound, percent, amount),
@@ -696,7 +697,6 @@ export default function App() {
             )}
             {activeView === "markets" && (
               <MarketsView
-                me={walletState.me}
                 onBerserk={() => setActiveView("berserk")}
                 coins={coins}
                 rounds={live.rounds}

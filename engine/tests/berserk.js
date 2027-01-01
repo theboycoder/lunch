@@ -17,7 +17,9 @@ let n = 0,
     sent = [],
     silent = false,
     asked = 0,
-    off = false;
+    off = false,
+    has = '1000',
+    given = 0;
 const pay = {
     wallet: () => ({ publicKey: () => 'BANK' }),
     pay: async (address, amount, to) => ({ xdr: `pay${++n}`, hash: `h${n}`, address, amount, to }),
@@ -50,18 +52,22 @@ let market = {
     },
     block = 100,
     news = [];
-const make = async () => {
+const make = async (every = 1e6) => {
         const b = new Berserk({
             store,
             pay,
-            tap: { give: async () => {} },
-            has: async () => '1000',
+            tap: {
+                give: async () => {
+                    given++;
+                }
+            },
+            has: async () => has,
             secret: 'x',
             market: async () => market,
             held: () => off && 'paused',
             pause: 1
         });
-        await b.start(1e6);
+        await b.start(every);
         await b.leave('-');
         /* its first look is over */ return b;
     },
@@ -70,6 +76,10 @@ const make = async () => {
         news.push({ block: ++block, who, id, stake: dollars / PER, paid: paid / PER });
 let b = await make(),
     checks = 0;
+const worth = async (who, wallet) => {
+    const { cash, way, under } = await b.of(who);
+    return cash + (wallet < under ? way : 0);
+}; /* as /me counts it (hunch.js) */
 const is = (a, want, why) => {
     assert.deepEqual(a, want, why);
     checks++;
@@ -145,7 +155,7 @@ is(
     'how it goes: a tie breaks nothing, a loss does'
 );
 is(
-    [await b.of('A'), await b.of('B'), b.players()],
+    [(await b.of('A')).cash, (await b.of('B')).cash, b.players()],
     [29.75, 0, [[me, 'A']]],
     'it counts as their cash, and the list knows who they are'
 );
@@ -153,7 +163,8 @@ fails = 'out';
 await assert.rejects(b.leave('A'), /no answer/);
 checks++;
 const going = maps.berserk.A.going.hash;
-is(await b.of('A'), 0, 'on its way home: not counted twice');
+is(await worth('A', 1000), 29.75, 'on its way home: still their cash');
+is(await worth('A', 1029.75), 0, 'and once it is there, it is not counted twice');
 await assert.rejects(b.leave('A'), /on its way/);
 checks++;
 chain[going] = 'SUCCESS';
@@ -168,10 +179,10 @@ market = { ...market, id: 'two' };
 await b.pass();
 is([sent.pop(), maps.berserk.A], [['A', 10], null], 'their network started over: the bet and the money come back');
 await b.bring('A', (await b.ask('A', 50)).xdr);
-await b.pass(Date.now() + 840_000);
-is(maps.berserk.A.cash, 50, 'away for a while: the game is still there');
-await b.pass(Date.now() + 901_000);
-is(sent.pop(), ['A', 50], 'away for fifteen minutes: it goes home by itself');
+await b.pass(Date.now() + 23 * 3600_000);
+is(maps.berserk.A.cash, 50, 'away for the night: the game is still there');
+await b.pass(Date.now() + 24 * 3600_000 + 1000);
+is(sent.pop(), ['A', 50], 'away for a day: it goes home by itself');
 fails = 'in';
 const late = (await b.ask('A', 25)).xdr;
 await assert.rejects(b.bring('A', late), /no/);
@@ -336,4 +347,75 @@ is(
     'opening the game never waits for Flyby'
 );
 market = real;
+// Games can wait for a day. Flyby being gone for a while doesn't end one nobody has a bet in, and with nobody playing it's asked once a minute.
+const gone = {
+        ...real,
+        since: async () => {
+            throw new Error('history unavailable');
+        }
+    },
+    nap = ms => new Promise(done => setTimeout(done, ms));
+await add('A', 25);
+market = gone;
+await b.pass();
+await later(30);
+is(row('A').cash, 25, 'Flyby gone for half an hour: the game is still there');
+await later(61);
+is(sent.pop(), ['A', 25], 'for an hour: it goes home');
+market = real;
+b = await make();
+await add('A', 25);
+market = gone;
+await b.pass();
+is(await b.leave('A'), { soon: true });
+await later(3);
+is(sent.pop(), ['A', 25], 'somebody who wants it back has it after two minutes');
+market = real;
+b = await make();
+await add('A', 250);
+[has, given] = ['6000', 0];
+b = await make();
+is(given, 0, 'the bank has enough');
+await add('A', 250);
+await add('A', 250);
+b = await make();
+is(given, 1, 'and is filled up before what everybody has in it gets close');
+let reads = 0;
+market = {
+    ...real,
+    since: async from => {
+        reads++;
+        return real.since(from);
+    }
+};
+maps.berserk.A.t = maps.berserk.A.seen = Date.now() - 120_000;
+b = await make(5);
+reads = 0;
+await nap(120);
+is(reads, 0, 'nobody in it: Flyby is left alone');
+bet(me, 'z', 20);
+is(await b.leave('A'), { soon: true }, 'a bet is read before anybody is paid, also then');
+end(me, 'z', 0, 20);
+await nap(120);
+is([sent.pop(), row('A')], [['A', 730], null], 'so what it lost is lost');
+const { send } = pay,
+    seen = [];
+pay.send = async (...payment) => {
+    seen.push(await worth('A', +has), await worth('A', +has - 25));
+    return send(...payment);
+};
+await add('A', 25);
+pay.send = send;
+is(
+    [...seen, await worth('A', +has - 25)],
+    [0, 25, 25],
+    'on its way in: in the wallet, on the way or in the game, it is theirs once'
+);
+maps.berserk.A.t = maps.berserk.A.seen = Date.now() - 120_000;
+b = await make(5);
+reads = 0;
+await b.mine('A');
+await nap(120);
+is(reads > 3, true, 'they come back: it is read at every look again');
 console.log(`berserk: ${checks} checks pass`);
+process.exit(0);

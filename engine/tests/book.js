@@ -1757,6 +1757,32 @@ try {
         paused = false;
         assert.equal((await bet()).status, 200);
     }
+    // The page is told how much a round takes before anybody taps: that much goes in, and a little more doesn't.
+    {
+        const bet = (side, amount) =>
+                quiet(() => call('POST', '/api/calls', { question: hour.question, side, amount }, a)),
+            wait = ms => new Promise(done => setTimeout(done, ms)),
+            look = async () =>
+                Object.values(await call('GET', '/api/rounds')).find(r => r?.question === hour.question).takes;
+        cash[1] = 900;
+        limits[0] = 400;
+        downs[0] = 0;
+        await wait(850);
+        await look(); // its money is read behind the answer, and is in the next one
+        for (const [i, side] of ['Up', 'Down', 'Up'].entries()) {
+            await wait(150);
+            const most = (await look())[i % 2];
+            assert.ok(most > 5 && most < 300, `${side}: ${most}`);
+            assert.match(
+                (await bet(side, Math.ceil(most / 0.85) + 2)).error,
+                /can't take/,
+                `${side}: more than ${most}`
+            );
+            const is = await bet(side, most);
+            assert.equal(is.status, 200, `${side} ${most}: ${is.error}`);
+        }
+        delete limits[0];
+    }
     // One answer that can't be written is one error, and lunch goes on.
     const { route } = hunch;
     hunch.route = async () => ({ n: 1n });

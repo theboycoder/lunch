@@ -543,22 +543,24 @@ export class Hunch {
                 await this.#calls(c => c.account === address && !c.agent && c.pending && this.#on(c))
             ).reduce((sum, c) => sum + c.amount, 0);
             const [
-                { usdc, lunch: there, limit, left: room, used, old, account, trader },
-                { held, riding },
-                matched,
-                given,
-                trading,
-                aside,
-                playing
-            ] = await Promise.all([
-                this.usdc(address),
-                this.#held(address),
-                this.#matched(address),
-                this.#store.get('starter', address),
-                this.#trading(address),
-                this.#store.get('agents-cash', address),
-                this.#berserk?.of(address) ?? 0
-            ]);
+                    { usdc, lunch: there, limit, left: room, used, old, account, trader },
+                    { held, riding },
+                    matched,
+                    given,
+                    trading,
+                    aside,
+                    playing
+                ] = await Promise.all([
+                    this.usdc(address),
+                    this.#held(address),
+                    this.#matched(address),
+                    this.#store.get('starter', address),
+                    this.#trading(address),
+                    this.#store.get('agents-cash', address),
+                    this.#berserk?.of(address)
+                ]),
+                coming = playing && Number(usdc ?? 0) < playing.under ? playing.way : 0,
+                game = playing?.cash ?? 0;
             const free = Math.max(0, there - onWay),
                 lunch = floored(free),
                 left = floored(Math.max(0, room - onWay));
@@ -582,8 +584,9 @@ export class Hunch {
                 riding,
                 agents: Math.round((held + riding + trading + pot) * 100) / 100,
                 pot,
-                cash: cents(mine - pot + playing),
-                berserk: playing /* the part of it that's in a game now */,
+                cash: cents(mine - pot + game + coming),
+                berserk: game /* the part of it that's in a game now */,
+                ...(coming && { coming }) /* and what's on its way in or out of one */,
                 balance: lunch,
                 rank: null,
                 free: given && !given.sending ? given.time + 86_400_000 : 0
@@ -1525,6 +1528,13 @@ export class Hunch {
     // Whether a round can take one more trade from the market maker: what it could lose if the worse side wins stays inside its share, or doesn't
     // grow. It sells `shares` of a side for `paid`. What others took isn't its risk, and money still on its way isn't in yet.
     async #room(bank, question, outcome, shares, paid) {
+        const { out, had } = await this.#stands(question),
+            before = Math.max(...out) - had;
+        out[outcome] += shares;
+        return Math.max(...out) - had - paid <= Math.max(ROUND_RISK * bank, before);
+    }
+    // What it would pay on each side of a round if that one won, and what came in for it.
+    async #stands(question) {
         const out = [0, 0];
         let had = 0;
         for (const t of this.#taking.values()) if (t.question === question) out[t.side] += t.shares;
@@ -1535,9 +1545,45 @@ export class Hunch {
             if (call.sold || call.selling) out[1 - side] += call.shares; // closing one early is the market maker selling the other side
             if (call.sold) had += call.sold.mm ?? call.shares - call.sold.back;
         }
-        const before = Math.max(...out) - had;
-        out[outcome] += shares;
-        return Math.max(...out) - had - paid <= Math.max(ROUND_RISK * bank, before);
+        return { out, had };
+    }
+    /** The most one bet can be on each side right now, in whole dollars, so the page says it before anybody taps: what others offer at these odds, and what the market maker has room
+     *  for. A good bit under it: the odds move while a bet is placed, and two points of them are 8% of this. Null until the market maker's money is known, which no page waits for. */
+    #has = { t: 0, bank: null };
+    #took = new Map();
+    async #takes(round, chance) {
+        const now = Date.now(),
+            kept = this.#took.get(round.question); // counted once for everybody who looks, for as long as a bet takes to go in
+        if (kept && now - kept.t < this.#delay) return kept.is;
+        if (now - this.#has.t >= this.#delay * 8) {
+            this.#has.t = now;
+            this.#bank(this.#book).then(
+                bank => {
+                    this.#has.bank = bank;
+                },
+                () => {}
+            );
+        }
+        if (this.#has.bank === null || !chance) return null;
+        const { out, had } = await this.#stands(round.question),
+            risk = Math.max(ROUND_RISK * this.#has.bank, Math.max(...out) - had),
+            maker = await this.#book.accountOf(this.#book.maker),
+            fee = round.fee ?? 0;
+        const is = [0, 1].map(side => {
+            const { price, shares } = terms(100, chance[side], gapOf(round.open, this.#edge), fee),
+                pays = shares / 100,
+                others = this.#makers?.plan(round.market, side, price, CAP, [maker], fee)?.cost ?? 0;
+            return Math.floor(
+                Math.min(
+                    CAP,
+                    this.#maxPay / pays,
+                    (others + Math.max(0, risk + had - out[side]) / (1 - price / 1000) / pays) * 0.85
+                )
+            ); // a share it sells can cost it 1, less its price
+        });
+        if (this.#took.size > 50) this.#took.clear();
+        this.#took.set(round.question, { t: now, is });
+        return is;
     }
 
     async #round(question, book = this.#book) {
@@ -2649,22 +2695,26 @@ export class Hunch {
                     const current = Math.floor(now / seconds) * seconds;
                     const next = await this.#store.get('rounds', nameOf(this.#tournament, round, current + seconds));
                     const entry = (await this.#store.get('rounds', nameOf(this.#tournament, round, current))) ?? next;
-                    const show = async (entry, open) => ({
-                        key,
-                        label,
-                        coin,
-                        open,
-                        close: open + seconds,
-                        stops: open + seconds - stop - (this.#book ? STAKE_MARGIN : 0),
-                        question: entry?.question ?? null,
-                        ledger: this.#makers?.ledger ?? null,
-                        ...(this.#book && { book: this.#book.id, market: entry?.market ?? null }), // where a market maker quotes this round
-                        edge,
-                        fee: entry?.fee ?? 0,
-                        openPrice: open <= now ? await its.priceAt(open) : null,
-                        chance: await its.chance({ open, close: open + seconds }),
-                        sigma: its.sigma * opening(Math.max(now, open), open + seconds)
-                    });
+                    const show = async (entry, open) => {
+                        const chance = await its.chance({ open, close: open + seconds });
+                        return {
+                            key,
+                            label,
+                            coin,
+                            open,
+                            close: open + seconds,
+                            stops: open + seconds - stop - (this.#book ? STAKE_MARGIN : 0),
+                            question: entry?.question ?? null,
+                            ledger: this.#makers?.ledger ?? null,
+                            ...(this.#book && { book: this.#book.id, market: entry?.market ?? null }), // where a market maker quotes this round
+                            edge,
+                            fee: entry?.fee ?? 0,
+                            openPrice: open <= now ? await its.priceAt(open) : null,
+                            chance,
+                            sigma: its.sigma * opening(Math.max(now, open), open + seconds),
+                            takes: this.#book && entry ? await this.#takes(entry, chance).catch(() => null) : null // the most one bet can be on Up and on Down
+                        };
+                    };
                     // next: the round after it, once that takes calls.
                     return {
                         ...(await show(entry, entry?.open ?? current)),

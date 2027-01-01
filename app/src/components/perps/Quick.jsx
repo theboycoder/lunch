@@ -4,12 +4,13 @@ import { XLM_LOGO } from "../../constants/config";
 import { haptic } from "../../utils";
 import Busy from "../common/Busy";
 import Ruler from "../common/Ruler";
+import Signal from "../common/Signal";
 import Slide, { Settle } from "../common/Slide";
 import { signed } from "../agents/AgentCard";
 import { money } from "../social/CallRow";
-import { bounds, exitAt, picks, typed } from "./exits";
+import { bounds, depth, exitAt, picks, typed } from "./exits";
 import { gain, near as about } from "./Held";
-import { Cap, Place, Versus, When, at, holding, sideOf, sized, usd, useWaits } from "./Ticket";
+import { Place, Versus, When, at, holding, sideOf, sized, usd, useWaits } from "./Ticket";
 
 const pill = {
   display: "inline-flex",
@@ -416,12 +417,12 @@ export function ExitStep({ t, k, price, busy, onSave, onBack }) {
       sub={
         ok ? (
           <>
-            Closes by itself when XLM hits <b style={{ fontWeight: 600, color: TEXT }}>{at(to)}</b>
+            XLM at <b style={{ fontWeight: 600, color: TEXT }}>{at(to)}</b>
           </>
         ) : n > most ? (
-          `It can be ${money(most)} at most`
+          `${money(most)} at most`
         ) : (
-          `It has to be at least ${money(least)}`
+          `${money(least)} at least`
         )
       }
       chips={list.map(q => ({
@@ -490,7 +491,9 @@ export default function Quick({
   const ink = way > 0 ? GREEN : RED,
     put = Math.max(1, stake),
     fees = put - p.left(price),
-    five = Math.round((p.left(price * (1 + way * 0.05)) - put) * 100) / 100;
+    five = Math.round((p.left(price * (1 + way * 0.05)) - put) * 100) / 100,
+    buys = stake ? p.size : 0,
+    d = depth(buys, then?.size ?? buys, way, rules);
   const set = n => {
       const next = Math.max(0, Math.min(Math.floor(most), n || 0));
       if (next !== stake) onStake(next);
@@ -526,6 +529,7 @@ export default function Quick({
           {show === "cost" ? (
             <div>
               <Fact k="In and out, up to">{money(fees)}</Fact>
+              {d.level < 3 && <Fact k="Of that, for the size">{money(d.extra)}</Fact>}
               <Fact k="Holding it">{holding(p.hold)}</Fact>
               <Fact k="Breaks even at">{at(p.even)}</Fact>
             </div>
@@ -570,9 +574,14 @@ export default function Quick({
         ink={ink}
         touch={touch}
         sub={
-          <>
-            Size <b style={{ fontWeight: 650, color: stake ? TEXT : DIM }}>{sized(stake, p)}</b>
-          </>
+          <span style={{ display: "inline-flex", gap: 18, whiteSpace: "nowrap" }}>
+            <span>
+              Size <b style={{ fontWeight: 650, color: stake ? TEXT : DIM }}>{sized(stake, p)}</b>
+            </span>
+            <span>
+              Liquidity <Signal d={d} />
+            </span>
+          </span>
         }
       />
       <Settle at={show}>
@@ -589,16 +598,6 @@ export default function Quick({
             <div style={{ marginTop: 8, textAlign: "center", fontSize: 14.5, color: DIM }}>
               Liquidation <b style={{ fontWeight: 650, color: TEXT }}>{at((then ?? p).out)}</b>
             </div>
-            {(then?.size ?? p.size) > rules.biggest / 2 && (
-              <div style={{ padding: "8px 2px 0" }}>
-                <Cap
-                  size={(then?.size ?? p.size) - (stake ? 0 : p.size)}
-                  more={stake ? p.size : 0}
-                  way={way}
-                  rules={rules}
-                />
-              </div>
-            )}
           </div>
         ) : (
           <>

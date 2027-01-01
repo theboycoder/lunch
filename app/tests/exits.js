@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mostBoost, position, ZENEX } from "../../engine/perps.js";
 import { apart, entries } from "../src/components/charts/levels.js";
-import { bounds, canWait, exitAt, inside, picks, priceAt, typed } from "../src/components/perps/exits.js";
+import { bounds, canWait, depth, exitAt, inside, picks, priceAt, typed } from "../src/components/perps/exits.js";
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`),
   wide = { ...ZENEX, start: 0.02, most: 48, biggest: 50_000, impact: 1e-7 },
@@ -175,4 +175,18 @@ assert.deepEqual(
     );
   }
 }
+// Liquidity: what a size adds to the fee, and the most there is. On Zenex's own numbers, $49,626 costs $492.55 more than its plain fee.
+const zenex = { trade: 0.0007, impact: 1e-7, biggest: 50000, room: { up: 485915, down: 300 } },
+  level = (size, way = 1, total = size) => depth(size, total, way, zenex).level;
+assert.deepEqual(
+  [0, 250, 7000, 7001, 21000, 21001, 48999, 49000].map(n => level(n)),
+  [3, 3, 3, 2, 2, 1, 1, 0],
+);
+assert.equal(Math.round(depth(49626, 49626, 1, zenex).extra * 100), 49255);
+assert.deepEqual(
+  [level(200, -1), level(300, -1), depth(300, 300, -1, zenex).max],
+  [3, 0, 300],
+  "little room on this side",
+);
+assert.deepEqual([level(1000, 1, 49500), depth(100, 1100, -1, zenex).max], [0, 1300], "added to a trade that's open");
 console.log("exits:", n, "picks, all checks pass");

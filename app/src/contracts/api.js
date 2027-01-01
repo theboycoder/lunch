@@ -167,8 +167,8 @@ const bringHome = async me => {
 /** What's set aside for Berserk comes back first, when the rest of your cash doesn't cover something else. */
 const fromBerserk = async (me, need) => {
   const short = () => Number(me.usdc ?? 0) + (me.lunch ?? 0) + (me.old ?? 0) < need;
-  if (!(me?.berserk > 0) || !short()) return me;
-  await leaveBerserk();
+  if (!(me?.berserk > 0 || me?.coming > 0) || !short()) return me;
+  if (me.berserk > 0) await leaveBerserk();
   for (let i = 0; i < 25 && short(); i++) {
     await new Promise(done => setTimeout(done, 1000));
     me = await getMe(true);
