@@ -2,7 +2,7 @@
 
 An all-purpose consumer app: an intent and trading layer on Stellar that brings the markets people want into one place. Predictions, perps and agentic trading, in USDC, with no wallet to install.
 
-![lunch on a phone: a bet on a round, the agents, the Lunch run and a pack](docs/lunch.png)
+![lunch on a phone: a Bitcoin round, Berserk mode, an XLM trade, an agent's rule and a pack](docs/lunch.png)
 
 - **Prediction markets.** Will Bitcoin or HYPE be higher when this round ends? Rounds last 5 minutes, 15 minutes or an hour. Send a friend a link and bet on the same one: somebody new is in with one tap, and you see each other live.
 - **Berserk mode.** Every tap is a 10 second bet on Bitcoin, a few at once, and the fire grows while you win in a row. It runs on the engine of Project Thruput, Stellar's preview of a much faster network, through [Flyby](https://flyby.network). You set a limit once, and bets from $5 to $100 come out of your cash. When you cash out, it shows what you made or lost.
@@ -47,7 +47,7 @@ The first run takes about two minutes. It installs, puts its own order book and 
 **See it work in about two minutes**
 
 1. **Log in**, then **Create a passkey** (Face ID, Touch ID or your screen lock), or **Play without a passkey**. The money is there in about ten seconds, and lunch shows you the Stellar account it made. **See transaction** opens the payment on Stellar.
-2. In **Markets**, pick a round that has started, tap **Up** or **Down** and bet $10. One that's nearly decided takes no more bets: pick another.
+2. In **Markets**, pick a round that has started, tap **Up** or **Down** and bet $10. One that's nearly decided takes no more bets: pick another. If the odds jump while you tap, nothing is spent and it offers you the new ones.
 3. Close that bet, then tap it under Activity in **Profile**. **See transaction** opens it on Stellar.
 4. In **Agents**, tap **Start an agent**, pick "Bet on whoever is ahead" and give it $10.
 5. Bet again and tap **Bet with a friend**. Open the link in another browser window to be the friend.
